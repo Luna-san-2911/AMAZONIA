@@ -41,6 +41,54 @@ class Registry:
             raise Blocked(f"Artifact has changed: {key}")
         return rec
 
+    def register_external(self, key: str, path: str, expected_sha256: str | None,
+                          *, source_job: str) -> dict:
+        """Hash a read-only scientific input during an authorized compute job.
+
+        This method is not exposed to Home or login-node RPC. Rechecking the
+        SHA256 at consumption detects source data modified after registration.
+        """
+        import os
+        import stat
+        from .slurm import job_id
+        if not os.environ.get("SLURM_JOB_ID"):
+            raise Blocked("External input hashing requires a compute allocation")
+        if job_id(os.environ["SLURM_JOB_ID"]) != job_id(source_job):
+            raise Blocked("Input job identity mismatch")
+        key = ident(key)
+        if key.startswith("a-"):
+            raise Blocked("Reserved published-artifact namespace")
+        raw = Path(path)
+        if raw.is_symlink():
+            raise Blocked("Input symlinks are not immutable sources")
+        canonical = self.path(path)
+        if not canonical.is_file() or canonical.is_symlink():
+            raise Blocked("External source must be an ordinary file")
+        for reservation in self.store.items("reservations"):
+            if overlap(canonical, Path(reservation["workspace"])):
+                raise Blocked("Do not import from campaign workspaces")
+        before = canonical.stat()
+        if not stat.S_ISREG(before.st_mode):
+            raise Blocked("External source must be a regular file")
+        value = checksum(canonical)
+        after = canonical.stat()
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns,
+            before.st_ctime_ns) != (after.st_dev, after.st_ino, after.st_size,
+                                   after.st_mtime_ns, after.st_ctime_ns):
+            raise Blocked("File was modified during SHA256 hashing")
+        if expected_sha256 is not None and expected_sha256 != value:
+            raise Blocked("External source hash differs from approved hash")
+        record = {"id": key, "path": str(canonical), "sha256": value,
+                  "size": after.st_size, "source": "external",
+                  "registered_job": source_job}
+        with self.store.transaction():
+            old = self.store.get("artifacts", key)
+            if old is not None and old != record:
+                raise Blocked("Immutable source ID already registered")
+            if not old:
+                self.store.put("artifacts", key, record)
+        return record
+
     def reserve(self, campaign: Campaign) -> dict:
         """Reserve a private output workspace and immutable registered inputs."""
         with self.store.transaction():

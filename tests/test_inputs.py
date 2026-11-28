@@ -18,8 +18,7 @@ def test_reference_registration_uses_compute_node(runtime, monkeypatch):
                                resources=res, config=config, scheduler=scheduler)
     assert receipt["status"] == "submitted"
     assert len(scheduler.calls) == 1
-    assert "reference-v1" in store.get("input_jobs", "reference-v1")["path"]
-           if False else True
+    assert store.get("input_jobs", "reference-v1")["path"] == str(reference)
     assert store.get("artifacts", "reference-v1") is None
     assert register_request(store, key="reference-v1", path=str(reference),
                             resources=res, config=config,
