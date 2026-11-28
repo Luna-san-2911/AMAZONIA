@@ -38,3 +38,7 @@ Model credentials must be configured with your chosen provider. **Do not connect
 - [Obsidian](https://obsidian.md/): human-readable research memory.
 
 Acknowledgment does not imply endorsement, copied source code, or verified provider connectivity. See [Architecture](docs/ARCHITECTURE.md).
+
+## Memory domains and review
+
+AMAZONIA uses three distinct memory systems: **Obsidian for science**, **Entire/GitHub for development and researcher review**, and a **local behavior ledger** for observability. Capture and external export default off. Official Obsidian skills are included at a pinned revision with MIT attribution. Evolution selects simple Pi fixes before expensive ShinkaEvolve experiments and may use LangSmith Engine diagnostics only when explicitly configured. See [memory and review](docs/MEMORY_AND_EVOLUTION.md).

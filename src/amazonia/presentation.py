@@ -62,7 +62,10 @@ def describe(record: dict) -> str:
         rows += [f"Project: {payload['project']}",
                  f"Goal: {payload['objective'][:300]}",
                  f"Code edits: {'allowed in sandbox' if payload.get('write') else 'read-only'}",
-                 f"Max execution: {payload.get('timeout', 600)} seconds"]
+                 f"Max execution: {payload.get('timeout', 600)} seconds",
+                 "Entire session capture: " +
+                 ("EXPLICITLY ENABLED — may create stored development transcripts"
+                  if payload.get("capture_entire", False) else "OFF (default)")]
     elif action in {"start_evolution", "schedule_evolution"}:
         rows += [f"Policy: {payload['policy_id']}",
                  f"Benchmark directory: {payload['task_root']}",
