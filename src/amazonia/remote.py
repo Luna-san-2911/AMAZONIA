@@ -353,6 +353,24 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return summary(store, scheduler=scheduler)
     if op == "profile":
         return store.get("host", "profile")
+    if op == "register_input":
+        from .inputs import register_request
+        req = Resources(**p["resources"])
+        return register_request(store, key=p["key"], path=p["path"],
+                                expected_sha256=p.get("expected_sha256"),
+                                resources=req, config=config, scheduler=scheduler)
+    if op == "input_status":
+        key = ident(p["key"])
+        request = store.get("input_jobs", key)
+        if not request:
+            raise Blocked("No input registration request")
+        # Source data need not be read by the login-node RPC.
+        status = None
+        if request.get("job_id"):
+            status = asdict((scheduler or Slurm()).status(request["job_id"]))
+        return {"id": key, "status": request["status"], "scheduler": status,
+                "sha256": request.get("artifact", {}).get("sha256"),
+                "size": request.get("artifact", {}).get("size")}
     if op == "register_project":
         from .code import register_project
         from .registry import Registry

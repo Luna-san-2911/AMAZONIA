@@ -70,3 +70,28 @@ def test_input_outside_roots_and_active_workspace_rejected(runtime, campaign_fac
     with pytest.raises(Blocked, match="workspace"):
         register_request(store, key="busy-raw", path=str(raw),
                          resources=res, config=config, scheduler=scheduler)
+
+
+
+def test_registration_rpc_reports_metadata_and_status(runtime, monkeypatch):
+    from amazonia.remote import dispatch
+    store, scheduler, config, root = runtime
+    reference = root / "genome.fa"
+    reference.write_text(">a\nACGT\n")
+    received = dispatch(store, {"protocol": 1, "operation": "register_input",
+                                "payload": {"key": "genome-source", "path": str(reference),
+                                            "resources": Resources("cpu", 1, 100, 10).__dict__}},
+                        scheduler=scheduler)
+    status = dispatch(store, {"protocol": 1, "operation": "input_status",
+                              "payload": {"key": "genome-source"}},
+                      scheduler=scheduler)
+    assert status["status"] == "submitted"
+    assert status["scheduler"]["state"] == "PENDING"
+    monkeypatch.setenv("SLURM_JOB_ID", received["job_id"])
+    monkeypatch.setenv("SLURM_JOB_NAME", store.get("input_jobs", "genome-source")["name"])
+    run_registration(store, "genome-source", config)
+    status = dispatch(store, {"protocol": 1, "operation": "input_status",
+                              "payload": {"key": "genome-source"}},
+                      scheduler=scheduler)
+    assert status["sha256"] == checksum(reference)
+    assert status["size"] == reference.stat().st_size

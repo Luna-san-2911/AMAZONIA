@@ -15,7 +15,7 @@ from .models import Campaign, Resources
 from .remote import Host
 
 ACTIONS = {
-    "register_host", "register_project", "register_remote_project", "submit_campaign", "resume_campaign",
+    "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree",
     "search_literature", "search_repositories", "save_evolution_policy", "start_evolution", "schedule_evolution",
@@ -122,6 +122,11 @@ class Actions:
             remote = self.home.remote_factory(self.home.host(p["host"]))
             return remote.request("register_project", project=p["project"],
                                   directory=p["directory"])
+        if action == "register_input":
+            remote = self.home.remote_factory(self.home.host(p["host"]))
+            return remote.request("register_input", key=p["key"], path=p["path"],
+                                  resources=p["resources"],
+                                  expected_sha256=p.get("expected_sha256"))
         if action == "submit_campaign":
             return self.home.submit(Campaign.load(p["contract"]),
                                     approved_fingerprint=p["fingerprint"])

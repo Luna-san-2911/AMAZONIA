@@ -48,6 +48,10 @@ def create_tools(home, actions, session):
         """Read a registered host's last discovered infrastructure profile."""
         return home.remote_factory(home.host(host)).request("profile")
 
+    def input_status(host: str, key: str) -> dict:
+        """Get a source-data registration job and immutable hash receipt."""
+        return home.remote_factory(home.host(host)).request("input_status", key=ident(key))
+
     def campaign_details(host: str, campaign: str) -> dict:
         """Read an exact remote campaign's contract, status and registered artifacts."""
         return home.remote_factory(home.host(host)).request("campaign", id=ident(campaign))
@@ -122,6 +126,10 @@ def create_tools(home, actions, session):
             "register_project": {"project": "id", "directory": "existing git root"},
             "register_remote_project": {"host": "registered host ID", "project": "id",
                                         "directory": "authorized remote Git root"},
+            "register_input": {"host": "remote host ID", "key": "permanent source ID",
+                               "path": "existing read-only source file under authorized root",
+                               "expected_sha256": "optional known SHA256",
+                               "resources": "approved CPU Resources fields"},
             "submit_campaign": {"contract": fieldnames(Campaign),
                                 "nested_step_fields": fieldnames(Step),
                                 "nested_resource_fields": fieldnames(Resources)},
@@ -158,7 +166,7 @@ def create_tools(home, actions, session):
             "import_entire_evidence": {"path": "approved JSON export"},
             "allowed": sorted(ACTIONS),
         }
-    return [status, host_profile, campaign_details, project_memory, known_projects,
+    return [status, host_profile, input_status, campaign_details, project_memory, known_projects,
             plotting_preferences, read_skill, list_skills, task_route,
             evolution_status, propose, approved_action_result, recent_actions, action_schema]
 
