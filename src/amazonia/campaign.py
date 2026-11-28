@@ -190,7 +190,10 @@ class Runner:
         a["scheduler_state"] = status.state
         a["exit_code"] = status.exit_code
         a["source"] = status.source
+        a["unknown_streak"] = a.get("unknown_streak", 0) + 1 if status.state == "UNKNOWN" else 0
         self.save()
+        if a["unknown_streak"] >= 3:
+            raise Blocked("Scheduler status unknown for three consecutive polls; verify accounting before resuming")
         if not status.terminal:
             return
         a["status"] = "terminal"
@@ -221,6 +224,9 @@ class Runner:
         if self.state["status"] in {"technical_complete", "failed", "cancelled"}:
             self.registry.release(self.c, verified_terminal=True)
             return self.state["status"]
+        if self.state["status"] == "blocked":
+            # A human must authorize a reconciled resumption.
+            return "blocked"
         if not self.dependencies_ready():
             self.save("waiting_dependency")
             return self.state["status"]
@@ -260,6 +266,11 @@ class Runner:
                 active += 1
             if rec["status"] == "failed":
                 break
+        if any(r["status"] == "failed" for r in records.values()):
+            self.save("draining" if active else "failed", "At least one step failed")
+            if not active:
+                self.registry.release(self.c, verified_terminal=True)
+            return self.state["status"]
         self.save("running")
         return self.state["status"]
 
@@ -282,7 +293,7 @@ def controller(store: Store, campaign_id: str, config: dict, *,
                 runner.save("blocked", str(exc))
                 return "blocked"
             n += 1
-            if status in {"technical_complete", "failed", "paused", "cancelled"}:
+            if status in {"technical_complete", "failed", "paused", "cancelled", "blocked"}:
                 return status
             if max_ticks is not None and n >= max_ticks:
                 return status

@@ -186,7 +186,7 @@ def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):
             if not status.terminal:
                 return {"job_id": old["job_id"], "state": status.state, "existing": True}
             if (store.root / "owners" / c.id).exists():
-                raise Blocked("Previous owner lock requires terminal-job reconciliation")
+                reconcile_owner(store, c.id, scheduler=scheduler)
             if store.get("states", c.id, {}).get("status") in {"technical_complete", "failed", "cancelled"}:
                 return {"job_id": old["job_id"], "state": "finished", "existing": True}
         profile = store.get("host", "profile")
@@ -251,7 +251,8 @@ def ensure_successor(store: Store, campaign_id: str, current_jid: str,
                 store.put("controllers", c.id, rec)
             return {"successor": child["job_id"], "existing": True}
         current = store.get("states", c.id, {})
-        if current.get("status") in {"technical_complete", "failed", "cancelled"}:
+        if current.get("status") in {"technical_complete", "failed", "cancelled",
+                                     "blocked", "paused"}:
             return {"successor": None, "reason": "campaign finished"}
         allocated = Runner(store, c, config, scheduler).spend()
         cpu, gpu = allocated
@@ -369,9 +370,23 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return {**launched, **successor}
     if op == "resume":
         cid = ident(p["id"])
+        scheduler = scheduler or Slurm()
+        c = load_contract(store, cid)
+        current = store.get("controllers", cid, {"attempts": []})["attempts"]
+        if current:
+            last = current[-1]
+            if not last.get("job_id") or not scheduler.status(last["job_id"]).terminal:
+                raise Blocked("Existing controller must be confirmed terminal before manual resume")
+        reconcile_owner(store, cid, scheduler=scheduler)
         with store.transaction("directives"):
+            state = store.get("states", cid)
+            if state and state["status"] == "blocked":
+                state["status"] = "planned"
+                store.put("states", cid, state)
             store.put("directives", cid, {"pause": False})
-        return launch(store, cid, scheduler=scheduler)
+        launched = launch(store, cid, scheduler=scheduler)
+        successor = ensure_successor(store, cid, launched["job_id"], scheduler=scheduler)
+        return {**launched, **successor}
     if op == "pause":
         cid = ident(p["id"])
         load_contract(store, cid)
