@@ -304,3 +304,36 @@ def test_publish_rejects_entire_agent_extension_and_biological_data(tmp_path):
     preview = preview_worktree(store, record["id"])
     with pytest.raises(Blocked, match="research data"):
         publish_worktree(store, record["id"], "Update", "Body", preview["digest"])
+
+
+
+def test_pi_failed_execution_is_recorded_without_raw_prompt_in_telemetry(tmp_path, monkeypatch):
+    import amazonia.code as module
+    from amazonia.process import Result
+    from amazonia.telemetry import verify_chain
+    root = tmp_path / "repo"
+    root.mkdir()
+    git("-C", root, "init", "-b", "main")
+    git("-C", root, "config", "user.email", "test@example.org")
+    git("-C", root, "config", "user.name", "Test User")
+    (root / "readme.md").write_text("initial")
+    git("-C", root, "add", "readme.md")
+    git("-C", root, "commit", "-m", "start")
+    store = Store(tmp_path / "state")
+    register_project(store, "repo", str(root))
+    wrapper = tmp_path / "wrapper"
+    wrapper.write_text("#!/bin/sh\nexit 0\n")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(wrapper))
+    monkeypatch.setattr(module.shutil, "which",
+                        lambda value: "/usr/bin/pi" if value == "pi" else None)
+    monkeypatch.setattr(module, "run",
+                        lambda *args, **kwargs: Result(1, "secret research prompt", ""))
+    with pytest.raises(Blocked, match="Pi failed"):
+        module.pi_worker(store, project="repo", task_id="failed-task",
+                         objective="confidential genome assembly")
+    assert verify_chain(store)["events"] == 1
+    event = store.get("telemetry_events", "000000000001")
+    assert event["status"] == "failed"
+    assert "confidential" not in str(event)
+    assert "secret research" not in str(event)
