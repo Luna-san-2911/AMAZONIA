@@ -13,8 +13,6 @@ def active_count(store: Store, scheduler) -> int:
                  if step.get("status") == "active")
     for category in ("qc_jobs", "input_jobs"):
         for job in store.items(category):
-            if job.get("status") == "registered" and category == "input_jobs":
-                continue
             jid = job.get("job_id")
             if not jid or not scheduler.status(jid).terminal:
                 active += 1

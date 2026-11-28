@@ -120,3 +120,51 @@ def test_capacity_unknown_policy_never_silently_accepted(runtime, campaign_facto
     with pytest.raises(Blocked, match="max_active_steps"):
         runner.tick()
     assert not scheduler.calls
+
+
+
+def test_independent_qc_and_input_allocations_share_hostwide_capacity(runtime, campaign_factory):
+    from amazonia.scientific_qc import QCPlan, Criterion, plan_qc
+    from amazonia.storage import checksum
+    from amazonia.models import Resources
+    from amazonia.inputs import register_request
+    store, scheduler, config, root = runtime
+    config["policy"]["max_active_steps"] = 1
+    a = campaign_factory("qc-owner")
+    approve(store, a, config["roots"])
+    runner_a = Runner(store, a, config, scheduler)
+    runner_a.tick()
+    scheduler.finish(runner_a.state["steps"]["prepare"]["attempts"][0]["job_id"])
+    assert runner_a.tick() == "technical_complete"
+    validator = root / "validator.py"
+    validator.write_text("print('qc')\n")
+    plan = QCPlan(campaign=a.id, fingerprint=a.fingerprint,
+                  validator=str(validator), validator_sha256=checksum(validator),
+                  resources=Resources("cpu", 1, 100, 5),
+                  criteria=[Criterion("support", "min", 3)])
+
+    b = campaign_factory("worker-busy")
+    approve(store, b, config["roots"])
+    runner_b = Runner(store, b, config, scheduler)
+    runner_b.tick()
+    active_id = runner_b.state["steps"]["prepare"]["attempts"][0]["job_id"]
+    with pytest.raises(Blocked, match="capacity"):
+        plan_qc(store, config, plan.record(), scheduler=scheduler)
+    assert store.get("qc_jobs", a.id) is None
+    scheduler.finish(active_id)
+    runner_b.tick()
+    qc_job = plan_qc(store, config, plan.record(), scheduler=scheduler)["job_id"]
+    c = campaign_factory("pending-during-qc")
+    approve(store, c, config["roots"])
+    runner_c = Runner(store, c, config, scheduler)
+    assert runner_c.tick() == "running"
+    assert runner_c.state["steps"]["prepare"]["status"] == "pending"
+    scheduler.finish(qc_job, status="COMPLETED")
+    assert runner_c.tick() == "running"
+    assert runner_c.state["steps"]["prepare"]["status"] == "active"
+    input_file = root / "raw.fa"
+    input_file.write_text(">ref\nACGT")
+    with pytest.raises(Blocked, match="capacity"):
+        register_request(store, key="raw-reference", path=str(input_file),
+                         resources=Resources("cpu", 1, 100, 5),
+                         config=config, scheduler=scheduler)
