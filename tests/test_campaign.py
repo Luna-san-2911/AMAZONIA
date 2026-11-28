@@ -37,6 +37,9 @@ def test_whole_campaign_and_scientific_acceptance(runtime, campaign_factory):
                   criteria=[Criterion("supported_ends", "min", 3)])
     store.put("qc_plans", a.id, plan.record())
     store.put("qc_jobs", a.id, {"job_id": "991"})
+    from amazonia.slurm import JobStatus
+    scheduler.jobs["991"] = {"name": "azq-test",
+                             "state": JobStatus("COMPLETED", "0:0", "sacct")}
     store.put("qc_receipts", a.id, {
         "fingerprint": a.fingerprint, "plan_sha256": digest(plan.record()),
         "job_id": "991",

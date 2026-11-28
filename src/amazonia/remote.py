@@ -506,6 +506,9 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
             qc_job = store.get("qc_jobs", cid)
             if not receipt or not plan or not qc_job or not receipt.get("passed"):
                 raise Blocked("Approved independent scientific QC must pass before acceptance")
+            quality_state = (scheduler or Slurm()).status(qc_job["job_id"])
+            if not quality_state.success:
+                raise Blocked("QC scheduler job must be confirmed COMPLETED with exit code 0 before acceptance")
             from .scientific_qc import QCPlan
             approved_qc = QCPlan.load(plan)
             expected_metrics = {item.metric: item for item in approved_qc.criteria}

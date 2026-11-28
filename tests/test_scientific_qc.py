@@ -45,6 +45,7 @@ def test_full_qc_and_explicit_scientific_acceptance(runtime, campaign_factory, m
     monkeypatch.chdir(store.root / "qc_workers" / campaign.id)
     receipt = run_qc(store, config, campaign.id)
     assert receipt["passed"]
+    scheduler.finish(req["job_id"])
     result = dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
         "id": campaign.id, "fingerprint": campaign.fingerprint,
         "evidence": "Independent validator checked all artifacts and support metric"}}, scheduler=scheduler)
@@ -63,6 +64,7 @@ def test_failed_qc_blocks_textual_acceptance(runtime, campaign_factory, monkeypa
     receipt = run_qc(store, config, campaign.id)
     assert not receipt["passed"]
     assert not receipt["metrics"]["bridge_support"]["passed"]
+    scheduler.finish(req["job_id"])
     with pytest.raises(Blocked, match="independent scientific QC"):
         dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
             "id": campaign.id, "fingerprint": campaign.fingerprint,
@@ -116,6 +118,7 @@ def test_tampered_qc_metric_fails_closed_even_if_passed_flag_is_true(runtime, ca
     monkeypatch.setenv("SLURM_JOB_NAME", store.get("qc_jobs", campaign.id)["name"])
     monkeypatch.chdir(store.root / "qc_workers" / campaign.id)
     original = run_qc(store, config, campaign.id)
+    scheduler.finish(req["job_id"])
     tampered = dict(original)
     tampered["metrics"] = {"bridge_support": {"value": 0, "operator": "min",
                                                "threshold": 3, "passed": True}}
@@ -135,6 +138,7 @@ def test_acceptance_does_not_read_large_artifacts_on_login(runtime, campaign_fac
     monkeypatch.setenv("SLURM_JOB_NAME", store.get("qc_jobs", campaign.id)["name"])
     monkeypatch.chdir(store.root / "qc_workers" / campaign.id)
     run_qc(store, config, campaign.id)
+    scheduler.finish(req["job_id"])
     with monkeypatch.context() as patch:
         patch.setattr(storage, "checksum", lambda *a, **k: (_ for _ in ()).throw(
             AssertionError("No large-file hashing allowed on login-node RPC")))
@@ -142,3 +146,23 @@ def test_acceptance_does_not_read_large_artifacts_on_login(runtime, campaign_fac
             "id": campaign.id, "fingerprint": campaign.fingerprint,
             "evidence": "QC metrics and artifacts independently reviewed"}}, scheduler=scheduler)
     assert result["qc_receipt_sha256"]
+
+
+
+def test_passing_qc_receipt_cannot_be_accepted_before_slurm_success(runtime, campaign_factory, monkeypatch):
+    store, scheduler, config, root = runtime
+    campaign, plan, runner = prepare(runtime, campaign_factory)
+    req = plan_qc(store, config, plan.record(), scheduler=scheduler)
+    monkeypatch.setenv("SLURM_JOB_ID", req["job_id"])
+    monkeypatch.setenv("SLURM_JOB_NAME", store.get("qc_jobs", campaign.id)["name"])
+    monkeypatch.chdir(store.root / "qc_workers" / campaign.id)
+    assert run_qc(store, config, campaign.id)["passed"]
+    with pytest.raises(Blocked, match="scheduler job must be confirmed"):
+        dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
+            "id": campaign.id, "fingerprint": campaign.fingerprint,
+            "evidence": "Reviewed"}}, scheduler=scheduler)
+    scheduler.finish(req["job_id"], status="TIMEOUT", code="0:15")
+    with pytest.raises(Blocked, match="scheduler job must be confirmed"):
+        dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
+            "id": campaign.id, "fingerprint": campaign.fingerprint,
+            "evidence": "Reviewed"}}, scheduler=scheduler)
