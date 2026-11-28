@@ -60,6 +60,11 @@ def create_tools(home, actions, session):
         """Retrieve bounded project notes from the local Obsidian-compatible vault."""
         return home.vault.retrieve(project, query)
 
+    def research_dossiers(project: str) -> list:
+        """Retrieve source-recorded scientific reviews in a research project."""
+        from .research import summary
+        return summary(home.store, project)
+
     def known_projects() -> list:
         """List registered local Git projects."""
         return home.store.items("projects")
@@ -149,6 +154,11 @@ def create_tools(home, actions, session):
             "publish_worktree": {"key": "worktree id", "title": "text", "body": "text",
                                  "expected_diff": "reviewed digest"},
             "search_literature": {"query": "public query", "limit": "1-20"},
+            "research_dossier": {"project": "project ID",
+                                 "question": "biological research question",
+                                 "queries": ["approved public literature queries"],
+                                 "scope": "organism/data/ploidy context",
+                                 "depth": "targeted or deep"},
             "search_repositories": {"query": "public query", "limit": "1-20"},
             "save_evolution_policy": {"policy": fieldnames(EvolutionPolicy)},
             "schedule_evolution": {"policy_id": "approved policy ID",
@@ -166,7 +176,8 @@ def create_tools(home, actions, session):
             "import_entire_evidence": {"path": "approved JSON export"},
             "allowed": sorted(ACTIONS),
         }
-    return [status, host_profile, input_status, campaign_details, project_memory, known_projects,
+    return [status, host_profile, input_status, campaign_details, project_memory,
+            research_dossiers, known_projects,
             plotting_preferences, read_skill, list_skills, task_route,
             evolution_status, propose, approved_action_result, recent_actions, action_schema]
 

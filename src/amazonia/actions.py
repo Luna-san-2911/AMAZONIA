@@ -18,7 +18,7 @@ ACTIONS = {
     "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree",
-    "search_literature", "search_repositories", "save_evolution_policy", "start_evolution", "schedule_evolution",
+    "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "accept_campaign",
 }
 
@@ -160,6 +160,9 @@ class Actions:
             return preview_worktree(self.store, p["key"])
         if action == "publish_worktree":
             return publish_worktree(self.store, **p)
+        if action == "research_dossier":
+            from .research import dossier
+            return dossier(self.store, self.home.vault.root, **p)
         if action == "search_literature":
             return search_literature(**p)
         if action == "search_repositories":
