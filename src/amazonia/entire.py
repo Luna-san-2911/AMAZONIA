@@ -34,10 +34,11 @@ def capture_settings(store: Store, worktree: dict, *, enabled: bool = False) -> 
     # GitHub mirroring alone does not activate Entire Git/Pi hooks.
     # Inspect the selected checkout, never auto-run 'entire enable' here.
     status = run([entire_binary, "status"], cwd=root, timeout=20, limit=30_000)
-    if (status.code or "disabled" in status.stdout.lower()
-            or "not enabled" in status.stdout.lower()
-            or not status.stdout.strip()):
-        raise Blocked("Entire is not enabled for this worktree; run and review 'entire enable' locally")
+    status_text = status.stdout.lower()
+    if (status.code or "disabled" in status_text or
+            "not enabled" in status_text or
+            not re.search(r"\benabled\b", status_text)):
+        raise Blocked("Entire is not confirmed enabled for this worktree; inspect 'entire status' locally")
     extension = root / ".pi/extensions/entire/index.ts"
     if extension.is_symlink():
         raise Blocked("Entire extension symlink is not allowed")
