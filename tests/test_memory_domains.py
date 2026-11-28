@@ -74,6 +74,10 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
     repo = tmp_path / "repo"
     repo.mkdir()
     store.put("projects", "testrepo", {"id": "testrepo", "path": str(repo)})
+    with pytest.raises(Blocked, match="explicitly authorize"):
+        read_trail(store, "testrepo")
+    store.put("entire_review_permissions", "testrepo",
+              {"enabled": True, "scope": "single_project_trail_and_findings"})
     monkeypatch.setattr(integration.shutil, "which",
                         lambda name: "/usr/bin/entire" if name == "entire" else None)
     calls = []
@@ -82,10 +86,14 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
         return Result(0, "Trail: Review pending\n", "")
     result = read_trail(store, "testrepo", runner=runner)
     assert result["read_only"]
-    assert len(calls) == 4
-    assert all(c[1] in {"status", "trail", "activity"} for c in calls)
+    assert len(calls) == 3
+    assert all(c[1] in {"status", "trail"} for c in calls)
     assert all("merge" not in c and "approve" not in c for c in calls)
     assert "No native checkpoint is guaranteed" in result["note"]
+    assert not any("activity" in c for c in calls)
+    store.put("entire_review_permissions", "testrepo", {"enabled": False})
+    with pytest.raises(Blocked, match="explicitly authorize"):
+        read_trail(store, "testrepo")
 
 
 def test_evolution_prefers_a_direct_fix_over_candidate_search():

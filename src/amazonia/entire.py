@@ -57,6 +57,8 @@ def read_trail(store: Store, project: str, *, runner=run) -> dict:
     rec = store.get("projects", project)
     if rec is None:
         raise Blocked("Unknown registered Git project")
+    if store.get("entire_review_permissions", project, {}).get("enabled") is not True:
+        raise Blocked("Researcher must explicitly authorize Entire review for this project")
     repo = Path(rec["path"]).resolve(strict=True)
     entire = shutil.which("entire")
     if not entire:
@@ -66,7 +68,6 @@ def read_trail(store: Store, project: str, *, runner=run) -> dict:
         ("status", ["status"]),
         ("trail", ["trail", "show"]),
         ("findings", ["trail", "finding"]),
-        ("activity", ["activity"]),
     ):
         response = runner([entire, *args], cwd=repo, timeout=30, limit=200_000)
         if response.code:

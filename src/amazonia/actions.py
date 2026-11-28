@@ -19,7 +19,7 @@ ACTIONS = {
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree",
     "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "start_evolution", "schedule_evolution",
-    "import_engine_evidence", "import_entire_evidence", "submit_scientific_qc", "accept_campaign",
+    "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
 }
 
 
@@ -50,6 +50,12 @@ class Actions:
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])
+        elif action == "authorize_entire_review":
+            key = ident(parameters["project"])
+            if not self.store.get("projects", key):
+                raise Blocked("Register this Git project before authorizing Entire review")
+            if type(parameters.get("enabled")) is not bool:
+                raise ValueError("Entire review approval must explicitly enable or disable access")
         elif action == "submit_scientific_qc":
             from .scientific_qc import QCPlan
             plan = QCPlan.load(parameters["plan"])
@@ -145,6 +151,13 @@ class Actions:
             return self.home.submit(Campaign.load(p["contract"]),
                                     approved_fingerprint=p["fingerprint"],
                                     qc_plan=p.get("qc_plan"))
+        if action == "authorize_entire_review":
+            key = ident(p["project"])
+            with self.store.transaction("entire-review"):
+                self.store.put("entire_review_permissions", key,
+                               {"enabled": p["enabled"],
+                                "scope": "single_project_trail_and_findings"})
+            return {"project": key, "enabled": p["enabled"]}
         if action == "submit_scientific_qc":
             remote = self.home.remote_factory(self.home.host(p["host"]))
             return remote.request("submit_qc", plan=p["plan"])

@@ -210,6 +210,8 @@ def create_tools(home, actions, session):
                                 "timeout": "60–21600 seconds"},
             "import_engine_evidence": {"path": "approved JSON export"},
             "import_entire_evidence": {"path": "approved JSON export"},
+            "authorize_entire_review": {"project": "registered Git project",
+                                        "enabled": "true for read-only Trail review; false to revoke"},
             "allowed": sorted(ACTIONS),
         }
     return [status, host_profile, input_status, scientific_qc_status, campaign_details, project_memory,

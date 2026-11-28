@@ -57,6 +57,12 @@ def describe(record: dict) -> str:
         for row in plan["criteria"]:
             rows.append(f"    Scientific threshold: {row['metric']} {row['operator']} {row['threshold']}")
         rows.append("Scientific acceptance still requires a separate researcher approval.")
+    elif action == "authorize_entire_review":
+        rows += [f"Project: {payload['project']}",
+                 "Read-only Entire Trail and findings access: " +
+                 ("ENABLED; may expose development discussions to Core"
+                  if payload['enabled'] else "DISABLED"),
+                 "Global Entire activity and unrelated projects remain inaccessible."]
     elif action == "register_input":
         rows += [f"Host: {payload['host']}",
                  f"Immutable input ID: {payload['key']}",
