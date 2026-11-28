@@ -163,3 +163,28 @@ def test_home_rejects_unregistered_and_cross_host_dependencies(runtime, campaign
     with pytest.raises(Blocked, match="Cross-host dependency"):
         home.submit(cross, approved_fingerprint=cross.fingerprint)
     assert home.submit(downstream, approved_fingerprint=downstream.fingerprint)
+
+
+
+def test_remote_project_registration_obeys_authorized_roots(runtime):
+    from amazonia.remote import dispatch
+    store, scheduler, config, root = runtime
+    repo = root / "research-code"
+    repo.mkdir()
+    git("-C", repo, "init", "-b", "main")
+    git("-C", repo, "config", "user.email", "test@example.org")
+    git("-C", repo, "config", "user.name", "Test User")
+    (repo / "README.md").write_text("research")
+    git("-C", repo, "add", "README.md")
+    git("-C", repo, "commit", "-m", "initial")
+    request = {"protocol": 1, "operation": "register_project", "payload":
+               {"project": "myproject", "directory": str(repo)}}
+    out = dispatch(store, request, scheduler=scheduler)
+    assert out["id"] == "myproject"
+    assert store.get("projects", "myproject")["path"] == str(repo)
+    request["payload"]["directory"] = str(root.parent)
+    with pytest.raises(Blocked):
+        dispatch(store, request, scheduler=scheduler)
+    request["payload"]["directory"] = str(root)
+    with pytest.raises(Blocked):
+        dispatch(store, request, scheduler=scheduler)
