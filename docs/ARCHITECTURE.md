@@ -100,3 +100,23 @@ The user-facing terminal shows readable scientific approval summaries with
 budgets, resources, dependencies, input IDs and commands. The complete
 immutable contract is retained and inspectable with `details <proposal-id>`;
 the model cannot approve it.
+
+## Scientific acceptance, consistency and versioning
+
+Scientific QC is **a separate deterministic measured stage** after DAG
+technical completion. A QC plan is bound to the approved campaign fingerprint
+and defines the pinned validator and exact thresholds. Its finite compute
+allocation counts toward the campaign's approved resource budget. The
+controller schedules the QC allocation; only passing numeric metrics,
+exact versioned artifacts, a successful Slurm QC job and a later explicit
+researcher approval allow downstream reuse. Login-node RPCs never rehash
+genome-scale output files.
+
+The remote state schema is versioned independently of package version and
+must match the pinned Git revision installed for a Host. Home checks this
+at every RPC and the remote checks it on every dispatch. Upgrades are not
+silent and require explicit state migration/reconciliation.
+
+Host-wide capacity includes step allocations, independent QC and source-data
+registration. Controller/successor allocations remain separately charged
+and require cluster-approved total job limits.

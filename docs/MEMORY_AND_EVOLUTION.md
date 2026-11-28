@@ -52,3 +52,19 @@ merges, change scientific contracts or auto-promote evolved candidates.
 External integrations and privacy settings are opt-in. Native Entire capture
 requires real CLI credentials and sandbox verification, not just mirroring
 the GitHub repository to entire.com.
+
+## Monitoring and policy integrity
+
+Entire CLI supports agent session capture for **supported coding harnesses**
+and Trail review. The local AMAZONIA activity ledger records scoped runtime,
+Scout and Evolution status without storing user prompts. The model may inspect
+only explicitly approved project Trails; global Entire activity is not
+automatically exposed.
+
+Evolution policy IDs are immutable: editing the objective, target, cost or
+evaluation limits requires a newly approved policy. `set_evolution_enabled`
+pauses or resumes future scheduled work without modifying that contract or
+implicitly cancelling an already running evaluation.
+
+Optional telemetry writes must not turn successful external effects into
+replayable failures. An independent warning notes diagnostic persistence gaps.

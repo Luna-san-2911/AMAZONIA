@@ -95,3 +95,50 @@ pass. The result is an immutable source artifact receipt. Every consuming
 campaign rechecks the input hash, and a changed file blocks consumption rather
 than silently using a different version. Avoid registering live files that
 other processes are writing.
+
+## Independent scientific QC and one-time approval
+
+A scientific campaign may include a `qc_plan` in the one initial
+`submit_campaign` authorization. Its validator Python path must be under an
+approved root but outside the campaign workspace; include its SHA256,
+dedicated CPU resources and every finite scientific threshold. The plan is
+immutable per campaign ID. Its resource allocation is reserved from the
+original CPU/GPU-minute budget.
+
+At technical completion the remote controller submits the independent QC
+allocation without a second approval. The validator receives a JSON manifest
+listing versioned campaign artifact identifiers, verified paths and hashes,
+and must write an independent JSON report with an `artifacts` hash mapping
+and numeric `metrics`. The runtime recomputes metric thresholds and checks
+the evaluator and artifacts before/after execution, all on a compute node.
+QC must report success, and Slurm must confirm COMPLETED exit 0:0.
+
+The trusted Home approval UI displays the actual QC metric values,
+comparison thresholds, evaluator hash and report hash before separately
+requesting scientific acceptance. It is not enough to write a statement that
+QC passed. A campaign with no approved QC plan cannot be scientifically
+accepted until a distinct explicit QC plan is registered and completed.
+
+View the audit and final requirements in [Integrated audit](AUDIT.md).
+
+## Entire and agent debugging
+
+`entire enable` and `entire status` are the real local CLI setup commands
+for supported agent integrations. A GitHub mirror is not an agent-session
+instrumentation system. To capture Pi sessions, first review the Entire
+extension produced in the authorized worktree, pin its SHA256 and enable
+`capture_entire=true` in a separately approved task. AMAZONIA refuses
+capture when the CLI reports Entire disabled. Authorize Core's read-only Trail
+inspection **per project** using `authorize_entire_review`; its global
+activity feed is not exposed to Core.
+
+Core, Scout, remote workers and ShinkaEvolve are not natively captured in
+Entire merely because the CLI is installed. Their compact status, timing and
+failure information goes to AMAZONIA's local telemetry events, available
+through a bounded `agent_activity` tool. If the event ledger is corrupt, an
+approved action's authoritative success receipt must not be rewritten as
+failure; an audit warning is preserved instead.
+
+For scientific confidentiality, verify Entire checkpoint destination,
+retention policy, automatic push and transcript contents before uploading
+sessions to a remote service.
