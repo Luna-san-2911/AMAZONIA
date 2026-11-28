@@ -119,6 +119,28 @@ class Runner:
         return data["scheduler"]
 
     def submit(self, step: Step, rec: dict, resources: Resources):
+        """Serialize the capacity decision and persistent submit intent.
+
+        This is a per-host shared-store lock; the site's filesystem must
+        provide the documented atomic mkdir semantics before deployment.
+        """
+        with self.store.transaction("host-job-capacity"):
+            limit = self.config.get("policy", {}).get("max_active_steps")
+            if limit is not None:
+                if type(limit) is not int or limit < 1:
+                    raise Blocked("Configured max_active_steps must be a positive integer")
+                count = sum(
+                    1 for state in self.store.items("states")
+                    for row in state.get("steps", {}).values()
+                    if row.get("status") == "active"
+                )
+                if count >= limit:
+                    # Keep the step pending and recheck at the next poll. No
+                    # admission without a persisted reserve is permitted.
+                    return
+            return self._submit_admitted(step, rec, resources)
+
+    def _submit_admitted(self, step: Step, rec: dict, resources: Resources):
         cpu, gpu = self.spend()
         if (cpu + resources.cpus*resources.minutes > self.c.max_cpu_minutes
                 or gpu + resources.gpus*resources.minutes > self.c.max_gpu_minutes):

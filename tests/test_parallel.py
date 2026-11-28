@@ -89,3 +89,34 @@ def test_reservations_refuse_overlapping_workspaces(runtime, campaign_factory):
     Runner(store, a, config, scheduler).tick()
     with pytest.raises(Blocked, match="conflicts"):
         Runner(store, b, config, scheduler).tick()
+
+
+
+def test_hostwide_step_capacity_across_independent_campaigns(runtime, campaign_factory):
+    store, scheduler, config, root = runtime
+    config["policy"]["max_active_steps"] = 1
+    a = campaign_factory("first-host-cap")
+    b = campaign_factory("second-host-cap")
+    approve(store, a, config["roots"])
+    approve(store, b, config["roots"])
+    runner_a = Runner(store, a, config, scheduler)
+    runner_b = Runner(store, b, config, scheduler)
+    assert runner_a.tick() == "running"
+    assert runner_b.tick() == "running"
+    assert len(scheduler.calls) == 1
+    assert runner_b.state["steps"]["prepare"]["status"] == "pending"
+    scheduler.finish(runner_a.state["steps"]["prepare"]["attempts"][0]["job_id"])
+    assert runner_a.tick() == "technical_complete"
+    assert runner_b.tick() == "running"
+    assert len(scheduler.calls) == 2
+
+
+def test_capacity_unknown_policy_never_silently_accepted(runtime, campaign_factory):
+    store, scheduler, config, root = runtime
+    config["policy"]["max_active_steps"] = 0
+    c = campaign_factory("bad-host-cap")
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    with pytest.raises(Blocked, match="max_active_steps"):
+        runner.tick()
+    assert not scheduler.calls
