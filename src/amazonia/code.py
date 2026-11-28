@@ -149,10 +149,18 @@ def publish_worktree(store: Store, key: str, title: str, body: str,
         for name in names:
             if not name:
                 continue
-            if any(p in {"secrets", ".ssh", ".aws", ".git", ".venv"} or
-                   p.startswith(".env") or p.endswith((".pem", ".key", ".sif"))
+            # Entire's extension and sessions are development evidence, not code.
+            sensitive = {"secrets", ".ssh", ".aws", ".git", ".venv",
+                         ".pi", ".entire", ".amazonia", "node_modules"}
+            biological = (".fastq", ".fq", ".bam", ".cram", ".bcf", ".vcf",
+                          ".fasta", ".fastq.gz", ".fq.gz", ".vcf.gz",
+                          ".fa", ".fna", ".h5ad", ".h5", ".rds",
+                          ".parquet", ".sqlite", ".db")
+            if any(p in sensitive or p.startswith(".env") or
+                   p.endswith((".pem", ".key", ".sif", ".p12")) or
+                   p.lower().endswith(biological)
                    for p in Path(name).parts):
-                raise Blocked(f"Potential secret or runtime file staged: {name}")
+                raise Blocked(f"Protected development, credential or research data staged: {name}")
         git(root, "commit", "-m", title)
         commit = git(root, "rev-parse", "HEAD")
         git(root, "push", "-u", "origin", rec["branch"], timeout=180)

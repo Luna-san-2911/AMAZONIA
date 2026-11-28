@@ -272,3 +272,35 @@ def test_pi_opt_in_entire_extension_is_loaded_and_session_is_persistent(tmp_path
     assert "--session-dir" in argv
     assert "--no-session" not in argv
     assert "--no-extensions" in argv
+
+
+
+def test_publish_rejects_entire_agent_extension_and_biological_data(tmp_path):
+    from amazonia.code import publish_worktree
+    store = Store(tmp_path / "state")
+    repo = tmp_path / "source"
+    repo.mkdir()
+    git("-C", repo, "init", "-b", "main")
+    git("-C", repo, "config", "user.email", "test@example.org")
+    git("-C", repo, "config", "user.name", "Test User")
+    (repo / "README.md").write_text("research source")
+    git("-C", repo, "add", "README.md")
+    git("-C", repo, "commit", "-m", "initial")
+    git("-C", repo, "remote", "add", "origin",
+        "https://github.com/example/research-code.git")
+    register_project(store, "research", str(repo))
+    record = prepare_worktree(store, "research", "entire-sandbox")
+    work = Path(record["path"])
+    extension = work / ".pi/extensions/entire/index.ts"
+    extension.parent.mkdir(parents=True)
+    extension.write_text("// sensitive extension state")
+    preview = preview_worktree(store, record["id"])
+    with pytest.raises(Blocked, match="Protected development"):
+        publish_worktree(store, record["id"], "Update", "Body", preview["digest"])
+    git("-C", work, "reset")
+    extension.unlink()
+    data = work / "patient_sample.vcf.gz"
+    data.write_text("private genotype data")
+    preview = preview_worktree(store, record["id"])
+    with pytest.raises(Blocked, match="research data"):
+        publish_worktree(store, record["id"], "Update", "Body", preview["digest"])
