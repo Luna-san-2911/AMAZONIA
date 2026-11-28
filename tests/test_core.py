@@ -6,7 +6,7 @@ from amazonia.storage import Store, Blocked, ident, contained, write_json, read_
 from amazonia.routing import TaskShape, route
 from amazonia.models import Campaign, Step, Resources
 from amazonia.memory import Vault, acknowledge
-from amazonia.skills import preferences, set_preferences, skill
+from amazonia.skills import preferences, set_preferences, skill, available_skills
 from amazonia.evolution import EvolutionPolicy, save_policy, due_policies
 
 
@@ -75,6 +75,9 @@ def test_skills_and_accessible_preferences(tmp_path):
     store = Store(tmp_path / "state")
     assert preferences(store)["palette_policy"] == "colorblind-friendly"
     assert "Okabe" in skill("visualization")
+    assert {"hpc", "genomics", "statistics", "software-onboarding",
+            "environment-management", "workspace-management",
+            "github-development"} <= set(available_skills())
     assert set_preferences(store, {"r_theme": "theme_user_custom.R"})["r_theme"] == "theme_user_custom.R"
     with pytest.raises(ValueError):
         set_preferences(store, {"unrelated_setting": "off"})

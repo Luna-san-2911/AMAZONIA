@@ -65,8 +65,13 @@ def create_tools(home, actions, session):
         return preferences(home.store)
 
     def read_skill(name: str) -> str:
-        """Retrieve one packaged skill: hpc, scientific-research, or visualization."""
+        """Retrieve one packaged scientific or engineering skill by name."""
         return skill(name)
+
+    def list_skills() -> list[str]:
+        """Discover packaged research and engineering skills."""
+        from .skills import available_skills
+        return available_skills()
 
     def task_route(kind: str, independent_parts: int = 1, sequential: bool = True,
                    tool_heavy: bool = False, review_required: bool = False) -> dict:
@@ -149,7 +154,8 @@ def create_tools(home, actions, session):
             "allowed": sorted(ACTIONS),
         }
     return [status, host_profile, campaign_details, project_memory, known_projects,
-            plotting_preferences, read_skill, task_route, evolution_status, propose, approved_action_result, recent_actions, action_schema]
+            plotting_preferences, read_skill, list_skills, task_route,
+            evolution_status, propose, approved_action_result, recent_actions, action_schema]
 
 
 def create_supervisor(model, home, session, checkpointer):

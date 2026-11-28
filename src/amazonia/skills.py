@@ -28,3 +28,13 @@ def set_preferences(store: Store, values: dict):
     rec = {**preferences(store), **values}
     store.put("preferences", "visualization", rec)
     return rec
+
+
+
+def available_skills() -> list[str]:
+    """List packaged skills without using an LLM or probing external code."""
+    root = files("amazonia").joinpath("skills")
+    return sorted(
+        entry.name for entry in root.iterdir()
+        if entry.is_dir() and entry.joinpath("SKILL.md").is_file()
+    )
