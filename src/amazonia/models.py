@@ -140,10 +140,9 @@ class Campaign:
             ident(a)
         if self.id in self.depends_on:
             raise ValueError("Self dependency")
-        # Two steps must not write the same path, even if sequential.
-        outputs = [p for s in self.steps for p in s.outputs]
-        if len(set(outputs)) != len(outputs):
-            raise ValueError("Outputs must have distinct paths")
+        # Outputs live in separate per-step, per-attempt directories.
+        # Repeated basenames across steps are safe and common; duplicate
+        # paths *within* one step are rejected by Step validation.
 
     def record(self):
         return asdict(self)
