@@ -125,6 +125,11 @@ def create_tools(home, actions, session):
                                       sequential=sequential, tool_heavy=tool_heavy,
                                       review_required=review_required)))
 
+    def agent_activity(limit: int = 30, kind: str = "") -> dict:
+        """Read verified local agent/runtime outcomes and audit warnings; no private prompts."""
+        from .telemetry import recent_activity
+        return recent_activity(home.store, limit=limit, kind=kind or None)
+
     def evolution_status() -> dict:
         """Read Home-owned evolution policies due for review and imported evidence index."""
         return {"due": due_policies(home.store), "evidence": evidence_index(home.store),
@@ -219,7 +224,7 @@ def create_tools(home, actions, session):
     return [status, host_profile, input_status, scientific_qc_status, campaign_details, project_memory,
             research_dossiers, known_projects, plotting_preferences, read_skill,
             skill_reference, list_skills, memory_domains, trail_review,
-            improvement_method, task_route, evolution_status, propose,
+            improvement_method, task_route, agent_activity, evolution_status, propose,
             approved_action_result, recent_actions, action_schema]
 
 

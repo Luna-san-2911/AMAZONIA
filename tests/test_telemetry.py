@@ -57,3 +57,24 @@ def test_diagnostic_failure_does_not_invalidate_completed_user_action(tmp_path, 
     assert len(warning) == 1
     assert warning[0]["status"] == "audit_unavailable"
     assert "Verified note" not in str(warning[0])
+
+
+
+def test_agent_activity_is_bounded_and_excludes_raw_prompts(tmp_path):
+    from amazonia.telemetry import recent_activity
+    store = Store(tmp_path / "state")
+    append_event(store, "code_task", "worktree-001", status="failed",
+                 metrics={"exit_code": 1, "elapsed_seconds": 2.5})
+    append_event(store, "evolution", "evolution-001", status="candidates_unverified",
+                 metrics={"evaluations_ceiling": 3})
+    view = recent_activity(store, limit=1)
+    assert view["ledger"]["verified"]
+    assert view["ledger"]["total"] == 2
+    assert len(view["events"]) == 1
+    assert view["events"][0]["kind"] == "evolution"
+    assert "No prompts" in view["privacy"]
+    assert len(recent_activity(store, kind="code_task")["events"]) == 1
+    with pytest.raises(ValueError):
+        recent_activity(store, limit=1000)
+    with pytest.raises(ValueError):
+        recent_activity(store, kind="private_transcript")

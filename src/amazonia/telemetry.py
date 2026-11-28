@@ -99,3 +99,30 @@ def report_event(store: Store, kind: str, subject: str, *, status: str,
         except OSError:
             warning["warning_persistence"] = "also_failed"
         return warning
+
+
+
+def recent_activity(store: Store, *, limit: int = 30, kind: str | None = None) -> dict:
+    """Bounded agent/runtime debugging without leaking source text or prompts."""
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Review at most one hundred events")
+    if kind is not None and kind not in ALLOWED:
+        raise ValueError("Unsupported event filter")
+    ledger = verify_chain(store)
+    result = []
+    for seq in range(ledger["events"], 0, -1):
+        row = store.get("telemetry_events", f"{seq:012d}")
+        if kind is not None and row["kind"] != kind:
+            continue
+        result.append({key: row[key] for key in
+                       ("seq", "kind", "subject", "status", "metrics",
+                        "observed_at", "hash")})
+        if len(result) >= limit:
+            break
+    warnings = sorted(store.items("telemetry_warnings"),
+                      key=lambda row: row["observed_at"], reverse=True)[:limit]
+    return {"events": result, "warnings": warnings,
+            "ledger": {"verified": ledger["verified"],
+                       "head_sha256": ledger["head_sha256"],
+                       "total": ledger["events"]},
+            "privacy": "No prompts, raw logs, credentials or biological data"}
