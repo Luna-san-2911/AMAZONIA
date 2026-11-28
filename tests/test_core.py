@@ -43,9 +43,8 @@ def test_path_and_crash_safe_storage(tmp_path):
 def test_contract_rejects_cycles_and_duplicate_outputs(campaign_factory):
     c = campaign_factory()
     assert Campaign.load(c.record()).fingerprint == c.fingerprint
-    bad = replace(c, steps=[replace(c.steps[0], depends=["prepare"])])
     with pytest.raises(ValueError):
-        bad.__post_init__()
+        replace(c, steps=[replace(c.steps[0], depends=["prepare"])])
     with pytest.raises(ValueError):
         Campaign.load({**c.record(), "steps": [
             {**c.record()["steps"][0], "outputs": ["a", "a"]}]})
