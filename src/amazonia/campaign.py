@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__
 from .models import Campaign, Step, Resources
 from .registry import Registry
-from .slurm import Slurm, write_script
+from .slurm import Slurm, write_script, ACTIVE
 from .storage import Blocked, Store, contained, digest, lock, write_json, checksum
 
 
@@ -235,8 +235,7 @@ class Runner:
         a["source"] = status.source
         # Slurm may expose PREEMPTED or an unknown future state even with
         # --no-requeue; neither must poll forever as if it were RUNNING.
-        unresolved = not status.terminal and status.state not in __import__(
-            "amazonia.slurm", fromlist=["ACTIVE"]).ACTIVE
+        unresolved = not status.terminal and status.state not in ACTIVE
         a["unknown_streak"] = a.get("unknown_streak", 0) + 1 if unresolved else 0
         self.save()
         if a["unknown_streak"] >= 3:
