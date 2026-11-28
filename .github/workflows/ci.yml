@@ -5,7 +5,9 @@ on:
   pull_request:
     branches: ["main"]
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A canceled runner must not indefinitely block validation of a newer SHA.
+  # The PR event is the only workflow trigger for development branches.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
