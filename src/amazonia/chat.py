@@ -271,7 +271,7 @@ def chat(home, *, model, session):
                     print("Review requested action:\n" + describe(rec))
                     print("Exact approval fingerprint: " + rec["fingerprint"])
                     print("For full parameters type 'details " + selection
-                          "' and then approve again; nothing executes until the confirmation below.")
+                          + "' and then approve again; nothing executes until the confirmation below.")
                     if input(f"Authorize {rec['action']} ({selection})? [y/N] ").strip().lower() != "y":
                         print("Not executed.")
                         continue
