@@ -28,8 +28,16 @@ def capture_settings(store: Store, worktree: dict, *, enabled: bool = False) -> 
     expected = os.environ.get("AMAZONIA_ENTIRE_EXTENSION_SHA256", "")
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         raise Blocked("Entire capture requires approved 64-character extension SHA256")
-    if shutil.which("entire") is None:
+    entire_binary = shutil.which("entire")
+    if entire_binary is None:
         raise Blocked("Entire CLI is unavailable; capture not enabled")
+    # GitHub mirroring alone does not activate Entire Git/Pi hooks.
+    # Inspect the selected checkout, never auto-run 'entire enable' here.
+    status = run([entire_binary, "status"], cwd=root, timeout=20, limit=30_000)
+    if (status.code or "disabled" in status.stdout.lower()
+            or "not enabled" in status.stdout.lower()
+            or not status.stdout.strip()):
+        raise Blocked("Entire is not enabled for this worktree; run and review 'entire enable' locally")
     extension = root / ".pi/extensions/entire/index.ts"
     if extension.is_symlink():
         raise Blocked("Entire extension symlink is not allowed")

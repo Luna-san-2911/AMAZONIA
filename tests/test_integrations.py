@@ -254,6 +254,8 @@ def test_pi_opt_in_entire_extension_is_loaded_and_session_is_persistent(tmp_path
     sandbox.chmod(0o700)
     monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(sandbox))
     monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(ext))
+    monkeypatch.setattr(entire_module, "run",
+                        lambda *a, **k: Result(0, "Entire enabled\n", ""))
     monkeypatch.setattr(module.shutil, "which",
                         lambda name: "/usr/bin/" + name if name in {"pi", "entire"} else None)
     commands = []

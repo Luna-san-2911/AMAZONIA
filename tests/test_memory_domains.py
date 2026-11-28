@@ -56,6 +56,9 @@ def test_task_specific_entire_capture_is_disabled_by_default(tmp_path, monkeypat
     monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(extension))
     monkeypatch.setattr(extension_module.shutil, "which",
                         lambda name: "/usr/bin/entire" if name == "entire" else None)
+    from amazonia.process import Result
+    monkeypatch.setattr(extension_module, "run",
+                        lambda *a, **k: Result(0, "Entire enabled\n", ""))
     policy = capture_settings(store, record, enabled=True)
     assert policy["enabled"]
     assert "--extension" in policy["argv"]
@@ -116,3 +119,27 @@ def test_approval_preview_shows_explicit_transcript_consent():
     assert "EXPLICITLY ENABLED" in describe(rec)
     rec["parameters"]["capture_entire"] = False
     assert "OFF (default)" in describe(rec)
+
+
+
+def test_entire_status_must_confirm_capture_is_enabled(tmp_path, monkeypatch):
+    import amazonia.entire as integration
+    from amazonia.process import Result
+    store = Store(tmp_path / "state")
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    work = {"id": "w-enabled", "path": str(worktree)}
+    extension = worktree / ".pi/extensions/entire/index.ts"
+    extension.parent.mkdir(parents=True)
+    extension.write_text("// verified test extension\n")
+    monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(extension))
+    monkeypatch.setattr(integration.shutil, "which",
+                        lambda name: "/usr/bin/entire" if name == "entire" else None)
+    monkeypatch.setattr(integration, "run",
+                        lambda *a, **k: Result(0, "Entire is disabled\n", ""))
+    with pytest.raises(Blocked, match="not enabled"):
+        capture_settings(store, work, enabled=True)
+    monkeypatch.setattr(integration, "run",
+                        lambda *a, **k: Result(1, "", "invalid hooks"))
+    with pytest.raises(Blocked, match="not enabled"):
+        capture_settings(store, work, enabled=True)
