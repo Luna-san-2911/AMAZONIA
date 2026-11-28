@@ -140,4 +140,10 @@ def test_campaign_status_distinguishes_technical_and_scientific_completion(runti
     assert status["scientific_status"] == "qc_not_completed"
     store.put("qc_receipts", c.id, {"passed": True})
     status = summary(store, scheduler=scheduler)["campaigns"][0]
+    assert status["scientific_status"] == "qc_receipt_unconfirmed"
+    from amazonia.slurm import JobStatus
+    store.put("qc_jobs", c.id, {"job_id": "992"})
+    scheduler.jobs["992"] = {"name": "azq-test",
+                             "state": JobStatus("COMPLETED", "0:0", "sacct")}
+    status = summary(store, scheduler=scheduler)["campaigns"][0]
     assert status["scientific_status"] == "qc_passed_awaiting_review"

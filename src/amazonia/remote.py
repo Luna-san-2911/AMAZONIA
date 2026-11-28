@@ -373,14 +373,19 @@ def summary(store: Store, *, scheduler: Slurm | None = None):
             controller_status = asdict(scheduler.status(latest["job_id"]))
         acceptance = store.get("acceptances", c.id)
         quality = store.get("qc_receipts", c.id)
+        quality_job = store.get("qc_jobs", c.id)
         warning = store.get("qc_warnings", c.id)
+        quality_state = (scheduler.status(quality_job["job_id"])
+                         if quality_job and quality_job.get("job_id")
+                         and not acceptance else None)
         if acceptance:
             science_status = "scientifically_accepted"
         elif quality is not None and quality.get("passed") is True:
-            science_status = "qc_passed_awaiting_review"
+            science_status = ("qc_passed_awaiting_review" if quality_state
+                              and quality_state.success else "qc_receipt_unconfirmed")
         elif quality is not None:
             science_status = "qc_failed"
-        elif store.get("qc_jobs", c.id) is not None:
+        elif quality_job is not None:
             science_status = "qc_submitted_or_running"
         elif warning:
             science_status = "qc_submission_requires_reconciliation"
@@ -482,8 +487,10 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return plan_qc(store, config, p["plan"], scheduler=scheduler)
     if op == "qc_status":
         cid = ident(p["id"])
-        return {"campaign": cid, "job": store.get("qc_jobs", cid),
-                "receipt": store.get("qc_receipts", cid)}
+        job = store.get("qc_jobs", cid)
+        state = asdict((scheduler or Slurm()).status(job["job_id"])) if job and job.get("job_id") else None
+        return {"campaign": cid, "job": job, "receipt": store.get("qc_receipts", cid),
+                "scheduler_status": state}
     if op == "accept":
         cid = ident(p["id"])
         c = load_contract(store, cid)

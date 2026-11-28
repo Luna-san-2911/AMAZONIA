@@ -67,6 +67,8 @@ def test_human_acceptance_summary_is_grounded_in_remote_qc_not_agent_text(tmp_pa
         "fingerprint": "b"*64, "metrics": {
             "bridges": {"passed": True, "value": 3,
                         "operator": "min", "threshold": 3}}}}
+    FakeRemote.evidence["scheduler_status"] = {"state": "COMPLETED",
+                                                "exit_code": "0:0"}
     with pytest.raises(Blocked, match="fingerprint"):
         trusted_qc_review(home, approval)
     FakeRemote.evidence["receipt"]["fingerprint"] = "a"*64

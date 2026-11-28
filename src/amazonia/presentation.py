@@ -125,6 +125,10 @@ def trusted_qc_review(home, approval: dict) -> str:
     receipt = result.get("receipt")
     if not receipt or receipt.get("passed") is not True:
         raise Blocked("No independently passing scientific QC receipt to review")
+    scheduler = result.get("scheduler_status", {})
+    if (not scheduler or scheduler.get("state") != "COMPLETED"
+            or scheduler.get("exit_code") != "0:0"):
+        raise Blocked("Independent QC job has not completed successfully in Slurm")
     if receipt.get("fingerprint") != parameters["fingerprint"]:
         raise Blocked("QC fingerprint differs from selected campaign approval")
     checked = receipt.get("metrics", {})
