@@ -105,3 +105,40 @@ def test_qc_respects_campaign_budget(runtime, campaign_factory):
         {"resources": {"cpus": 1, "minutes": 1900, "gpus": 0}}]})
     with pytest.raises(Blocked, match="Insufficient campaign budget"):
         plan_qc(store, config, expensive.record(), scheduler=scheduler)
+
+
+
+def test_tampered_qc_metric_fails_closed_even_if_passed_flag_is_true(runtime, campaign_factory, monkeypatch):
+    store, scheduler, config, root = runtime
+    campaign, plan, runner = prepare(runtime, campaign_factory)
+    req = plan_qc(store, config, plan.record(), scheduler=scheduler)
+    monkeypatch.setenv("SLURM_JOB_ID", req["job_id"])
+    monkeypatch.setenv("SLURM_JOB_NAME", store.get("qc_jobs", campaign.id)["name"])
+    monkeypatch.chdir(store.root / "qc_workers" / campaign.id)
+    original = run_qc(store, config, campaign.id)
+    tampered = dict(original)
+    tampered["metrics"] = {"bridge_support": {"value": 0, "operator": "min",
+                                               "threshold": 3, "passed": True}}
+    store.put("qc_receipts", campaign.id, tampered)
+    with pytest.raises(Blocked, match="does not meet"):
+        dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
+            "id": campaign.id, "fingerprint": campaign.fingerprint,
+            "evidence": "This evidence has not actually passed"}}, scheduler=scheduler)
+
+
+def test_acceptance_does_not_read_large_artifacts_on_login(runtime, campaign_factory, monkeypatch):
+    import amazonia.storage as storage
+    store, scheduler, config, root = runtime
+    campaign, plan, runner = prepare(runtime, campaign_factory)
+    req = plan_qc(store, config, plan.record(), scheduler=scheduler)
+    monkeypatch.setenv("SLURM_JOB_ID", req["job_id"])
+    monkeypatch.setenv("SLURM_JOB_NAME", store.get("qc_jobs", campaign.id)["name"])
+    monkeypatch.chdir(store.root / "qc_workers" / campaign.id)
+    run_qc(store, config, campaign.id)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "checksum", lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("No large-file hashing allowed on login-node RPC")))
+        result = dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
+            "id": campaign.id, "fingerprint": campaign.fingerprint,
+            "evidence": "QC metrics and artifacts independently reviewed"}}, scheduler=scheduler)
+    assert result["qc_receipt_sha256"]
