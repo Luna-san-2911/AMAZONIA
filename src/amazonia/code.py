@@ -63,7 +63,8 @@ def prepare_worktree(store: Store, project: str, task_id: str):
 
 
 def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
-              write: bool = False, model: str = "", timeout: int = 600):
+              write: bool = False, model: str = "", timeout: int = 600,
+              capture_entire: bool = False):
     if not objective.strip() or len(objective) > 40000 or not 1 <= timeout <= 3600:
         raise ValueError("Invalid bounded coding task")
     work = prepare_worktree(store, project, task_id)
@@ -77,9 +78,16 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     # No extensions, project-discovered context, or arbitrary tools. Skills
     # are selected by AMAZONIA and incorporated in the approved task.
     tools = "read,grep,find,ls,bash,edit,write" if write else "read,grep,find,ls,bash"
-    argv = [pi, "--mode", "json", "--no-session", "--no-extensions",
+    from .entire import capture_settings
+    capture = capture_settings(store, work, enabled=capture_entire)
+    argv = [pi, "--mode", "json", "--no-extensions",
             "--no-skills", "--no-prompt-templates", "--no-themes",
             "--no-context-files", "--tools", tools]
+    if capture_entire:
+        # Explicit extension loading is allowed even with --no-extensions.
+        argv += capture["argv"]
+    else:
+        argv.append("--no-session")
     if model:
         argv += ["--model", model]
     argv += ["--", objective]
@@ -111,7 +119,8 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     return {"worktree": work, "summary": "\n".join(final)[-12000:],
             "status": git(root, "status", "--short"),
             "diff_stat": git(root, "diff", "--stat"),
-            "trace": str(trace), "scientifically_validated": False}
+            "trace": str(trace), "scientifically_validated": False,
+            "development_capture": capture["status"]}
 
 
 def publish_worktree(store: Store, key: str, title: str, body: str,
