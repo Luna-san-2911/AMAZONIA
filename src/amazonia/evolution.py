@@ -181,3 +181,96 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
                       finished_at=time.time())
         store.put("evolution_runs", job_id, intent)
         raise
+
+
+
+def schedule_experiment(store: Store, *, policy_id: str, task_root: str,
+                        model: str, expected_seed_hash: str,
+                        expected_evaluator_hash: str, timeout: int = 3600):
+    """Bind a preapproved immutable benchmark to a recurring policy.
+
+    The OS scheduler must call tick_due(); this does not create an always-on
+    process, change cron/systemd, or authorize a new objective.
+    """
+    from .storage import digest
+    key = ident(policy_id)
+    rec = store.get("evolution_policies", key)
+    if not rec:
+        raise Blocked("Unknown evolution policy")
+    policy = EvolutionPolicy(**rec["policy"])
+    if not policy.enabled:
+        raise Blocked("Evolution policy disabled")
+    path = Path(task_root).expanduser().resolve(strict=True)
+    for name, expected in (("initial.py", expected_seed_hash),
+                           ("evaluate.py", expected_evaluator_hash)):
+        item = contained(path, name)
+        if not item.is_file() or item.is_symlink() or checksum(item) != expected:
+            raise Blocked("Benchmark does not match approved immutable inputs")
+    if not model.strip() or not isinstance(timeout, int) or not 60 <= timeout <= 21600:
+        raise ValueError("Invalid model or timeout")
+    job = {"policy_id": key, "policy_digest": digest(rec["policy"]),
+           "task_root": str(path), "model": model,
+           "expected_seed_hash": expected_seed_hash,
+           "expected_evaluator_hash": expected_evaluator_hash,
+           "timeout": timeout, "state": "scheduled"}
+    with store.transaction("evolution-schedule"):
+        old = store.get("evolution_schedules", key)
+        if old and old != job:
+            raise Blocked("Different evolution schedule exists; explicit migration needed")
+        if not old:
+            store.put("evolution_schedules", key, job)
+    return job
+
+
+def tick_due(store: Store, *, now: float | None = None, max_runs: int = 1) -> list[dict]:
+    """One bounded activation for an OS-scheduled user-authorized tick.
+
+    Failures pause the schedule. No repeated API spending in an error loop.
+    The wrapper must enforce a hard external budget; no automatic merge.
+    """
+    from .storage import digest
+    if not isinstance(max_runs, int) or not 1 <= max_runs <= 5:
+        raise ValueError("Bounded tick only")
+    out = []
+    with store.transaction("evolution-tick"):
+        for rec in due_policies(store, now=now):
+            if len(out) >= max_runs:
+                break
+            policy_id = rec["policy"]["id"]
+            schedule = store.get("evolution_schedules", policy_id)
+            if not schedule or schedule["state"] != "scheduled":
+                continue
+            if schedule["policy_digest"] != digest(rec["policy"]):
+                schedule["state"] = "needs_reconciliation"
+                schedule["error"] = "Policy has changed since schedule approval"
+                store.put("evolution_schedules", policy_id, schedule)
+                continue
+            # Persist an activation lease before any API-costing work begins.
+            schedule["state"] = "running"
+            schedule["activated_at"] = time.time()
+            store.put("evolution_schedules", policy_id, schedule)
+            out.append(dict(schedule))
+    results = []
+    for schedule in out:
+        policy_id = schedule["policy_id"]
+        try:
+            args = {k: schedule[k] for k in (
+                "policy_id", "task_root", "model",
+                "expected_seed_hash", "expected_evaluator_hash", "timeout")}
+            result = launch_experiment(store, **args)
+            with store.transaction("evolution-schedule"):
+                latest = store.get("evolution_schedules", policy_id)
+                latest["state"] = "scheduled"
+                latest["last_run_id"] = result["id"]
+                latest.pop("error", None)
+                latest.pop("activated_at", None)
+                store.put("evolution_schedules", policy_id, latest)
+            results.append(result)
+        except Exception as exc:
+            with store.transaction("evolution-schedule"):
+                latest = store.get("evolution_schedules", policy_id)
+                latest["state"] = "needs_reconciliation"
+                latest["error"] = str(exc)[:1000]
+                store.put("evolution_schedules", policy_id, latest)
+            results.append({"policy_id": policy_id, "status": "needs_reconciliation"})
+    return results

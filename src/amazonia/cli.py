@@ -19,7 +19,7 @@ def parse():
     chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_evolve"):
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_evolve", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step"):
@@ -61,6 +61,10 @@ def main():
         if args.command == "_discover":
             from .discovery import refresh
             print(json.dumps(refresh(store, config_for(store))))
+            return 0
+        if args.command == "_evolution_tick":
+            from .evolution import tick_due
+            print(json.dumps(tick_due(store)))
             return 0
         if args.command == "_evolve":
             from .evolution import EvolutionPolicy, run_shinka
