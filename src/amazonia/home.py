@@ -56,6 +56,14 @@ class Home:
             raise Blocked("Approval does not match exact campaign")
         remote = self.remote_factory(self.host(c.host))
         with self.store.transaction("campaigns"):
+            for dependency in c.depends_on:
+                registered = self.store.get("delegations", dependency)
+                if not registered:
+                    raise Blocked("Upstream campaign is not registered in Home; submit the dependency first")
+                if registered["contract"]["host"] != c.host:
+                    raise Blocked("Cross-host dependency requires approved artifact replication; not yet supported")
+                if registered.get("status") != "dispatched":
+                    raise Blocked("Upstream campaign dispatch is not confirmed")
             old = self.store.get("delegations", c.id)
             if old and old["fingerprint"] != c.fingerprint:
                 raise Blocked("Campaign already has another contract")

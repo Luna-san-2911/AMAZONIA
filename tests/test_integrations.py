@@ -136,3 +136,30 @@ def test_evolution_refuses_unisolated_experiments(tmp_path):
         run_shinka(p, tmp_path, model="test",
                    expected_evaluator_hash=checksum(tmp_path / "evaluate.py"),
                    expected_seed_hash=checksum(tmp_path / "initial.py"))
+
+
+def test_home_rejects_unregistered_and_cross_host_dependencies(runtime, campaign_factory, tmp_path):
+    from amazonia.models import Campaign
+    store, scheduler, config, root = runtime
+
+    class Stub:
+        def __init__(self, host):
+            self.host = host
+        def request(self, action, **params):
+            return {"id": "1001"}
+
+    home = Home(tmp_path / "global", tmp_path / "vault", remote_factory=Stub)
+    for name in ("testhost", "second"):
+        host = Host(name, name, "/remote/amazonia", "a" * 40)
+        home.store.put("hosts", name, {"host": {
+            "id": name, "ssh_alias": name, "root": host.root, "revision": host.revision}})
+    upstream = campaign_factory("upstream")
+    downstream = campaign_factory("downstream", depends=["upstream"])
+    with pytest.raises(Blocked, match="Upstream campaign"):
+        home.submit(downstream, approved_fingerprint=downstream.fingerprint)
+    home.submit(upstream, approved_fingerprint=upstream.fingerprint)
+    import dataclasses
+    cross = dataclasses.replace(downstream, host="second")
+    with pytest.raises(Blocked, match="Cross-host dependency"):
+        home.submit(cross, approved_fingerprint=cross.fingerprint)
+    assert home.submit(downstream, approved_fingerprint=downstream.fingerprint)
