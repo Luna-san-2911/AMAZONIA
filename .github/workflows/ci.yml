@@ -91,3 +91,19 @@ jobs:
           grep -q -- "--tools" /tmp/pi-help.txt
           grep -q -- "--no-extensions" /tmp/pi-help.txt
           grep -q -- "--no-context-files" /tmp/pi-help.txt
+
+  evolution-import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install pinned evolution dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[evolution,test]"
+      - name: Validate ShinkaEvolve API without model access
+        run: |
+          python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
+          python -m pytest -q tests/test_evolution.py

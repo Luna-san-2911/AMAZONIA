@@ -17,7 +17,7 @@ agents = [
   "langchain-anthropic>=1,<2",
 ]
 test = ["pytest>=8,<10"]
-evolution = ["shinka-evolve"]
+evolution = ["shinka-evolve==0.0.8"]
 
 [project.scripts]
 amazonia = "amazonia.cli:main"
