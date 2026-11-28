@@ -52,7 +52,7 @@ def runtime(tmp_path):
     root.mkdir()
     store = Store(tmp_path / "state")
     scheduler = FakeScheduler()
-    config = {"id": "testhost", "roots": [str(root)],
+    config = {"id": "testhost", "revision": "a" * 40, "roots": [str(root)],
               "python": "/usr/bin/python3",
               "policy": {"max_active_steps": 8, "partitions": {"cpu": {"cpus": 8, "memory_mb": 32768,
                           "minutes": 120, "gpus": 0, "accounts": [""],
@@ -63,6 +63,8 @@ def runtime(tmp_path):
                     "minutes": 120, "gpus": 0}]}}
     store.put("host", "profile", profile)
     store.put("host", "config", config)
+    store.put("host", "state_schema", {"version": 1,
+                                      "installed_revision": config["revision"]})
     return store, scheduler, config, root
 
 

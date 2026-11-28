@@ -67,3 +67,18 @@ def test_unknown_state_schema_is_rejected(tmp_path, monkeypatch):
     store.put("host", "state_schema", {"version": 999})
     with pytest.raises(Blocked, match="Unknown remote storage schema"):
         configure(store, settings)
+
+
+
+def test_runtime_rejects_unknown_or_changed_schema_even_with_valid_config(runtime):
+    from amazonia.remote import config_for
+    store, scheduler, config, root = runtime
+    assert config_for(store)["revision"] == "a" * 40
+    store.put("host", "state_schema", {"version": 42,
+                                       "installed_revision": "a"*40})
+    with pytest.raises(Blocked, match="state schema"):
+        config_for(store)
+    store.put("host", "state_schema", {"version": 1,
+                                       "installed_revision": "b"*40})
+    with pytest.raises(Blocked, match="state schema"):
+        config_for(store)
