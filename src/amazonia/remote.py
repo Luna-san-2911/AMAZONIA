@@ -217,6 +217,108 @@ def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):
         return {"job_id": a["job_id"], "state": "submitted", "existing": False}
 
 
+
+def ensure_successor(store: Store, campaign_id: str, current_jid: str,
+                     *, scheduler: Slurm | None = None) -> dict:
+    """Provision at most one afterany controller successor per predecessor.
+
+    A successor is submitted early, before significant analysis work, so a
+    killed controller does not rely on a finalizer to restart its campaign.
+    Each new controller provisions its next successor within the approved
+    worst-case budget. Every intent is persisted before sbatch; uncertainty
+    blocks instead of duplicating jobs.
+    """
+    scheduler = scheduler or Slurm()
+    jid = job_id(current_jid)
+    config = config_for(store)
+    c = load_contract(store, campaign_id)
+    if c.host != config["id"]:
+        raise Blocked("Wrong campaign host")
+    with store.transaction("launch-" + digest(c.id)[:24]):
+        rec = store.get("controllers", c.id, {"attempts": []})
+        attempts = rec["attempts"]
+        parent_index = next((i for i, a in enumerate(attempts)
+                             if a.get("job_id") == jid), None)
+        if parent_index is None:
+            raise Blocked("Controller job is not registered to this campaign")
+        if parent_index < len(attempts) - 1:
+            child = attempts[parent_index + 1]
+            if not child.get("job_id"):
+                found = scheduler.find_submission(child["name"], child["started_at"])
+                if not found:
+                    raise Blocked("Successor submission unresolved")
+                child["job_id"] = found
+                store.put("controllers", c.id, rec)
+            return {"successor": child["job_id"], "existing": True}
+        current = store.get("states", c.id, {})
+        if current.get("status") in {"technical_complete", "failed", "cancelled"}:
+            return {"successor": None, "reason": "campaign finished"}
+        allocated = Runner(store, c, config, scheduler).spend()
+        cpu, gpu = allocated
+        res = c.controller
+        if (cpu + res.cpus * res.minutes > c.max_cpu_minutes
+            or gpu + res.gpus * res.minutes > c.max_gpu_minutes):
+            return {"successor": None, "reason": "approved controller budget exhausted"}
+        profile = store.get("host", "profile")
+        if not profile:
+            raise Blocked("No verified infrastructure profile")
+        scheduler.validate(res, profile["scheduler"], config["policy"])
+        n = len(attempts) + 1
+        work = store.root / "controller_scripts" / c.id / f"{n:04d}"
+        work.mkdir(parents=True, exist_ok=False)
+        script = work / "controller.sh"
+        write_script(script, [config["python"], "-m", "amazonia.cli",
+                              "_controller", "--state", str(store.root),
+                              "--campaign", c.id])
+        attempt = {"number": n, "name": "azc-" + digest([c.fingerprint, n])[:28],
+                   "started_at": time.time(), "resources": asdict(res),
+                   "job_id": None, "depends_afterany": jid}
+        attempts.append(attempt)
+        store.put("controllers", c.id, rec)
+        # Missing response or transport failure must be resolved from scheduler.
+        attempt["job_id"] = scheduler.submit(
+            name=attempt["name"], resources=res, cwd=work,
+            script=script, log=work / "controller.log",
+            profile=profile["scheduler"], policy=config["policy"],
+            dependency=jid)
+        store.put("controllers", c.id, rec)
+        return {"successor": attempt["job_id"], "existing": False}
+
+
+def reconcile_owner(store: Store, campaign_id: str,
+                    *, scheduler: Slurm | None = None) -> bool:
+    """Reclaim only a *confirmed terminal* previous controller's lock.
+
+    Never infer the absence of a job from PID, timestamp or unavailable sacct.
+    The journal lock must be supported by the configured shared filesystem.
+    """
+    scheduler = scheduler or Slurm()
+    owner_dir = store.root / "owners" / ident(campaign_id)
+    if not owner_dir.exists():
+        return False
+    with store.transaction("owner-recovery-" + digest(campaign_id)[:20]):
+        if not owner_dir.exists():
+            return False
+        owner = read_json(owner_dir / "owner.json")
+        if not isinstance(owner, dict):
+            raise Blocked("Incomplete owner receipt: manual reconciliation required")
+        previous = owner.get("slurm_job_id")
+        if not previous:
+            raise Blocked("Owner receipt has no scheduler ID; manual reconciliation required")
+        previous = job_id(previous)
+        known = store.get("controllers", campaign_id, {"attempts": []})["attempts"]
+        if not any(a.get("job_id") == previous for a in known):
+            raise Blocked("Owner job is not a registered controller")
+        status = scheduler.status(previous)
+        if not status.terminal:
+            raise Blocked("Owner is active or scheduler evidence is unavailable")
+        # The prior process has ended; no automatic takeover based on time.
+        (owner_dir / "owner.json").unlink()
+        owner_dir.rmdir()
+        from .storage import fsync_dir
+        fsync_dir(owner_dir.parent)
+        return True
+
 def summary(store: Store, *, scheduler: Slurm | None = None):
     scheduler = scheduler or Slurm()
     config = config_for(store)
@@ -262,7 +364,9 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         # Store approved contracts here; the compute-node controller performs
         # path and scientific-input checks before any scientific job runs.
         approve(store, c, config["roots"])
-        return launch(store, c.id, scheduler=scheduler)
+        launched = launch(store, c.id, scheduler=scheduler)
+        successor = ensure_successor(store, c.id, launched["job_id"], scheduler=scheduler)
+        return {**launched, **successor}
     if op == "resume":
         cid = ident(p["id"])
         with store.transaction("directives"):
@@ -321,6 +425,19 @@ def run_controller(store: Store, cid: str):
     # A current profile is needed because an installation can outlive changes
     # to a cluster. Probe on compute, not on the login node.
     refresh(store, config)
+    scheduler = Slurm()
+    current = os.environ.get("SLURM_JOB_ID")
+    if not current:
+        raise Blocked("Controller must have a registered scheduler job ID")
+    registered = store.get("controllers", cid, {"attempts": []})["attempts"]
+    if not any(a.get("job_id") == current for a in registered):
+        raise Blocked("Unknown controller job; refuse to manage a campaign")
+    try:
+        successor = ensure_successor(store, cid, current, scheduler=scheduler)
+    except (Blocked, OSError) as exc:
+        successor = {"successor": None, "error": str(exc), "recovery": "not_guaranteed"}
+        store.put("recovery_warnings", cid, successor)
+    reconcile_owner(store, cid, scheduler=scheduler)
     result = controller(store, cid, config)
     c = load_contract(store, cid)
     state = store.get("states", cid)

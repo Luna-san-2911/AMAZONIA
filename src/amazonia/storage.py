@@ -99,7 +99,8 @@ def lock(path: Path) -> Iterator[None]:
     except FileExistsError as exc:
         raise Blocked(f"Busy or unreconciled lock: {path.name}") from exc
     try:
-        write_json(path / "owner.json", {"pid": os.getpid(), "time": time.time()})
+        write_json(path / "owner.json", {"pid": os.getpid(), "time": time.time(),
+                        "slurm_job_id": os.environ.get("SLURM_JOB_ID")})
         yield
     finally:
         (path / "owner.json").unlink(missing_ok=True)

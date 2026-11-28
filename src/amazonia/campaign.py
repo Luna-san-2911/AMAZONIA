@@ -270,6 +270,8 @@ def controller(store: Store, campaign_id: str, config: dict, *,
     c = load_contract(store, campaign_id)
     # A crashed controller leaves an explicit unreconciled lock, rather than
     # allowing another process to race a potentially live owner.
+    # Each successor first verifies the previous scheduler owner is terminal.
+    # Fail-closed lock acquisition prevents concurrent campaign controllers.
     with lock(store.root / "owners" / c.id):
         runner = Runner(store, c, config, scheduler)
         n = 0
