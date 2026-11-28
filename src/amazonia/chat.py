@@ -36,6 +36,12 @@ internal JSON, shell commands or scheduler modes; assemble proposals from
 natural conversation, ask for material missing details and show clear plans.
 Do not include secrets in proposals, traces or research queries.
 Use colorblind-friendly palettes and the user's R theme if applicable.
+Keep scientific Obsidian memory, Entire development sessions and operational
+telemetry separate. Entire is for developer review, not the optimizer.
+Prefer a bounded Pi fix to ShinkaEvolve unless a measurable protected
+benchmark and approved budget warrant search. LangSmith Engine is optional
+diagnostic evidence, never an autonomous authority.
+No Entire session capture without explicit per-task approval.
 """
 
 
@@ -76,6 +82,31 @@ def create_tools(home, actions, session):
     def read_skill(name: str) -> str:
         """Retrieve one packaged scientific or engineering skill by name."""
         return skill(name)
+
+    def skill_reference(name: str, reference: str) -> str:
+        """Read a packaged skill reference, such as references/PROPERTIES.md."""
+        from .skills import skill_reference as reference_text
+        return reference_text(name, reference)
+
+    def memory_domains() -> dict:
+        """Show scientific, development and behavioral memory boundaries."""
+        from .memory_domains import describe_memory
+        return describe_memory(home.store)
+
+    def trail_review(project: str) -> dict:
+        """Read existing Entire Trail review and findings for a registered Git project."""
+        from .entire import read_trail
+        return read_trail(home.store, project)
+
+    def improvement_method(problem: str, objective: str, measurable: bool = False,
+                           benchmark_verified: bool = False, repeated_failures: bool = False,
+                           protected_science: bool = False, budget_approved: bool = False) -> dict:
+        """Choose minimal Pi, ShinkaEvolve, diagnostics, or human review."""
+        from .improvement import Improvement, select_method
+        return select_method(Improvement(
+            problem=problem, objective=objective, measurable=measurable,
+            benchmark_verified=benchmark_verified, repeated_failures=repeated_failures,
+            protected_science=protected_science, budget_approved=budget_approved))
 
     def list_skills() -> list[str]:
         """Discover packaged research and engineering skills."""
@@ -147,7 +178,8 @@ def create_tools(home, actions, session):
             "set_visualization": {"values": "mapping of preference fields"},
             "code_task": {"project": "id", "task_id": "id", "objective": "text",
                           "write": "bool", "model": "optional", "timeout": "seconds",
-                          "skills": ["optional relevant skills"]},
+                          "skills": ["optional relevant skills"],
+                          "capture_entire": "false by default; per-task approval and vetted extension required"},
             "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
                               "timeout": "seconds"},
             "preview_worktree": {"key": "worktree id"},
@@ -177,9 +209,10 @@ def create_tools(home, actions, session):
             "allowed": sorted(ACTIONS),
         }
     return [status, host_profile, input_status, campaign_details, project_memory,
-            research_dossiers, known_projects,
-            plotting_preferences, read_skill, list_skills, task_route,
-            evolution_status, propose, approved_action_result, recent_actions, action_schema]
+            research_dossiers, known_projects, plotting_preferences, read_skill,
+            skill_reference, list_skills, memory_domains, trail_review,
+            improvement_method, task_route, evolution_status, propose,
+            approved_action_result, recent_actions, action_schema]
 
 
 def create_supervisor(model, home, session, checkpointer):
