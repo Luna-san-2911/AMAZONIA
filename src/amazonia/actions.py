@@ -47,6 +47,13 @@ class Actions:
                 quality = plan.record()
             parameters = {"contract": c.record(), "fingerprint": c.fingerprint,
                           "qc_plan": quality}
+        elif action == "code_task":
+            for name in ("write", "capture_entire"):
+                if name in parameters and type(parameters[name]) is not bool:
+                    raise ValueError(name + " must be an explicit boolean")
+            if "timeout" in parameters and (type(parameters["timeout"]) is not int
+                   or not 1 <= parameters["timeout"] <= 3600):
+                raise ValueError("Approved Pi task must have a bounded walltime")
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])

@@ -267,7 +267,7 @@ def chat(home, *, model, session):
         print("Install the optional agents dependencies: pip install '.[agents]'", file=sys.stderr)
         return 2
     actions = Actions(home)
-    from .presentation import describe, exact_parameters
+    from .presentation import describe, exact_parameters, trusted_qc_review
     # This database belongs on Home's local filesystem, not a shared cluster FS.
     with SqliteSaver.from_conn_string(str(home.store.root / "chat.sqlite")) as cp:
         graph = create_supervisor(model, home, session, cp)
@@ -310,6 +310,8 @@ def chat(home, *, model, session):
                     # Always present the exact record again. The model cannot
                     # simulate this input or call execute() from a tool.
                     print("Review requested action:\n" + describe(rec))
+                    if rec["action"] == "accept_campaign":
+                        print(trusted_qc_review(home, rec))
                     print("Exact approval fingerprint: " + rec["fingerprint"])
                     print("For full parameters type 'details " + selection
                           + "' and then approve again; nothing executes until the confirmation below.")

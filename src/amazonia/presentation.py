@@ -111,3 +111,31 @@ def describe(record: dict) -> str:
 
 def exact_parameters(record: dict) -> str:
     return json.dumps(record["parameters"], indent=2, ensure_ascii=False)
+
+
+
+def trusted_qc_review(home, approval: dict) -> str:
+    """Fetch independent QC evidence directly, never trust the model's summary."""
+    if approval["action"] != "accept_campaign":
+        return ""
+    from .storage import Blocked
+    parameters = approval["parameters"]
+    result = home.remote_factory(home.host(parameters["host"])).request(
+        "qc_status", id=parameters["id"])
+    receipt = result.get("receipt")
+    if not receipt or receipt.get("passed") is not True:
+        raise Blocked("No independently passing scientific QC receipt to review")
+    if receipt.get("fingerprint") != parameters["fingerprint"]:
+        raise Blocked("QC fingerprint differs from selected campaign approval")
+    checked = receipt.get("metrics", {})
+    if not checked or not all(m.get("passed") is True for m in checked.values()):
+        raise Blocked("Scientific QC evidence is incomplete or failing")
+    lines = ["VERIFIED REMOTE QC RECEIPT — inspect metrics before approving:"]
+    for metric, row in sorted(checked.items()):
+        lines.append(f"  {metric}: measured {row.get('value')}; "
+                     f"{row.get('operator')} {row.get('threshold')} — PASS")
+    lines += [f"Validator SHA256: {receipt.get('validator_sha256', 'unknown')}",
+              f"QC report SHA256: {receipt.get('report_sha256', 'unknown')}",
+              f"Verified artifact IDs: {', '.join(sorted(receipt.get('artifacts', {})))}",
+              "Independent evaluator output is evidence, not a guarantee that the methodology is correct."]
+    return "\n".join(lines)
