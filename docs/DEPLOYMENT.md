@@ -44,3 +44,35 @@ an authenticated local Entire-enabled Pi installation when available.
 **Evolution**: ShinkaEvolve's `max_api_costs` is not a hard financial cap;
 external quota enforcement is mandatory. No unattended production upgrades
 or merges are authorized by this repository.
+
+## Approved recurring Evolution on Home
+
+An Evolution policy is first proposed and approved through `amazonia chat`,
+then bound to a pinned `initial.py` seed and `evaluate.py` evaluator with
+`schedule_evolution`. Each run requires a separately validated
+`AMAZONIA_EVOLUTION_SANDBOX` executable that enforces real CPU/memory/network,
+credential and **hard API billing** limits. Merely setting an environment
+variable does not certify a sandbox. ShinkaEvolve's internal cost limit is
+not a hard cap. Candidates are unverified and never auto-merged.
+
+The deterministic internal trigger is:
+
+```bash
+/absolute/home/venv/bin/amazonia _evolution_tick --state /absolute/home/.amazonia
+```
+
+A user-authorized OS scheduler (Linux systemd user timer, macOS launchd or
+Windows Task Scheduler) can invoke this on Home. Scheduling is opt-in, not
+installed automatically. It cannot execute while Home is powered off.
+A failed or interrupted activation remains in `needs_reconciliation` and
+must not be automatically retried. This separation preserves bounded spend.
+
+## Development and GitHub review
+
+The first integrated branch is `amazonia/distributed-foundation`, reviewed
+through a draft GitHub PR. CI tests Python 3.11, 3.12 and 3.13, a separately
+installed Deep Agents runtime, mock SLURM failure injection and the
+published wheel's packaged skills. These tests **do not** establish live
+cluster compatibility or independent scientific validation. Entire can
+observe mirrored GitHub changes if synchronization is enabled, but native
+coding checkpoints require authenticated Entire-enabled coding sessions.
