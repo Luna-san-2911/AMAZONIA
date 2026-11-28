@@ -114,3 +114,20 @@ def test_blocked_checkpoint_never_restarts_without_approval(runtime, campaign_fa
     runner = Runner(store, c, config, scheduler)
     assert runner.tick() == "blocked"
     assert not scheduler.calls
+
+
+
+def test_preempted_or_unrecognized_slurm_state_never_polls_forever(runtime, campaign_factory):
+    from amazonia.campaign import Runner
+    store, scheduler, config, root = runtime
+    c = campaign_factory("preempted")
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    runner.tick()
+    jid = runner.state["steps"]["prepare"]["attempts"][0]["job_id"]
+    scheduler.jobs[jid]["state"] = JobStatus("PREEMPTED", "", "sacct")
+    runner.tick()
+    runner.tick()
+    with pytest.raises(Blocked, match="three consecutive"):
+        runner.tick()
+    assert len(scheduler.calls) == 1

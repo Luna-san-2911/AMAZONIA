@@ -233,10 +233,14 @@ class Runner:
         a["scheduler_state"] = status.state
         a["exit_code"] = status.exit_code
         a["source"] = status.source
-        a["unknown_streak"] = a.get("unknown_streak", 0) + 1 if status.state == "UNKNOWN" else 0
+        # Slurm may expose PREEMPTED or an unknown future state even with
+        # --no-requeue; neither must poll forever as if it were RUNNING.
+        unresolved = not status.terminal and status.state not in __import__(
+            "amazonia.slurm", fromlist=["ACTIVE"]).ACTIVE
+        a["unknown_streak"] = a.get("unknown_streak", 0) + 1 if unresolved else 0
         self.save()
         if a["unknown_streak"] >= 3:
-            raise Blocked("Scheduler status unknown for three consecutive polls; verify accounting before resuming")
+            raise Blocked("Scheduler status unresolved for three consecutive polls; verify accounting before resuming")
         if not status.terminal:
             return
         a["status"] = "terminal"
