@@ -136,7 +136,12 @@ class Runner:
         manifest = work / ".amazonia-inputs.json"
         write_json(manifest, external + upstream)
         script = work / ".amazonia-job.sh"
-        write_script(script, step.argv, exports={"AMAZONIA_INPUTS": str(manifest)})
+        command = step.argv
+        if step.kind == "code":
+            command = [self.config["python"], "-m", "amazonia.cli", "_agent_step",
+                       "--state", str(self.store.root), "--campaign", self.c.id,
+                       "--step", step.id]
+        write_script(script, command, exports={"AMAZONIA_INPUTS": str(manifest)})
         name = "az-" + digest([self.c.fingerprint, step.id, attempt])[:28]
         a = {"number": attempt, "name": name, "started_at": time.time(),
              "resources": asdict(resources), "work": str(work),

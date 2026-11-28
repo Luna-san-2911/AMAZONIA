@@ -19,11 +19,13 @@ def parse():
     chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
-    for name in ("_rpc", "_configure", "_discover", "_controller"):
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
-        if name == "_controller":
+        if name in ("_controller", "_agent_step"):
             p.add_argument("--campaign", required=True)
+        if name == "_agent_step":
+            p.add_argument("--step", required=True)
     return parser.parse_args()
 
 
@@ -56,6 +58,10 @@ def main():
         if args.command == "_discover":
             from .discovery import refresh
             print(json.dumps(refresh(store, config_for(store))))
+            return 0
+        if args.command == "_agent_step":
+            from .remote import run_agent_step
+            print(json.dumps(run_agent_step(store, args.campaign, args.step)))
             return 0
         if args.command == "_controller":
             state = run_controller(store, args.campaign)

@@ -50,11 +50,29 @@ class Step:
     # Approved ceilings, not budgets the controller can increase.
     max_memory_mb: int | None = None
     max_minutes: int | None = None
+    kind: str = "command"
+    agent_project: str = ""
+    agent_objective: str = ""
+    agent_model: str = ""
+    agent_skills: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         ident(self.id)
-        if not self.argv or any(not isinstance(x, str) or "\0" in x for x in self.argv):
-            raise ValueError("Step argv must be nonempty strings")
+        if self.kind not in {"command", "code"}:
+            raise ValueError("Unknown step kind")
+        if self.kind == "command":
+            if not self.argv or any(not isinstance(x, str) or "\0" in x for x in self.argv):
+                raise ValueError("Command step argv must be nonempty strings")
+        else:
+            if self.argv or not self.agent_objective.strip() or len(self.agent_objective) > 40000:
+                raise ValueError("Code agent requires a bounded objective and no raw argv")
+            ident(self.agent_project)
+            if self.outputs != ["result.json"]:
+                raise ValueError("Code agent must publish a single result.json receipt")
+            if len(self.agent_skills) > 5:
+                raise ValueError("At most five packaged skills per agent step")
+            for name in self.agent_skills:
+                ident(name)
         if len(set(self.depends)) != len(self.depends):
             raise ValueError("Duplicate dependency")
         for x in self.depends:
