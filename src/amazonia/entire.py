@@ -58,6 +58,7 @@ def read_trail(store: Store, project: str, *, runner=run) -> dict:
         ("status", ["status"]),
         ("trail", ["trail", "show"]),
         ("findings", ["trail", "finding"]),
+        ("activity", ["activity"]),
     ):
         response = runner([entire, *args], cwd=repo, timeout=30, limit=200_000)
         if response.code:

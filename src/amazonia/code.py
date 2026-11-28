@@ -94,6 +94,7 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     # Wrapper is an explicit trusted deployment prerequisite; it is not
     # generated/edited by the model. In particular, git metadata outside
     # the worktree may be mounted read-only by the wrapper.
+    started = __import__("time").monotonic()
     result = run([wrapper, str(root), *argv], cwd=root, timeout=timeout,
                  limit=8_000_000)
     trace = store.root / "code_runs" / work["id"] / "events.jsonl"
@@ -116,6 +117,11 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
                              if x.get("type") == "text")
     if errors or not final:
         raise Blocked("Pi did not return a confirmed assistant result; inspect saved trace")
+    from .telemetry import append_event
+    append_event(store, "code_task", work["id"], status="completed",
+                 metrics={"elapsed_seconds": round(__import__("time").monotonic() - started, 4),
+                          "event_bytes": len(result.stdout.encode("utf-8")),
+                          "captured_entire": int(capture_entire)})
     return {"worktree": work, "summary": "\n".join(final)[-12000:],
             "status": git(root, "status", "--short"),
             "diff_stat": git(root, "diff", "--stat"),

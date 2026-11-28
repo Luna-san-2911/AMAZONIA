@@ -90,6 +90,10 @@ def dossier(store: Store, vault_root: Path, *, project: str, question: str,
         atomic_bytes(note, text)
         rec["note"] = str(note.relative_to(vault_root))
         store.put("research_dossiers", key, rec)
+    from .telemetry import append_event
+    append_event(store, "research_search", project, status=status,
+                 metrics={"queries": len(queries), "records": len(accepted),
+                          "errors": len(errors)})
     return {"id": key, "existing": False, "records": len(accepted),
             "errors": errors, "status": status, "note": str(note)}
 

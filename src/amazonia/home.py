@@ -84,6 +84,9 @@ class Home:
             receipt = self.vault.import_update(update)
             remote.request("ack", receipt=receipt)
             imported.append(receipt)
+        from .telemetry import append_event
+        append_event(self.store, "memory_sync", host_id, status="completed",
+                     metrics={"knowledge_receipts": len(imported)})
         return imported
 
     def remember(self, project: str, text: str):

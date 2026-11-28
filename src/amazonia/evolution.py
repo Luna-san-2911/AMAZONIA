@@ -174,12 +174,19 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
                 updated["last_review"] = time.time()
                 updated["next_review"] = time.time() + policy.interval_hours * 3600
                 store.put("evolution_policies", policy_id, updated)
+        from .telemetry import append_event
+        append_event(store, "evolution", policy_id, status="candidates_unverified",
+                     metrics={"wall_seconds": round(time.time() - intent["started_at"], 4),
+                              "evaluations_ceiling": policy.max_evaluations})
         return {"id": job_id, "status": "candidates_unverified",
                 "promotion": "independent validation and draft PR required"}
     except Exception as exc:
         intent.update(status="needs_reconciliation", error=str(exc)[:2000],
                       finished_at=time.time())
         store.put("evolution_runs", job_id, intent)
+        from .telemetry import append_event
+        append_event(store, "evolution", policy_id, status="needs_reconciliation",
+                     metrics={"wall_seconds": round(time.time() - intent["started_at"], 4)})
         raise
 
 

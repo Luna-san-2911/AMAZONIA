@@ -79,8 +79,8 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
         return Result(0, "Trail: Review pending\n", "")
     result = read_trail(store, "testrepo", runner=runner)
     assert result["read_only"]
-    assert len(calls) == 3
-    assert all(c[1] in {"status", "trail"} for c in calls)
+    assert len(calls) == 4
+    assert all(c[1] in {"status", "trail", "activity"} for c in calls)
     assert all("merge" not in c and "approve" not in c for c in calls)
     assert "No native checkpoint is guaranteed" in result["note"]
 
