@@ -110,3 +110,42 @@ def test_shinka_adapter_invokes_protected_bounded_runner(tmp_path, monkeypatch):
     assert calls[0]["evo_config"].options["num_generations"] == 2
     assert calls[0]["max_evaluation_jobs"] == 1
     assert calls[-1] == "run"
+
+
+
+def test_one_time_approved_evolution_schedule_ticks_once(tmp_path, monkeypatch):
+    from amazonia.evolution import schedule_experiment, tick_due
+    store = Store(tmp_path / "home")
+    p = policy()
+    save_policy(store, p)
+    root = make_task(tmp_path)
+    wrapper = tmp_path / "fake-wrapper"
+    wrapper.write_text("#!/bin/sh\n"
+                       "printf '%s\\n' '{\"status\":\"candidate_evaluation_complete\",\"results\":\"mock\"}'\n")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    scheduled = schedule_experiment(
+        store, policy_id=p.id, task_root=str(root), model="model",
+        expected_seed_hash=checksum(root / "initial.py"),
+        expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
+    assert scheduled["state"] == "scheduled"
+    first = tick_due(store)
+    assert len(first) == 1 and first[0]["status"] == "candidates_unverified"
+    assert tick_due(store) == []
+    assert store.get("evolution_schedules", p.id)["state"] == "scheduled"
+
+
+def test_scheduled_evolution_failure_pauses_and_never_repeats(tmp_path, monkeypatch):
+    from amazonia.evolution import schedule_experiment, tick_due
+    store = Store(tmp_path / "state")
+    p = policy()
+    save_policy(store, p)
+    root = make_task(tmp_path)
+    schedule_experiment(store, policy_id=p.id, task_root=str(root), model="model",
+                        expected_seed_hash=checksum(root / "initial.py"),
+                        expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
+    monkeypatch.delenv("AMAZONIA_EVOLUTION_SANDBOX", raising=False)
+    first = tick_due(store)
+    assert first[0]["status"] == "needs_reconciliation"
+    assert store.get("evolution_schedules", p.id)["state"] == "needs_reconciliation"
+    assert tick_due(store) == []
