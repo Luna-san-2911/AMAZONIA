@@ -115,6 +115,8 @@ def create_tools(home, actions, session):
                                       "accounts": ["confirmed account, or empty string"],
                                       "qos": ["confirmed qos, or empty string"]}}}},
             "register_project": {"project": "id", "directory": "existing git root"},
+            "register_remote_project": {"host": "registered host ID", "project": "id",
+                                        "directory": "authorized remote Git root"},
             "submit_campaign": {"contract": fieldnames(Campaign),
                                 "nested_step_fields": fieldnames(Step),
                                 "nested_resource_fields": fieldnames(Resources)},

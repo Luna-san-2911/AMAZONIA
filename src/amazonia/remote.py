@@ -353,6 +353,14 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return summary(store, scheduler=scheduler)
     if op == "profile":
         return store.get("host", "profile")
+    if op == "register_project":
+        from .code import register_project
+        from .registry import Registry
+        path = Registry(store, config["roots"]).path(p["directory"])
+        if path not in [Path(x).resolve(strict=True) for x in config["roots"]]:
+            # A registered source must be inside, not above, an approved root.
+            return register_project(store, ident(p["project"]), str(path))
+        raise Blocked("Refuse to register the entire authorized storage root as a project")
     if op == "campaign":
         cid = ident(p["id"])
         return {"contract": store.get("contracts", cid),
