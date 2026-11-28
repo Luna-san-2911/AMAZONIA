@@ -188,3 +188,43 @@ def test_remote_project_registration_obeys_authorized_roots(runtime):
     request["payload"]["directory"] = str(root)
     with pytest.raises(Blocked):
         dispatch(store, request, scheduler=scheduler)
+
+
+
+def test_pi_coding_worker_gets_shell_only_behind_approved_sandbox(tmp_path, monkeypatch):
+    from amazonia.code import pi_worker
+    from amazonia.process import Result
+    import amazonia.code as module
+    root = tmp_path / "source"
+    root.mkdir()
+    git("-C", root, "init", "-b", "main")
+    git("-C", root, "config", "user.email", "test@example.org")
+    git("-C", root, "config", "user.name", "Test User")
+    (root / "readme.md").write_text("source")
+    git("-C", root, "add", "readme.md")
+    git("-C", root, "commit", "-m", "initial")
+    store = Store(tmp_path / "home")
+    register_project(store, "repo", str(root))
+    sandbox = tmp_path / "dummy-wrapper"
+    sandbox.write_text("#!/bin/sh\nexit 0\n")
+    sandbox.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(sandbox))
+    original_which = module.shutil.which
+    monkeypatch.setattr(module.shutil, "which",
+                        lambda name: "/usr/bin/pi" if name == "pi" else original_which(name))
+    captured = []
+    def fake_run(argv, **kwargs):
+        captured.append(argv)
+        return Result(0, json.dumps({
+            "type": "message_end", "message": {"role": "assistant",
+            "content": [{"type": "text", "text": "Analysis completed"}]}}), "")
+    monkeypatch.setattr(module, "run", fake_run)
+    out = pi_worker(store, project="repo", task_id="analysis1",
+                    objective="Analyze the data", write=True)
+    assert out["summary"] == "Analysis completed"
+    argv = captured[0]
+    assert argv[0] == str(sandbox)
+    assert argv[2] == "/usr/bin/pi"
+    assert "--no-extensions" in argv
+    assert "--no-session" in argv
+    assert "bash" in argv[argv.index("--tools") + 1].split(",")

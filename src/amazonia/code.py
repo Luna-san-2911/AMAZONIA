@@ -76,7 +76,7 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
         raise Blocked("Pi CLI is not installed")
     # No extensions, project-discovered context, or arbitrary tools. Skills
     # are selected by AMAZONIA and incorporated in the approved task.
-    tools = "read,grep,find,ls,edit,write" if write else "read,grep,find,ls"
+    tools = "read,grep,find,ls,bash,edit,write" if write else "read,grep,find,ls,bash"
     argv = [pi, "--mode", "json", "--no-session", "--no-extensions",
             "--no-skills", "--no-prompt-templates", "--no-themes",
             "--no-context-files", "--tools", tools]
