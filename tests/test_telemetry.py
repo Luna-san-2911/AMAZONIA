@@ -37,3 +37,23 @@ def test_ledger_rejects_secrets_and_non_numeric_fields(tmp_path):
                      metrics={"cost": float("nan")})
     with pytest.raises(ValueError):
         append_event(store, "unknown", "run1", status="ok")
+
+
+
+def test_diagnostic_failure_does_not_invalidate_completed_user_action(tmp_path, monkeypatch):
+    from amazonia.home import Home
+    from amazonia.actions import Actions
+    import amazonia.telemetry as tele
+    home = Home(tmp_path / "home", tmp_path / "vault")
+    actions = Actions(home)
+    proposal = actions.propose("remember", {"project": "coffee", "text": "Verified note"},
+                               "scientist")
+    monkeypatch.setattr(tele, "append_event",
+                        lambda *a, **k: (_ for _ in ()).throw(Blocked("event ledger corrupt")))
+    result = actions.execute(proposal["id"], "scientist", proposal["fingerprint"])
+    assert result["note"]
+    assert actions.get(proposal["id"], "scientist")["status"] == "completed"
+    warning = home.store.items("telemetry_warnings")
+    assert len(warning) == 1
+    assert warning[0]["status"] == "audit_unavailable"
+    assert "Verified note" not in str(warning[0])

@@ -94,20 +94,20 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     # Wrapper is an explicit trusted deployment prerequisite; it is not
     # generated/edited by the model. In particular, git metadata outside
     # the worktree may be mounted read-only by the wrapper.
-    from .telemetry import append_event
+    from .telemetry import report_event
     started = __import__("time").monotonic()
     try:
         result = run([wrapper, str(root), *argv], cwd=root, timeout=timeout,
                      limit=8_000_000)
     except (Blocked, OSError):
-        append_event(store, "code_task", work["id"], status="execution_error",
+        report_event(store, "code_task", work["id"], status="execution_error",
                      metrics={"elapsed_seconds":
                               round(__import__("time").monotonic() - started, 4)})
         raise
     trace = store.root / "code_runs" / work["id"] / "events.jsonl"
     atomic_bytes(trace, result.stdout.encode("utf-8"))
     if result.code:
-        append_event(store, "code_task", work["id"], status="failed",
+        report_event(store, "code_task", work["id"], status="failed",
                      metrics={"exit_code": result.code,
                               "elapsed_seconds": round(__import__("time").monotonic() - started, 4)})
         raise Blocked("Pi failed; worktree and trace preserved")
@@ -126,10 +126,10 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
                 final.extend(x.get("text", "") for x in msg.get("content", [])
                              if x.get("type") == "text")
     if errors or not final:
-        append_event(store, "code_task", work["id"], status="invalid_response",
+        report_event(store, "code_task", work["id"], status="invalid_response",
                      metrics={"elapsed_seconds": round(__import__("time").monotonic() - started, 4)})
         raise Blocked("Pi did not return a confirmed assistant result; inspect saved trace")
-    append_event(store, "code_task", work["id"], status="completed",
+    report_event(store, "code_task", work["id"], status="completed",
                  metrics={"elapsed_seconds": round(__import__("time").monotonic() - started, 4),
                           "event_bytes": len(result.stdout.encode("utf-8")),
                           "captured_entire": int(capture_entire)})

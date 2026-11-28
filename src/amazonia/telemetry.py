@@ -75,3 +75,27 @@ def export_events(store: Store, output: Path, *, max_events: int = 10000):
     return {"file": str(output), "events": head["events"],
             "head_sha256": head["head_sha256"],
             "privacy": "No raw prompts, logs, secrets or biological data"}
+
+
+
+def report_event(store: Store, kind: str, subject: str, *, status: str,
+                 metrics: dict | None = None) -> dict | None:
+    """Append best-effort diagnostics *after* the authoritative state write.
+
+    Never turn a successfully committed external action into an apparent
+    failure because the secondary event stream is broken. Record a separate
+    explicit warning for later reconciliation, without storing private text.
+    """
+    try:
+        append_event(store, kind, subject, status=status, metrics=metrics)
+        return None
+    except (Blocked, OSError, ValueError) as exc:
+        warning = {"kind": kind, "subject": subject, "event": status,
+                   "status": "audit_unavailable", "error_type": type(exc).__name__,
+                   "observed_at": time.time()}
+        key = "w-" + digest([kind, subject, status, warning["observed_at"]])[:40]
+        try:
+            store.put("telemetry_warnings", key, warning)
+        except OSError:
+            warning["warning_persistence"] = "also_failed"
+        return warning

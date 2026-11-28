@@ -134,8 +134,8 @@ class Actions:
         rec["completed_at"] = time.time()
         rec["result"] = result
         self.store.put("proposals", key, rec)
-        from .telemetry import append_event
-        append_event(self.store, "action_outcome", key, status="completed")
+        from .telemetry import report_event
+        report_event(self.store, "action_outcome", key, status="completed")
         return result
 
     def _dispatch(self, action, p):

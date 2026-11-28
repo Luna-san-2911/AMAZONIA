@@ -84,8 +84,8 @@ class Runner:
         self.state["updated_at"] = time.time()
         self.store.put("states", self.c.id, self.state)
         if self.last_logged_status != self.state["status"]:
-            from .telemetry import append_event
-            append_event(self.store, "campaign_state", self.c.id,
+            from .telemetry import report_event
+            report_event(self.store, "campaign_state", self.c.id,
                          status=self.state["status"],
                          metrics={"attempts": len(self.attempts())})
             self.last_logged_status = self.state["status"]
