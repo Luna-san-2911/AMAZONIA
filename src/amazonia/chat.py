@@ -197,6 +197,8 @@ def create_tools(home, actions, session):
                                  "depth": "targeted or deep"},
             "search_repositories": {"query": "public query", "limit": "1-20"},
             "save_evolution_policy": {"policy": fieldnames(EvolutionPolicy)},
+            "set_evolution_enabled": {"policy_id": "immutable approved policy ID",
+                                      "enabled": "true to resume or false to pause future experiments"},
             "schedule_evolution": {"policy_id": "approved policy ID",
                                    "task_root": "trusted benchmark root",
                                    "model": "model", "expected_seed_hash": "SHA256",

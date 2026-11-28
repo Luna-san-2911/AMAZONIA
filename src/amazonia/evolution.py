@@ -39,15 +39,41 @@ class EvolutionPolicy:
 def save_policy(store: Store, policy: EvolutionPolicy):
     with store.transaction("evolution"):
         old = store.get("evolution_policies", policy.id, {})
-        rec = {"policy": asdict(policy), "last_review": old.get("last_review"),
+        if old:
+            if old["policy"] != asdict(policy):
+                raise Blocked("Evolution policy ID is immutable; create a new approved policy")
+            return old
+        rec = {"policy": asdict(policy), "last_review": None,
                "next_review": time.time() if policy.enabled else None}
         store.put("evolution_policies", policy.id, rec)
     return rec
 
+def set_policy_enabled(store: Store, policy_id: str, enabled: bool) -> dict:
+    """A separate human-approved operational pause/resume, not policy mutation."""
+    key = ident(policy_id)
+    if type(enabled) is not bool:
+        raise ValueError("Evolution enable/disable must be an explicit boolean")
+    with store.transaction("evolution"):
+        rec = store.get("evolution_policies", key)
+        if not rec:
+            raise Blocked("Unknown evolution policy")
+        if enabled and not rec["policy"]["enabled"]:
+            raise Blocked("An originally disabled policy requires a newly approved policy")
+        state = {"enabled": enabled, "changed_at": time.time(),
+                 "policy_sha256": __import__("amazonia.storage", fromlist=["digest"]).digest(rec["policy"])}
+        store.put("evolution_controls", key, state)
+    return {"policy_id": key, "enabled": enabled, "current_runs_not_cancelled": True}
+
+def policy_active(store: Store, policy: EvolutionPolicy) -> bool:
+    control = store.get("evolution_controls", policy.id)
+    return policy.enabled and (control is None or control.get("enabled") is True)
+
+
 
 def due_policies(store: Store, now: float | None = None):
     now = time.time() if now is None else now
-    return [r for r in store.items("evolution_policies") if r["policy"]["enabled"]
+    return [r for r in store.items("evolution_policies")
+            if policy_active(store, EvolutionPolicy(**r["policy"]))
             and r["next_review"] is not None and r["next_review"] <= now]
 
 
@@ -120,8 +146,8 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
     if not rec:
         raise Blocked("Unknown evolution policy")
     policy = EvolutionPolicy(**rec["policy"])
-    if not policy.enabled:
-        raise Blocked("Evolution policy is disabled")
+    if not policy_active(store, policy):
+        raise Blocked("Evolution policy is disabled or paused")
     if not model.strip() or len(model) > 120 or not isinstance(timeout, int) or not 60 <= timeout <= 21600:
         raise ValueError("Model or execution walltime not approved")
     root = Path(task_root).expanduser().resolve(strict=True)
@@ -205,8 +231,8 @@ def schedule_experiment(store: Store, *, policy_id: str, task_root: str,
     if not rec:
         raise Blocked("Unknown evolution policy")
     policy = EvolutionPolicy(**rec["policy"])
-    if not policy.enabled:
-        raise Blocked("Evolution policy disabled")
+    if not policy_active(store, policy):
+        raise Blocked("Evolution policy disabled or paused")
     path = Path(task_root).expanduser().resolve(strict=True)
     for name, expected in (("initial.py", expected_seed_hash),
                            ("evaluate.py", expected_evaluator_hash)):

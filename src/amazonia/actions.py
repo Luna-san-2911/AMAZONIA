@@ -18,7 +18,7 @@ ACTIONS = {
     "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree",
-    "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "start_evolution", "schedule_evolution",
+    "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
 }
 
@@ -62,6 +62,11 @@ class Actions:
             if plan.campaign != parameters["id"]:
                 raise Blocked("Scientific QC plan and campaign identifier disagree")
             self.home.host(parameters["host"])
+        elif action == "set_evolution_enabled":
+            if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
+                raise Blocked("Register the evolution policy before changing its state")
+            if type(parameters.get("enabled")) is not bool:
+                raise ValueError("Explicit boolean evolution control required")
         elif action == "schedule_evolution":
             if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
                 raise Blocked("Approved evolution policy required")
@@ -200,6 +205,9 @@ class Actions:
             return search_repositories(**p)
         if action == "save_evolution_policy":
             return save_policy(self.store, EvolutionPolicy(**p["policy"]))
+        if action == "set_evolution_enabled":
+            from .evolution import set_policy_enabled
+            return set_policy_enabled(self.store, p["policy_id"], p["enabled"])
         if action == "schedule_evolution":
             from .evolution import schedule_experiment
             return schedule_experiment(self.store, **p)

@@ -149,3 +149,25 @@ def test_scheduled_evolution_failure_pauses_and_never_repeats(tmp_path, monkeypa
     assert first[0]["status"] == "needs_reconciliation"
     assert store.get("evolution_schedules", p.id)["state"] == "needs_reconciliation"
     assert tick_due(store) == []
+
+
+
+def test_evolution_policy_reapproval_is_idempotent_and_contract_immutable(tmp_path):
+    from dataclasses import replace
+    from amazonia.evolution import set_policy_enabled
+    store = Store(tmp_path / "state")
+    original = policy()
+    first = save_policy(store, original)
+    before = first["next_review"]
+    assert save_policy(store, original)["next_review"] == before
+    with pytest.raises(Blocked, match="immutable"):
+        save_policy(store, replace(original, max_api_cost=10000))
+    with pytest.raises(Blocked, match="immutable"):
+        save_policy(store, replace(original, objective="Optimize away scientific safeguards"))
+    assert due_policies(store)
+    result = set_policy_enabled(store, original.id, False)
+    assert result["enabled"] is False
+    assert not due_policies(store)
+    assert set_policy_enabled(store, original.id, True)["enabled"] is True
+    assert due_policies(store)
+    assert store.get("evolution_policies", original.id)["policy"]["objective"] == original.objective

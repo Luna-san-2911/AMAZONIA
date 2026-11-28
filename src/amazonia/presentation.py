@@ -90,6 +90,10 @@ def describe(record: dict) -> str:
                  "Entire session capture: " +
                  ("EXPLICITLY ENABLED — may create stored development transcripts"
                   if payload.get("capture_entire", False) else "OFF (default)")]
+    elif action == "set_evolution_enabled":
+        rows += [f"Immutable policy ID: {payload['policy_id']}",
+                 "Future experiments: " + ("RESUME" if payload["enabled"] else "PAUSE"),
+                 "Existing running evaluations are not cancelled automatically."]
     elif action in {"start_evolution", "schedule_evolution"}:
         rows += [f"Policy: {payload['policy_id']}",
                  f"Benchmark directory: {payload['task_root']}",
