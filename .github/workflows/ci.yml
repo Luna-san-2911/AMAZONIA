@@ -1,9 +1,12 @@
 name: Python CI
 on:
   push:
-    branches: ["amazonia/**", "main"]
+    branches: ["main"]
   pull_request:
     branches: ["main"]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -12,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install package and test tools
@@ -34,15 +37,38 @@ jobs:
   agents-import:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install agent dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[agents,test]"
-      - name: Import the optional agent runtime
+      - name: Import and exercise optional agent runtime
         run: |
           python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
           python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Build distribution
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --sdist
+      - name: Confirm packaged skills
+        run: |
+          python - <<'PY'
+          from glob import glob
+          from zipfile import ZipFile
+          names = glob('dist/*.whl')
+          assert len(names) == 1, names
+          with ZipFile(names[0]) as wheel:
+              members = wheel.namelist()
+              for skill in ('genomics', 'hpc', 'visualization', 'scientific-research', 'environment-management'):
+                  assert any(path.endswith(f'skills/{skill}/SKILL.md') for path in members), skill
+          PY
