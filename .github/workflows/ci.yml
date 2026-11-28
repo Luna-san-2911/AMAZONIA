@@ -1,0 +1,48 @@
+name: Python CI
+on:
+  push:
+    branches: ["amazonia/**", "main"]
+  pull_request:
+    branches: ["main"]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+      - name: Compile all package modules
+        run: python -m compileall -q src/amazonia
+      - name: Run regression and simulated SLURM integration tests
+        run: python -m pytest -q
+      - name: Verify package and CLI
+        run: |
+          amazonia --version
+          amazonia --help
+          python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
+  agents-import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install agent dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[agents,test]"
+      - name: Import the optional agent runtime
+        run: |
+          python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
+          python -m pytest -q tests/test_chat.py
