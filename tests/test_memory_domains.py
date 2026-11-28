@@ -154,5 +154,5 @@ def test_entire_status_must_confirm_capture_is_enabled(tmp_path, monkeypatch):
         capture_settings(store, work, enabled=True)
     monkeypatch.setattr(integration, "run",
                         lambda *a, **k: Result(1, "", "invalid hooks"))
-    with pytest.raises(Blocked, match="not enabled"):
+    with pytest.raises(Blocked, match="not confirmed enabled"):
         capture_settings(store, work, enabled=True)
