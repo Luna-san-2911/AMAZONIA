@@ -20,6 +20,20 @@ def test_whole_campaign_and_scientific_acceptance(runtime, campaign_factory):
     reg = Registry(store, config["roots"])
     with pytest.raises(Blocked):
         reg.artifact(artifact["id"])
+    # A text-only acceptance must not bypass independent scientific QC.
+    with pytest.raises(Blocked, match="independent scientific QC"):
+        dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
+            "id": a.id, "fingerprint": a.fingerprint,
+            "evidence": "Independent QC: count and reference checked."}},
+            scheduler=scheduler)
+    from amazonia.storage import digest
+    plan = {"campaign": a.id, "fingerprint": a.fingerprint}
+    store.put("qc_plans", a.id, plan)
+    store.put("qc_jobs", a.id, {"job_id": "991"})
+    store.put("qc_receipts", a.id, {
+        "fingerprint": a.fingerprint, "plan_sha256": digest(plan),
+        "job_id": "991", "metrics": {"test": {"passed": True}},
+        "passed": True, "artifacts": {artifact["id"]: artifact["sha256"]}})
     result = dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
         "id": a.id, "fingerprint": a.fingerprint,
         "evidence": "Independent QC: count and reference checked."}},
