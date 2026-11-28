@@ -1,0 +1,252 @@
+"""Checkpointed deterministic DAG runner.
+
+Approved commands are trusted user-authorized programs, not sandboxed by this
+module. A completed DAG means technical completion, never scientific acceptance.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+from . import __version__
+from .models import Campaign, Step, Resources
+from .registry import Registry
+from .slurm import Slurm, write_script
+from .storage import Blocked, Store, contained, digest, lock, write_json
+
+
+def approve(store: Store, c: Campaign, roots: list[str]) -> dict:
+    if c.version != __version__:
+        raise Blocked("Campaign runtime version mismatch")
+    # Hold immutable contracts in a separate category; acceptance must be
+    # invoked by the trusted control plane, not by an LLM tool.
+    with store.transaction("contracts"):
+        old = store.get("contracts", c.id)
+        rec = {"contract": c.record(), "fingerprint": c.fingerprint}
+        if old and old != rec:
+            raise Blocked("Existing campaign has a different contract")
+        if not old:
+            store.put("contracts", c.id, rec)
+    return rec
+
+
+def load_contract(store: Store, campaign_id: str) -> Campaign:
+    rec = store.get("contracts", campaign_id)
+    if not rec:
+        raise Blocked("No approved campaign")
+    c = Campaign.load(rec["contract"])
+    if c.fingerprint != rec["fingerprint"] or c.version != __version__:
+        raise Blocked("Contract fingerprint or runtime version mismatch")
+    return c
+
+
+class Runner:
+    def __init__(self, store: Store, campaign: Campaign, config: dict,
+                 scheduler: Slurm | None = None):
+        self.store = store
+        self.c = campaign
+        self.scheduler = scheduler or Slurm()
+        self.config = config
+        self.registry = Registry(store, config["roots"])
+        self.state = store.get("states", campaign.id, {
+            "id": campaign.id, "fingerprint": campaign.fingerprint,
+            "status": "planned", "steps": {}, "artifacts": [], "updated_at": 0})
+        if self.state["fingerprint"] != campaign.fingerprint:
+            raise Blocked("Checkpoint contract mismatch")
+
+    def save(self, status: str | None = None, reason: str | None = None):
+        if status:
+            self.state["status"] = status
+        self.state["reason"] = reason
+        self.state["updated_at"] = time.time()
+        self.store.put("states", self.c.id, self.state)
+
+    def dependencies_ready(self):
+        for cid in self.c.depends_on:
+            state = self.store.get("states", cid)
+            # Technical completion does not grant scientific approval.
+            acceptance = self.store.get("acceptances", cid)
+            if (not state or state["status"] != "technical_complete"
+                or not acceptance or acceptance["fingerprint"] != state["fingerprint"]):
+                return False
+        return True
+
+    def attempts(self):
+        return [a for rec in self.state["steps"].values() for a in rec["attempts"]]
+
+    def spend(self):
+        cpu = sum(a["resources"]["cpus"] * a["resources"]["minutes"] for a in self.attempts())
+        gpu = sum(a["resources"]["gpus"] * a["resources"]["minutes"] for a in self.attempts())
+        # Include registered controller allocations, charged conservatively.
+        for a in self.store.get("controllers", self.c.id, {"attempts": []})["attempts"]:
+            cpu += a["resources"]["cpus"] * a["resources"]["minutes"]
+            gpu += a["resources"]["gpus"] * a["resources"]["minutes"]
+        return cpu, gpu
+
+    def profile(self):
+        data = self.store.get("host", "profile")
+        if not data or time.time() - data["scheduler"]["observed_at"] > self.config["policy"].get("profile_ttl_seconds", 86400):
+            raise Blocked("Cluster profile missing/stale; refresh on compute node")
+        return data["scheduler"]
+
+    def submit(self, step: Step, rec: dict, resources: Resources):
+        cpu, gpu = self.spend()
+        if (cpu + resources.cpus*resources.minutes > self.c.max_cpu_minutes
+                or gpu + resources.gpus*resources.minutes > self.c.max_gpu_minutes):
+            rec["status"] = "failed"
+            rec["reason"] = "Campaign resource budget exhausted"
+            self.save()
+            return
+        self.scheduler.validate(resources, self.profile(), self.config["policy"])
+        attempt = len(rec["attempts"]) + 1
+        work = contained(Path(self.c.workspace), Path("steps") / step.id / f"attempt-{attempt:03d}")
+        if work.exists():
+            raise Blocked("Attempt directory already exists; reconcile")
+        work.mkdir(parents=True)
+        # A downstream job obtains explicit versioned input receipts, rather
+        # than consuming a mutable 'latest' symlink.
+        upstream = [a for a in self.state["artifacts"] if a["step"] in step.depends]
+        external = [self.registry.artifact(x) for x in self.c.input_artifacts]
+        manifest = work / ".amazonia-inputs.json"
+        write_json(manifest, external + upstream)
+        script = work / ".amazonia-job.sh"
+        write_script(script, step.argv, exports={"AMAZONIA_INPUTS": str(manifest)})
+        name = "az-" + digest([self.c.fingerprint, step.id, attempt])[:28]
+        a = {"number": attempt, "name": name, "started_at": time.time(),
+             "resources": asdict(resources), "work": str(work),
+             "status": "submitting", "job_id": None}
+        # A durable submit intent precedes ALL scheduler side effects.
+        rec["attempts"].append(a)
+        rec["status"] = "active"
+        self.save("running")
+        a["job_id"] = self.scheduler.submit(
+            name=name, resources=resources, cwd=work, script=script,
+            log=work / ".amazonia-job.log", profile=self.profile(),
+            policy=self.config["policy"])
+        a["status"] = "submitted"
+        self.save()
+
+    def finish_step(self, step: Step, rec: dict, a: dict):
+        work = Path(a["work"])
+        paths = []
+        for item in step.outputs:
+            path = contained(work, item)
+            if not path.is_file() or path.stat().st_size == 0:
+                rec["status"] = "failed"
+                rec["reason"] = f"Missing or empty output: {item}"
+                self.save()
+                return
+            paths.append((item, path))
+        for item, path in paths:
+            key = "a-" + digest([self.c.fingerprint, step.id, item])[:40]
+            artifact = self.registry.publish(self.c, key, path)
+            artifact["step"] = step.id
+            if not any(x["id"] == key for x in self.state["artifacts"]):
+                self.state["artifacts"].append(artifact)
+        rec["status"] = "complete"
+        self.save()
+
+    def poll(self, step: Step, rec: dict):
+        a = rec["attempts"][-1]
+        if not a["job_id"]:
+            jid = self.scheduler.find_submission(a["name"], a["started_at"])
+            if not jid:
+                raise Blocked("Uncertain submission; do not submit another job")
+            a["job_id"] = jid
+            self.save()
+        status = self.scheduler.status(a["job_id"])
+        a["scheduler_state"] = status.state
+        a["exit_code"] = status.exit_code
+        a["source"] = status.source
+        self.save()
+        if not status.terminal:
+            return
+        a["status"] = "terminal"
+        if status.success:
+            self.finish_step(step, rec, a)
+            return
+        previous = Resources(**a["resources"])
+        next_resources = None
+        if status.state == "OUT_OF_MEMORY" and step.max_memory_mb:
+            value = min(previous.memory_mb * 2, step.max_memory_mb)
+            if value > previous.memory_mb:
+                next_resources = replace(previous, memory_mb=value)
+        elif status.state == "TIMEOUT" and step.max_minutes:
+            value = min(previous.minutes * 2, step.max_minutes)
+            if value > previous.minutes:
+                next_resources = replace(previous, minutes=value)
+        elif status.state in {"NODE_FAIL", "BOOT_FAIL"}:
+            next_resources = previous
+        if next_resources and len(rec["attempts"]) < step.max_attempts:
+            rec["status"] = "retry"
+            rec["next_resources"] = asdict(next_resources)
+        else:
+            rec["status"] = "failed"
+            rec["reason"] = f"Job {status.state} ({status.exit_code}); no authorized retry"
+        self.save()
+
+    def tick(self) -> str:
+        if self.state["status"] in {"technical_complete", "failed", "cancelled"}:
+            return self.state["status"]
+        if not self.dependencies_ready():
+            self.save("waiting_dependency")
+            return self.state["status"]
+        self.registry.reserve(self.c)
+        # Poll existing jobs first, including when an independent branch failed.
+        for step in self.c.steps:
+            rec = self.state["steps"].setdefault(step.id, {"status": "pending", "attempts": []})
+            if rec["status"] == "active":
+                self.poll(step, rec)
+        records = self.state["steps"]
+        active = sum(r["status"] == "active" for r in records.values())
+        if all(r["status"] == "complete" for r in records.values()):
+            self.save("technical_complete")
+            self.registry.release(self.c, verified_terminal=True)
+            return self.state["status"]
+        if any(r["status"] == "failed" for r in records.values()):
+            # Do not release reservations while another submitted job is active.
+            self.save("draining" if active else "failed", "At least one step failed")
+            if not active:
+                self.registry.release(self.c, verified_terminal=True)
+            return self.state["status"]
+        # Stop new submissions on a pause request; observe existing jobs.
+        if self.store.get("directives", self.c.id, {}).get("pause"):
+            self.save("paused")
+            return self.state["status"]
+        for step in self.c.steps:
+            rec = records[step.id]
+            if rec["status"] not in {"pending", "retry"}:
+                continue
+            if active >= self.c.max_parallel:
+                break
+            if any(records[d]["status"] != "complete" for d in step.depends):
+                continue
+            resources = Resources(**rec["next_resources"]) if rec["status"] == "retry" else step.resources
+            self.submit(step, rec, resources)
+            if rec["status"] == "active":
+                active += 1
+        self.save("running")
+        return self.state["status"]
+
+
+def controller(store: Store, campaign_id: str, config: dict, *,
+               scheduler: Slurm | None = None, seconds: int = 60,
+               max_ticks: int | None = None) -> str:
+    c = load_contract(store, campaign_id)
+    # A crashed controller leaves an explicit unreconciled lock, rather than
+    # allowing another process to race a potentially live owner.
+    with lock(store.root / "owners" / c.id):
+        runner = Runner(store, c, config, scheduler)
+        n = 0
+        while True:
+            try:
+                status = runner.tick()
+            except (Blocked, OSError) as exc:
+                runner.save("blocked", str(exc))
+                return "blocked"
+            n += 1
+            if status in {"technical_complete", "failed", "paused", "cancelled"}:
+                return status
+            if max_ticks is not None and n >= max_ticks:
+                return status
+            time.sleep(max(30, seconds))
