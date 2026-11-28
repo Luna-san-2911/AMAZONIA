@@ -72,3 +72,22 @@ jobs:
               for skill in ('genomics', 'hpc', 'visualization', 'scientific-research', 'environment-management'):
                   assert any(path.endswith(f'skills/{skill}/SKILL.md') for path in members), skill
           PY
+
+  pi-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Install pinned Pi coding harness
+        run: npm install --global @earendil-works/pi-coding-agent@1.7.0
+      - name: Inspect CLI compatibility without API credentials
+        run: |
+          pi --version
+          pi --help > /tmp/pi-help.txt
+          grep -q -- "--mode" /tmp/pi-help.txt
+          grep -q -- "--no-session" /tmp/pi-help.txt
+          grep -q -- "--tools" /tmp/pi-help.txt
+          grep -q -- "--no-extensions" /tmp/pi-help.txt
+          grep -q -- "--no-context-files" /tmp/pi-help.txt
