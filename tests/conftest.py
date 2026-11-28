@@ -54,7 +54,7 @@ def runtime(tmp_path):
     scheduler = FakeScheduler()
     config = {"id": "testhost", "roots": [str(root)],
               "python": "/usr/bin/python3",
-              "policy": {"partitions": {"cpu": {"cpus": 8, "memory_mb": 32768,
+              "policy": {"max_active_steps": 8, "partitions": {"cpu": {"cpus": 8, "memory_mb": 32768,
                           "minutes": 120, "gpus": 0, "accounts": [""],
                           "qos": [""]}}}}
     profile = {"observed_at": time.time(),

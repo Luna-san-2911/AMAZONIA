@@ -80,3 +80,23 @@ The hash chain checks for accidental corruption and inconsistent writes;
 it does not authenticate against a malicious actor able to rewrite both the
 ledger and its head. External Agent Lake and LangSmith Engine integration
 remain optional; imported reports are untrusted evidence.
+
+
+## Source inputs and research evidence
+
+Existing reference genomes and source datasets are registered as immutable,
+hash-verified artifacts through a separately approved CPU hashing job. No
+multi-gigabyte checksum or source-data read executes in a login-node RPC.
+Campaigns refer to registered input IDs and verify them again before use.
+A raw input cannot be registered inside a campaign output workspace.
+
+Scout may collect limited public evidence metadata into project-scoped
+research dossiers: exact search terms, source URLs/DOIs, observation date,
+search errors, methodological gaps and a novelty status of *undetermined*.
+Literature results are untrusted until primary sources are independently
+reviewed; no claim is novel merely because one search returned nothing.
+
+The user-facing terminal shows readable scientific approval summaries with
+budgets, resources, dependencies, input IDs and commands. The complete
+immutable contract is retained and inspectable with `details <proposal-id>`;
+the model cannot approve it.

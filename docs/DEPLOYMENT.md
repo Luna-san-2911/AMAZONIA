@@ -76,3 +76,22 @@ published wheel's packaged skills. These tests **do not** establish live
 cluster compatibility or independent scientific validation. Entire can
 observe mirrored GitHub changes if synchronization is enabled, but native
 coding checkpoints require authenticated Entire-enabled coding sessions.
+
+
+## Host-wide concurrency and references
+
+Set `policy.max_active_steps` to an explicit positive integer after confirming
+Slurm submission limits, user concurrency and resource requirements. If absent,
+AMAZONIA conservatively permits only **one active scientific step across all
+campaigns on a host**, even when an individual campaign allows parallelism.
+Controller allocations and prequeued successors still count separately toward
+Slurm quotas; this is not a substitute for confirmed site policy. Shared-state
+locking must be validated across distinct compute nodes.
+
+Raw reference sequences, read-only VCFs, GFFs and other existing source files
+can be registered using an approved `register_input` action. AMAZONIA first
+persists the registration request, then schedules a compute-node-only SHA256
+pass. The result is an immutable source artifact receipt. Every consuming
+campaign rechecks the input hash, and a changed file blocks consumption rather
+than silently using a different version. Avoid registering live files that
+other processes are writing.

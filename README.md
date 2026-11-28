@@ -10,7 +10,7 @@ A local-first research and scientific software ecosystem for workstations and HP
 - **Code**: Pi coding, isolated Git worktrees, explicit test and review workflows.
 - **Scout**: Europe PMC / Crossref / GitHub metadata search and evidence-grounded methodological critique.
 - **Evolution**: Home-owned ShinkaEvolve candidate exploration, bounded policies and independent validation.
-- **Runtime**: approved resource contracts, deterministic Slurm jobs, durable state, afterany controller successors, compute-node Pi workers, immutable accepted artifacts, Obsidian observations and scientific QC requirements.
+- **Runtime**: approved resource contracts, deterministic Slurm jobs, durable state, afterany controller successors, compute-node Pi workers, immutable accepted artifacts, separately registered SHA256 source datasets, host-wide concurrency admission, Obsidian observations and scientific QC requirements.
 - **Evidence and evolution**: privacy-minimized local event ledger, isolated approved ShinkaEvolve experiments, optional OS-scheduled evaluations and unverified candidate reports; never automatic promotion.
 - **Task-dependent coordination**: prefer one agent; parallelize only independent tasks with an actual benefit, informed by [scaling research](https://arxiv.org/abs/2512.08296).
 

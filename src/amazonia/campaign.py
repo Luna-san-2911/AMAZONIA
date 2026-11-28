@@ -125,7 +125,7 @@ class Runner:
         provide the documented atomic mkdir semantics before deployment.
         """
         with self.store.transaction("host-job-capacity"):
-            limit = self.config.get("policy", {}).get("max_active_steps")
+            limit = self.config.get("policy", {}).get("max_active_steps", 1)
             if limit is not None:
                 if type(limit) is not int or limit < 1:
                     raise Blocked("Configured max_active_steps must be a positive integer")
