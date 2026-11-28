@@ -64,3 +64,26 @@ def test_submitted_qc_contract_is_immutable(runtime, campaign_factory):
                          "payload": {"contract": campaign.record(),
                                      "fingerprint": campaign.fingerprint,
                                      "qc_plan": changed}}, scheduler=scheduler)
+
+
+
+def test_qc_allocation_is_charged_exactly_once_after_submission(runtime, campaign_factory):
+    from amazonia.campaign import approve
+    from amazonia.scientific_qc import plan_qc
+    store, scheduler, config, root = runtime
+    c = campaign_factory("qc-spend")
+    plan = prepared_plan(c, root)
+    approve(store, c, config["roots"])
+    from amazonia.scientific_qc import register_qc_contract
+    register_qc_contract(store, config, plan.record())
+    runner = Runner(store, c, config, scheduler)
+    assert runner.qc_reserved() == (5, 0)
+    assert runner.spend() == (0, 0)
+    store.put("states", c.id, {"id": c.id, "fingerprint": c.fingerprint,
+                               "status": "technical_complete", "artifacts": [
+        {"id": "sample", "step": "prepare", "path": str(root / "artifact.fa"),
+         "sha256": "a"*64}], "steps": {}, "updated_at": 0})
+    plan_qc(store, config, plan.record(), scheduler=scheduler)
+    runner = Runner(store, c, config, scheduler)
+    assert runner.qc_reserved() == (0, 0)
+    assert runner.spend() == (5, 0)

@@ -114,7 +114,13 @@ class Runner:
     def spend(self):
         cpu = sum(a["resources"]["cpus"] * a["resources"]["minutes"] for a in self.attempts())
         gpu = sum(a["resources"]["gpus"] * a["resources"]["minutes"] for a in self.attempts())
-        # Include registered controller allocations, charged conservatively.
+        # Include registered controller and independent QC allocations.
+        # The separately reserved (but unsent) QC allocation is accounted in
+        # admission logic, not double-charged here.
+        quality = self.store.get("qc_jobs", self.c.id)
+        if quality:
+            cpu += quality["resources"]["cpus"] * quality["resources"]["minutes"]
+            gpu += quality["resources"]["gpus"] * quality["resources"]["minutes"]
         for a in self.store.get("controllers", self.c.id, {"attempts": []})["attempts"]:
             cpu += a["resources"]["cpus"] * a["resources"]["minutes"]
             gpu += a["resources"]["gpus"] * a["resources"]["minutes"]
