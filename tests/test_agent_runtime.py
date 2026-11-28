@@ -20,3 +20,22 @@ def test_supervisor_supplies_state_backend_and_scoped_tools(tmp_path):
     assert all(fn.__name__ != "execute" for fn in kwargs["tools"])
     assert kwargs["subagents"][0]["name"] == "scout"
     assert "scientific acceptance" in kwargs["system_prompt"].lower()
+
+
+def test_supervisor_invoke_with_local_fake_model(tmp_path):
+    """Exercise a full Graph turn without an API key or network request."""
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    class ToolCapableFake(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    home = Home(tmp_path / "home", tmp_path / "vault")
+    model = ToolCapableFake(responses=[AIMessage(content="AMAZONIA is ready for planning.")])
+    graph = create_supervisor(model, home, "fake-session", InMemorySaver())
+    response = graph.invoke({"messages": [{"role": "user", "content": "hello"}]},
+                            {"configurable": {"thread_id": "fake-session"},
+                             "recursion_limit": 20})
+    assert "AMAZONIA" in str(response["messages"][-1].content)
