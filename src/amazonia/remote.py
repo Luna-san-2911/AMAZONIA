@@ -353,7 +353,25 @@ def summary(store: Store, *, scheduler: Slurm | None = None):
         controller_status = None
         if latest and latest.get("job_id"):
             controller_status = asdict(scheduler.status(latest["job_id"]))
+        acceptance = store.get("acceptances", c.id)
+        quality = store.get("qc_receipts", c.id)
+        warning = store.get("qc_warnings", c.id)
+        if acceptance:
+            science_status = "scientifically_accepted"
+        elif quality is not None and quality.get("passed") is True:
+            science_status = "qc_passed_awaiting_review"
+        elif quality is not None:
+            science_status = "qc_failed"
+        elif store.get("qc_jobs", c.id) is not None:
+            science_status = "qc_submitted_or_running"
+        elif warning:
+            science_status = "qc_submission_requires_reconciliation"
+        elif state["status"] == "technical_complete":
+            science_status = "qc_not_completed"
+        else:
+            science_status = "not_yet_technically_complete"
         result.append({"id": c.id, "project": c.project, "status": state["status"],
+                       "scientific_status": science_status, "qc_warning": warning,
                        "updated_at": state.get("updated_at"), "reason": state.get("reason"),
                        "controller": latest, "controller_status": controller_status,
                        "job_count": sum(len(s["attempts"]) for s in state["steps"].values()),

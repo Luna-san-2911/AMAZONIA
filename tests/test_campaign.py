@@ -120,3 +120,21 @@ def test_output_symlink_rejected(runtime, campaign_factory):
     dest.symlink_to("/etc/hosts")
     assert runner.tick() == "failed"
     assert not store.items("artifacts")
+
+
+
+def test_campaign_status_distinguishes_technical_and_scientific_completion(runtime, campaign_factory):
+    from amazonia.remote import summary
+    store, scheduler, config, root = runtime
+    c = campaign_factory("science-status")
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    runner.tick()
+    scheduler.finish(runner.state["steps"]["prepare"]["attempts"][0]["job_id"])
+    runner.tick()
+    status = summary(store, scheduler=scheduler)["campaigns"][0]
+    assert status["status"] == "technical_complete"
+    assert status["scientific_status"] == "qc_not_completed"
+    store.put("qc_receipts", c.id, {"passed": True})
+    status = summary(store, scheduler=scheduler)["campaigns"][0]
+    assert status["scientific_status"] == "qc_passed_awaiting_review"
