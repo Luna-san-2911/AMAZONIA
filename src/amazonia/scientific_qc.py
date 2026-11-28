@@ -78,6 +78,32 @@ class QCPlan:
         return digest(self.record())
 
 
+
+def register_qc_contract(store: Store, config: dict, payload: dict) -> dict:
+    """Persist QC requirements as part of the one-time campaign approval.
+
+    It intentionally does NOT execute or hash the validator on the login
+    node. The actual independent QC will be measured on a compute allocation.
+    """
+    plan = QCPlan.load(payload)
+    campaign = load_contract(store, plan.campaign)
+    if campaign.fingerprint != plan.fingerprint or campaign.host != config["id"]:
+        raise Blocked("QC plan and immutable campaign contract do not match")
+    validator = Registry(store, config["roots"]).path(plan.validator)
+    if validator.is_symlink() or not validator.is_file() or validator.suffix != ".py":
+        raise Blocked("Independent QC validator is not an authorized Python file")
+    if Registry(store, config["roots"]).path(campaign.workspace) in validator.parents:
+        raise Blocked("Independent evaluator must be outside the campaign workspace")
+    with store.transaction("qc-" + digest(plan.campaign)[:24]):
+        old = store.get("qc_plans", plan.campaign)
+        if old is not None and old != plan.record():
+            raise Blocked("Previously approved scientific QC contract differs")
+        if old is None:
+            store.put("qc_plans", plan.campaign, plan.record())
+    return {"campaign": plan.campaign, "plan_sha256": plan.fingerprint_sha256,
+            "status": "registered_for_compute_qc"}
+
+
 def plan_qc(store: Store, config: dict, payload: dict, *, scheduler: Slurm | None = None) -> dict:
     """Submit at most one independently approved QC job; metadata only on login."""
     scheduler = scheduler or Slurm()
@@ -85,6 +111,7 @@ def plan_qc(store: Store, config: dict, payload: dict, *, scheduler: Slurm | Non
     campaign = load_contract(store, plan.campaign)
     if campaign.fingerprint != plan.fingerprint or campaign.host != config["id"]:
         raise Blocked("QC plan is not bound to this approved campaign and host")
+    register_qc_contract(store, config, plan.record())
     reg = Registry(store, config["roots"])
     script = reg.path(plan.validator)
     if not script.is_file() or script.is_symlink() or script.suffix != ".py":

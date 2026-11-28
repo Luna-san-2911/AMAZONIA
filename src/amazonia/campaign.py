@@ -103,6 +103,14 @@ class Runner:
     def attempts(self):
         return [a for rec in self.state["steps"].values() for a in rec["attempts"]]
 
+    def qc_reserved(self):
+        """Preserve one upfront approved QC allocation until it is submitted."""
+        plan = self.store.get("qc_plans", self.c.id)
+        if not plan or self.store.get("qc_jobs", self.c.id):
+            return (0, 0)
+        res = plan["resources"]
+        return res["cpus"] * res["minutes"], res["gpus"] * res["minutes"]
+
     def spend(self):
         cpu = sum(a["resources"]["cpus"] * a["resources"]["minutes"] for a in self.attempts())
         gpu = sum(a["resources"]["gpus"] * a["resources"]["minutes"] for a in self.attempts())
@@ -142,8 +150,9 @@ class Runner:
 
     def _submit_admitted(self, step: Step, rec: dict, resources: Resources):
         cpu, gpu = self.spend()
-        if (cpu + resources.cpus*resources.minutes > self.c.max_cpu_minutes
-                or gpu + resources.gpus*resources.minutes > self.c.max_gpu_minutes):
+        qc_cpu, qc_gpu = self.qc_reserved()
+        if (cpu + resources.cpus*resources.minutes + qc_cpu > self.c.max_cpu_minutes
+                or gpu + resources.gpus*resources.minutes + qc_gpu > self.c.max_gpu_minutes):
             rec["status"] = "failed"
             rec["reason"] = "Campaign resource budget exhausted"
             self.save()

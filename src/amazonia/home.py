@@ -51,10 +51,15 @@ class Home:
                                "error": str(exc)})
         return result
 
-    def submit(self, c: Campaign, *, approved_fingerprint: str):
+    def submit(self, c: Campaign, *, approved_fingerprint: str, qc_plan: dict | None = None):
         if c.fingerprint != approved_fingerprint:
             raise Blocked("Approval does not match exact campaign")
         remote = self.remote_factory(self.host(c.host))
+        if qc_plan is not None:
+            from .scientific_qc import QCPlan
+            quality = QCPlan.load(qc_plan)
+            if quality.campaign != c.id or quality.fingerprint != c.fingerprint:
+                raise Blocked("QC requirements differ from the approved campaign")
         with self.store.transaction("campaigns"):
             for dependency in c.depends_on:
                 registered = self.store.get("delegations", dependency)
@@ -65,14 +70,18 @@ class Home:
                 if registered.get("status") != "dispatched":
                     raise Blocked("Upstream campaign dispatch is not confirmed")
             old = self.store.get("delegations", c.id)
-            if old and old["fingerprint"] != c.fingerprint:
-                raise Blocked("Campaign already has another contract")
+            if old and (old["fingerprint"] != c.fingerprint
+                        or old.get("qc_plan") != qc_plan):
+                raise Blocked("Campaign/QC approval contract differs")
             if not old:
                 self.store.put("delegations", c.id, {"fingerprint": c.fingerprint,
-                               "contract": c.record(), "status": "dispatch_intent"})
-        response = remote.request("submit", contract=c.record(), fingerprint=c.fingerprint)
+                               "contract": c.record(), "qc_plan": qc_plan,
+                               "status": "dispatch_intent"})
+        response = remote.request("submit", contract=c.record(),
+                                  fingerprint=c.fingerprint, qc_plan=qc_plan)
         self.store.put("delegations", c.id, {"fingerprint": c.fingerprint,
-                       "contract": c.record(), "status": "dispatched", "response": response})
+                       "contract": c.record(), "qc_plan": qc_plan,
+                       "status": "dispatched", "response": response})
         return response
 
     def sync(self, host_id: str, *, allowed_projects: set[str]):

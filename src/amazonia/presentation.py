@@ -38,6 +38,15 @@ def describe(record: dict) -> str:
                             + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
                             + str(s["max_minutes"] or res["minutes"]) + " min")
             rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
+        if payload.get("qc_plan"):
+            quality = payload["qc_plan"]
+            rows.append(f"Independent QC evaluator: {quality['validator']}")
+            rows.append(f"QC fingerprint: {quality['validator_sha256']}")
+            for item in quality["criteria"]:
+                rows.append(f"    Required QC: {item['metric']} {item['operator']} {item['threshold']}")
+            rows.append("Scientific acceptance requires a separate reviewer signoff.")
+        else:
+            rows.append("Independent scientific QC must be approved separately before acceptance.")
         rows.append(f"Exact campaign fingerprint: {payload['fingerprint']}")
     elif action == "submit_scientific_qc":
         plan = payload["plan"]

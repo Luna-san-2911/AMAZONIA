@@ -38,7 +38,15 @@ class Actions:
         if action == "submit_campaign":
             c = Campaign.load(parameters["contract"])
             self.home.host(c.host)
-            parameters = {"contract": c.record(), "fingerprint": c.fingerprint}
+            quality = parameters.get("qc_plan")
+            if quality is not None:
+                from .scientific_qc import QCPlan
+                plan = QCPlan.load(quality)
+                if plan.campaign != c.id or plan.fingerprint != c.fingerprint:
+                    raise Blocked("QC plan does not match campaign")
+                quality = plan.record()
+            parameters = {"contract": c.record(), "fingerprint": c.fingerprint,
+                          "qc_plan": quality}
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])
@@ -135,7 +143,8 @@ class Actions:
                                   expected_sha256=p.get("expected_sha256"))
         if action == "submit_campaign":
             return self.home.submit(Campaign.load(p["contract"]),
-                                    approved_fingerprint=p["fingerprint"])
+                                    approved_fingerprint=p["fingerprint"],
+                                    qc_plan=p.get("qc_plan"))
         if action == "submit_scientific_qc":
             remote = self.home.remote_factory(self.home.host(p["host"]))
             return remote.request("submit_qc", plan=p["plan"])

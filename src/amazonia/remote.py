@@ -213,8 +213,9 @@ def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):
         scheduler.validate(resources, profile["scheduler"], config["policy"])
         # Conservatively account for every requested controller allocation.
         spent_cpu, spent_gpu = Runner(store, c, config, scheduler).spend()
-        if (spent_cpu + resources.cpus*resources.minutes > c.max_cpu_minutes or
-                spent_gpu + resources.gpus*resources.minutes > c.max_gpu_minutes):
+        qc_cpu, qc_gpu = Runner(store, c, config, scheduler).qc_reserved()
+        if (spent_cpu + resources.cpus*resources.minutes + qc_cpu > c.max_cpu_minutes or
+                spent_gpu + resources.gpus*resources.minutes + qc_gpu > c.max_gpu_minutes):
             raise Blocked("Insufficient approved budget for controller allocation")
         n = len(rec["attempts"]) + 1
         work = store.root / "controller_scripts" / c.id / f"{n:04d}"
@@ -274,8 +275,9 @@ def ensure_successor(store: Store, campaign_id: str, current_jid: str,
         allocated = Runner(store, c, config, scheduler).spend()
         cpu, gpu = allocated
         res = c.controller
-        if (cpu + res.cpus * res.minutes > c.max_cpu_minutes
-            or gpu + res.gpus * res.minutes > c.max_gpu_minutes):
+        qc_cpu, qc_gpu = Runner(store, c, config, scheduler).qc_reserved()
+        if (cpu + res.cpus * res.minutes + qc_cpu > c.max_cpu_minutes
+            or gpu + res.gpus * res.minutes + qc_gpu > c.max_gpu_minutes):
             return {"successor": None, "reason": "approved controller budget exhausted"}
         profile = store.get("host", "profile")
         if not profile:
@@ -408,6 +410,9 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         # Store approved contracts here; the compute-node controller performs
         # path and scientific-input checks before any scientific job runs.
         approve(store, c, config["roots"])
+        if p.get("qc_plan") is not None:
+            from .scientific_qc import register_qc_contract
+            register_qc_contract(store, config, p["qc_plan"])
         launched = launch(store, c.id, scheduler=scheduler)
         successor = ensure_successor(store, c.id, launched["job_id"], scheduler=scheduler)
         return {**launched, **successor}
@@ -525,6 +530,17 @@ def run_controller(store: Store, cid: str):
     result = controller(store, cid, config)
     c = load_contract(store, cid)
     state = store.get("states", cid)
+    if result == "technical_complete":
+        qc_plan = store.get("qc_plans", cid)
+        if qc_plan:
+            from .scientific_qc import plan_qc
+            try:
+                plan_qc(store, config, qc_plan, scheduler=scheduler)
+            except (Blocked, OSError) as exc:
+                # Preserve the finite campaign; scientific acceptance remains
+                # blocked until the independent QC submission is reconciled.
+                store.put("qc_warnings", cid, {"reason": str(exc),
+                                               "needs_reconciliation": True})
     if state and result in {"technical_complete", "failed", "blocked"}:
         # Export a scoped operational observation; not a scientific verdict.
         update_id = "k-" + digest([c.fingerprint, state])[:40]
