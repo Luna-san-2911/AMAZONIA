@@ -1,5 +1,7 @@
 """Real Deep Agents wiring smoke, without model-provider network calls."""
 from unittest.mock import patch
+import pytest
+pytest.importorskip("deepagents")
 from amazonia.home import Home
 from amazonia.chat import create_supervisor
 
