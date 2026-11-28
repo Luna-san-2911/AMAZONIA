@@ -82,7 +82,7 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
     assert len(calls) == 3
     assert all(c[1] in {"status", "trail"} for c in calls)
     assert all("merge" not in c and "approve" not in c for c in calls)
-    assert "not guaranteed" in result["note"]
+    assert "No native checkpoint is guaranteed" in result["note"]
 
 
 def test_evolution_prefers_a_direct_fix_over_candidate_search():
