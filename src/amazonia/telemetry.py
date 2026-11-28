@@ -32,6 +32,8 @@ def append_event(store: Store, kind: str, subject: str, *, status: str,
     with store.transaction("telemetry"):
         head = store.get("telemetry", "head", {"seq": 0, "hash": "0" * 64})
         number = head["seq"] + 1
+        if store.get("telemetry_events", f"{number:012d}") is not None:
+            raise Blocked("Unreconciled telemetry event blocks new writes")
         body = {"seq": number, "kind": kind, "subject": subject,
                 "status": status, "metrics": cleaned,
                 "observed_at": time.time(), "prev_hash": head["hash"]}

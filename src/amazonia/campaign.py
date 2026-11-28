@@ -75,6 +75,7 @@ class Runner:
             "status": "planned", "steps": {}, "artifacts": [], "updated_at": 0})
         if self.state["fingerprint"] != campaign.fingerprint:
             raise Blocked("Checkpoint contract mismatch")
+        self.last_logged_status = self.state["status"]
 
     def save(self, status: str | None = None, reason: str | None = None):
         if status:
@@ -82,6 +83,12 @@ class Runner:
         self.state["reason"] = reason
         self.state["updated_at"] = time.time()
         self.store.put("states", self.c.id, self.state)
+        if self.last_logged_status != self.state["status"]:
+            from .telemetry import append_event
+            append_event(self.store, "campaign_state", self.c.id,
+                         status=self.state["status"],
+                         metrics={"attempts": len(self.attempts())})
+            self.last_logged_status = self.state["status"]
 
     def dependencies_ready(self):
         for cid in self.c.depends_on:
