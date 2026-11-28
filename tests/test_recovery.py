@@ -84,3 +84,33 @@ def test_uncertain_successor_is_reconciled_not_resubmitted(runtime, campaign_fac
     recovered = ensure_successor(store, c.id, first, scheduler=mock)
     assert recovered["existing"]
     assert len(store.get("controllers", c.id)["attempts"]) == 2
+
+
+def test_unknown_scheduler_state_requires_reconciliation(runtime, campaign_factory):
+    from amazonia.campaign import Runner
+    store, scheduler, config, _ = runtime
+    c = campaign_factory("unknown-accounting")
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    runner.tick()
+    jid = runner.state["steps"]["prepare"]["attempts"][0]["job_id"]
+    scheduler.jobs[jid]["state"] = JobStatus("UNKNOWN", "", "sacct")
+    runner.tick()
+    runner.tick()
+    with pytest.raises(Blocked, match="three consecutive"):
+        runner.tick()
+    # No duplicate job is allowed merely because accounting is unavailable.
+    assert len(scheduler.calls) == 1
+
+
+def test_blocked_checkpoint_never_restarts_without_approval(runtime, campaign_factory):
+    from amazonia.campaign import Runner
+    store, scheduler, config, _ = runtime
+    c = campaign_factory("waiting-human")
+    approve(store, c, config["roots"])
+    store.put("states", c.id, {"id": c.id, "fingerprint": c.fingerprint,
+                               "status": "blocked", "steps": {}, "artifacts": [],
+                               "updated_at": 0, "reason": "unknown accounting"})
+    runner = Runner(store, c, config, scheduler)
+    assert runner.tick() == "blocked"
+    assert not scheduler.calls
