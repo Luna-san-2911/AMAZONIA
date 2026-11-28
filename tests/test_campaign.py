@@ -26,13 +26,22 @@ def test_whole_campaign_and_scientific_acceptance(runtime, campaign_factory):
             "id": a.id, "fingerprint": a.fingerprint,
             "evidence": "Independent QC: count and reference checked."}},
             scheduler=scheduler)
-    from amazonia.storage import digest
-    plan = {"campaign": a.id, "fingerprint": a.fingerprint}
-    store.put("qc_plans", a.id, plan)
+    from amazonia.scientific_qc import QCPlan, Criterion
+    from amazonia.models import Resources
+    from amazonia.storage import digest, checksum
+    validator = root / "validator.py"
+    validator.write_text("print('independent validation')\n")
+    plan = QCPlan(campaign=a.id, fingerprint=a.fingerprint,
+                  validator=str(validator), validator_sha256=checksum(validator),
+                  resources=Resources("cpu", 1, 100, 5),
+                  criteria=[Criterion("supported_ends", "min", 3)])
+    store.put("qc_plans", a.id, plan.record())
     store.put("qc_jobs", a.id, {"job_id": "991"})
     store.put("qc_receipts", a.id, {
-        "fingerprint": a.fingerprint, "plan_sha256": digest(plan),
-        "job_id": "991", "metrics": {"test": {"passed": True}},
+        "fingerprint": a.fingerprint, "plan_sha256": digest(plan.record()),
+        "job_id": "991",
+        "metrics": {"supported_ends": {
+            "value": 4, "operator": "min", "threshold": 3, "passed": True}},
         "passed": True, "artifacts": {artifact["id"]: artifact["sha256"]}})
     result = dispatch(store, {"protocol": 1, "operation": "accept", "payload": {
         "id": a.id, "fingerprint": a.fingerprint,

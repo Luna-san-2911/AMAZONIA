@@ -470,12 +470,31 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
             qc_job = store.get("qc_jobs", cid)
             if not receipt or not plan or not qc_job or not receipt.get("passed"):
                 raise Blocked("Approved independent scientific QC must pass before acceptance")
+            from .scientific_qc import QCPlan
+            approved_qc = QCPlan.load(plan)
+            expected_metrics = {item.metric: item for item in approved_qc.criteria}
+            observed_metrics = receipt.get("metrics", {})
             if (receipt["fingerprint"] != c.fingerprint
+                    or approved_qc.fingerprint != c.fingerprint
                     or receipt["plan_sha256"] != digest(plan)
                     or receipt["job_id"] != qc_job.get("job_id")
-                    or not receipt["metrics"]
-                    or not all(item["passed"] for item in receipt["metrics"].values())):
+                    or not expected_metrics
+                    or set(observed_metrics) != set(expected_metrics)):
                 raise Blocked("Scientific QC receipt is unverified or inconsistent")
+            for name, approved in expected_metrics.items():
+                observed = observed_metrics[name]
+                value = observed.get("value")
+                if (type(value) not in (int, float)
+                    or not __import__("math").isfinite(value)
+                    or observed.get("operator") != approved.operator
+                    or observed.get("threshold") != approved.threshold
+                    or observed.get("passed") is not True):
+                    raise Blocked("Scientific QC thresholds or measured evidence have changed")
+                condition = (value >= approved.threshold if approved.operator == "min" else
+                             value <= approved.threshold if approved.operator == "max" else
+                             value == approved.threshold)
+                if not condition:
+                    raise Blocked("Scientific QC evidence does not meet the approved threshold")
             expected = {art["id"]: art["sha256"] for art in state["artifacts"]}
             if not expected or receipt["artifacts"] != expected:
                 raise Blocked("QC was not performed on these exact campaign outputs")
