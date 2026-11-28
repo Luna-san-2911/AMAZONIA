@@ -386,7 +386,13 @@ def summary(store: Store, *, scheduler: Slurm | None = None):
         elif quality is not None:
             science_status = "qc_failed"
         elif quality_job is not None:
-            science_status = "qc_submitted_or_running"
+            if quality_state and quality_state.terminal:
+                science_status = ("qc_missing_receipt_after_success"
+                                  if quality_state.success else "qc_job_failed")
+            elif quality_state and quality_state.state == "UNKNOWN":
+                science_status = "qc_job_accounting_unresolved"
+            else:
+                science_status = "qc_submitted_or_running"
         elif warning:
             science_status = "qc_submission_requires_reconciliation"
         elif state["status"] == "technical_complete":

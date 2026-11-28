@@ -147,3 +147,23 @@ def test_campaign_status_distinguishes_technical_and_scientific_completion(runti
                              "state": JobStatus("COMPLETED", "0:0", "sacct")}
     status = summary(store, scheduler=scheduler)["campaigns"][0]
     assert status["scientific_status"] == "qc_passed_awaiting_review"
+
+
+
+def test_failed_independent_qc_is_not_misreported_as_still_running(runtime, campaign_factory):
+    from amazonia.remote import summary
+    from amazonia.slurm import JobStatus
+    store, scheduler, config, root = runtime
+    c = campaign_factory("qc-error")
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    runner.tick()
+    scheduler.finish(runner.state["steps"]["prepare"]["attempts"][0]["job_id"])
+    runner.tick()
+    store.put("qc_jobs", c.id, {"job_id": "2000"})
+    scheduler.jobs["2000"] = {"state": JobStatus("FAILED", "2:0", "sacct")}
+    assert summary(store, scheduler=scheduler)["campaigns"][0]["scientific_status"] == "qc_job_failed"
+    scheduler.jobs["2000"]["state"] = JobStatus("COMPLETED", "0:0", "sacct")
+    assert summary(store, scheduler=scheduler)["campaigns"][0]["scientific_status"] == "qc_missing_receipt_after_success"
+    scheduler.jobs["2000"]["state"] = JobStatus("UNKNOWN", source="sacct")
+    assert summary(store, scheduler=scheduler)["campaigns"][0]["scientific_status"] == "qc_job_accounting_unresolved"
