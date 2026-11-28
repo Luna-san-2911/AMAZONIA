@@ -528,7 +528,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
                  + "\n\n" + guidance + "\n\nInput manifest: "
                  + str(manifest) + "\nDo not alter unapproved scientific contracts.")
     result = pi_worker(store, project=step.agent_project,
-                       task_id=c.id + "-" + step.id + "-" + str(attempt["number"]),
+                       task_id="run-" + digest([c.fingerprint, step.id, attempt["number"]])[:40],
                        objective=objective, model=step.agent_model,
                        timeout=min(max(60, step.resources.minutes * 60 - 60), 3600),
                        write=True)

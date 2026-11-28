@@ -67,6 +67,8 @@ class Step:
             if self.argv or not self.agent_objective.strip() or len(self.agent_objective) > 40000:
                 raise ValueError("Code agent requires a bounded objective and no raw argv")
             ident(self.agent_project)
+            if self.resources.minutes < 3:
+                raise ValueError("Code-agent job needs at least three minutes to preserve evidence")
             if self.outputs != ["result.json"]:
                 raise ValueError("Code agent must publish a single result.json receipt")
             if len(self.agent_skills) > 5:
