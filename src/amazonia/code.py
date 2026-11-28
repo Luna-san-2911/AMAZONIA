@@ -163,3 +163,31 @@ def preview_worktree(store: Store, key: str):
         if len(diff) > 100_000:
             raise Blocked("Diff too large for safe chat review; inspect manually")
         return {"worktree": key, "digest": digest(diff), "diff": diff}
+
+
+def test_worktree(store: Store, key: str, argv: list[str], timeout: int = 300):
+    """Run an explicitly approved test inside the same verified sandbox as Pi."""
+    rec = store.get("worktrees", ident(key))
+    if not rec:
+        raise Blocked("Unknown worktree")
+    if not argv or not all(isinstance(v, str) and "\0" not in v for v in argv):
+        raise ValueError("Expected test argv")
+    if type(timeout) is not int or not 1 <= timeout <= 3600:
+        raise ValueError("Invalid test timeout")
+    root = Path(rec["path"]).resolve(strict=True)
+    wrapper = os.environ.get("AMAZONIA_PI_SANDBOX")
+    if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
+        raise Blocked("Configure the verified sandbox before running tests")
+    from uuid import uuid4
+    with store.transaction("worktree-" + digest(key)[:24]):
+        result = run([wrapper, str(root), *argv], cwd=root, timeout=timeout,
+                     limit=4_000_000)
+        trace = store.root / "code_runs" / key / ("test-" + uuid4().hex + ".json")
+        from .storage import write_json
+        write_json(trace, {"argv": argv, "exit_code": result.code,
+                           "stdout": result.stdout, "stderr": result.stderr,
+                           "head": git(root, "rev-parse", "HEAD"),
+                           "status": git(root, "status", "--porcelain")})
+        return {"passed": result.code == 0, "exit_code": result.code,
+                "stdout": result.stdout[-6000:], "stderr": result.stderr[-6000:],
+                "evidence": str(trace), "scientifically_validated": False}

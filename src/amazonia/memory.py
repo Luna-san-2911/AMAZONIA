@@ -1,5 +1,6 @@
 """Home Markdown knowledge and replay-safe import acknowledgements."""
 from pathlib import Path
+from itertools import islice
 from .storage import Store, ident, digest, atomic_bytes, Blocked, contained
 
 
@@ -43,7 +44,7 @@ class Vault:
         base = contained(self.root, Path("Projects") / ident(project))
         terms = {t.lower() for t in query.split() if len(t) > 2}
         candidates = []
-        for p in sorted(base.rglob("*.md"))[:500]:
+        for p in sorted(islice(base.rglob("*.md"), 500)):
             if p.is_symlink() or p.stat().st_size > 200_000:
                 continue
             p = contained(self.root, p)
@@ -67,4 +68,7 @@ def acknowledge(store: Store, receipt: dict) -> None:
             raise Blocked("Acknowledgement digest mismatch")
         store.put("knowledge_ack", key, receipt)
         # Delete only the delivered update, not campaign evidence or artifacts.
-        store.path("knowledge_outbox", key).unlink()
+        path = store.path("knowledge_outbox", key)
+        path.unlink()
+        from .storage import fsync_dir
+        fsync_dir(path.parent)

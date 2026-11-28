@@ -12,7 +12,7 @@ from . import __version__
 from .models import Campaign, Step, Resources
 from .registry import Registry
 from .slurm import Slurm, write_script
-from .storage import Blocked, Store, contained, digest, lock, write_json
+from .storage import Blocked, Store, contained, digest, lock, write_json, checksum
 
 
 def approve(store: Store, c: Campaign, roots: list[str]) -> dict:
@@ -20,7 +20,29 @@ def approve(store: Store, c: Campaign, roots: list[str]) -> dict:
         raise Blocked("Campaign runtime version mismatch")
     # Hold immutable contracts in a separate category; acceptance must be
     # invoked by the trusted control plane, not by an LLM tool.
+    # Validate authorization scope without writing the workspace.
+    reg = Registry(store, roots)
+    workspace = reg.path(c.workspace)
+    if workspace in reg.roots:
+        raise Blocked("Campaign must use a dedicated subdirectory")
     with store.transaction("contracts"):
+        # Reject cycles among known campaigns, including forward references.
+        graph = {r["contract"]["id"]: set(r["contract"].get("depends_on", []))
+                 for r in store.items("contracts")}
+        graph[c.id] = set(c.depends_on)
+        visiting, done = set(), set()
+        def visit(node):
+            if node in visiting:
+                raise Blocked("Cyclic campaign dependency")
+            if node in done:
+                return
+            visiting.add(node)
+            for dep in graph.get(node, ()):
+                visit(dep)
+            visiting.remove(node)
+            done.add(node)
+        for node in graph:
+            visit(node)
         old = store.get("contracts", c.id)
         rec = {"contract": c.record(), "fingerprint": c.fingerprint}
         if old and old != rec:
@@ -106,6 +128,10 @@ class Runner:
         # A downstream job obtains explicit versioned input receipts, rather
         # than consuming a mutable 'latest' symlink.
         upstream = [a for a in self.state["artifacts"] if a["step"] in step.depends]
+        for item in upstream:
+            path = self.registry.path(item["path"])
+            if not path.is_file() or checksum(path) != item["sha256"]:
+                raise Blocked("Upstream artifact changed")
         external = [self.registry.artifact(x) for x in self.c.input_artifacts]
         manifest = work / ".amazonia-inputs.json"
         write_json(manifest, external + upstream)
@@ -130,6 +156,12 @@ class Runner:
         work = Path(a["work"])
         paths = []
         for item in step.outputs:
+            raw = work / item
+            if raw.is_symlink():
+                rec["status"] = "failed"
+                rec["reason"] = "Symlink output"
+                self.save()
+                return
             path = contained(work, item)
             if not path.is_file() or path.stat().st_size == 0:
                 rec["status"] = "failed"
@@ -187,6 +219,7 @@ class Runner:
 
     def tick(self) -> str:
         if self.state["status"] in {"technical_complete", "failed", "cancelled"}:
+            self.registry.release(self.c, verified_terminal=True)
             return self.state["status"]
         if not self.dependencies_ready():
             self.save("waiting_dependency")
@@ -225,6 +258,8 @@ class Runner:
             self.submit(step, rec, resources)
             if rec["status"] == "active":
                 active += 1
+            if rec["status"] == "failed":
+                break
         self.save("running")
         return self.state["status"]
 

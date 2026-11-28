@@ -184,7 +184,10 @@ class Slurm:
     def status(self, jid: str) -> JobStatus:
         jid = job_id(jid)
         try:
-            rows = self.query(["squeue", "-h", "-j", jid, "-o", "%i|%T"])
+            query = self.runner(["squeue", "-h", "-j", jid, "-o", "%i|%T"], timeout=45)
+            if query.code and "invalid job id specified" not in query.stderr.lower():
+                return JobStatus("UNKNOWN", source="squeue_unavailable")
+            rows = query.stdout if not query.code else ""
             for row in rows.splitlines():
                 fields = row.split("|")
                 if len(fields) == 2 and fields[0] == jid:

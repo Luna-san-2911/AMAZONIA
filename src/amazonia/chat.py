@@ -87,6 +87,18 @@ def create_tools(home, actions, session):
         return {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
                 "message": "Proposed only. Wait for the terminal approval."}
 
+    def approved_action_result(proposal_id: str) -> dict:
+        """Read the result of a user-approved action in this conversation, without executing it."""
+        record = actions.get(proposal_id, session)
+        return {k: record[k] for k in ("id", "action", "status", "result", "error")
+                if k in record}
+
+    def recent_actions() -> list:
+        """List recent action IDs and outcomes for the current conversation."""
+        rows = [r for r in home.store.items("proposals") if r["session"] == session]
+        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        return [{k: r[k] for k in ("id", "action", "status")} for r in rows[:20]]
+
     def action_schema() -> dict:
         """Get the input schema for real-world action proposals."""
         from dataclasses import fields
@@ -129,7 +141,7 @@ def create_tools(home, actions, session):
             "allowed": sorted(ACTIONS),
         }
     return [status, host_profile, campaign_details, project_memory, known_projects,
-            plotting_preferences, read_skill, task_route, evolution_status, propose, action_schema]
+            plotting_preferences, read_skill, task_route, evolution_status, propose, approved_action_result, recent_actions, action_schema]
 
 
 def create_supervisor(model, home, session, checkpointer):

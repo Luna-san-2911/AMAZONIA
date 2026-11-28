@@ -28,6 +28,14 @@ class Registry:
         rec = self.store.get("artifacts", ident(key))
         if not rec:
             raise Blocked(f"Unknown artifact: {key}")
+        producer = rec.get("campaign")
+        if producer:
+            state = self.store.get("states", producer)
+            acceptance = self.store.get("acceptances", producer)
+            if (not state or state.get("status") != "technical_complete"
+                    or not acceptance or acceptance.get("fingerprint") != state.get("fingerprint")
+                    or key not in acceptance.get("artifacts", [])):
+                raise Blocked(f"Artifact is not scientifically accepted: {key}")
         path = self.path(rec["path"])
         if not path.is_file() or checksum(path) != rec["sha256"]:
             raise Blocked(f"Artifact has changed: {key}")
@@ -42,6 +50,10 @@ class Registry:
                     raise Blocked("Campaign identity already reserved for different contract")
                 return old
             workspace = self.path(campaign.workspace)
+            # Published outputs remain protected after a campaign releases its lease.
+            for artifact in self.store.items("artifacts"):
+                if overlap(workspace, Path(artifact["path"])):
+                    raise Blocked("Output workspace overlaps a published artifact")
             if workspace in self.roots:
                 raise Blocked("Campaign must use a dedicated subdirectory")
             reads = [self.artifact(k)["path"] for k in campaign.input_artifacts]
@@ -65,8 +77,10 @@ class Registry:
 
     def publish(self, campaign: Campaign, key: str, path: Path) -> dict:
         with self.store.transaction():
+            if path.is_symlink():
+                raise Blocked("Symlink outputs are not publishable")
             path = contained(self.path(campaign.workspace), path)
-            if not path.is_file() or path.is_symlink():
+            if not path.is_file():
                 raise Blocked("Expected regular artifact")
             rec = {"id": ident(key), "path": str(path), "sha256": checksum(path),
                    "size": path.stat().st_size, "campaign": campaign.id}

@@ -274,6 +274,39 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         with store.transaction("directives"):
             store.put("directives", cid, {"pause": True})
         return {"id": cid, "pause_requested": True}
+    if op == "accept":
+        cid = ident(p["id"])
+        c = load_contract(store, cid)
+        if c.fingerprint != p["fingerprint"]:
+            raise Blocked("Scientific acceptance contract mismatch")
+        evidence = p["evidence"]
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 40000:
+            raise ValueError("Explicit scientific review evidence required")
+        from .registry import Registry
+        from .storage import checksum
+        registry = Registry(store, config["roots"])
+        with store.transaction("acceptances"):
+            state = store.get("states", cid)
+            if not state or state["status"] != "technical_complete":
+                raise Blocked("Campaign has not technically completed")
+            artifacts = []
+            for art in state["artifacts"]:
+                rec = store.get("artifacts", art["id"])
+                path = registry.path(art["path"])
+                if (not rec or rec["campaign"] != cid or rec["sha256"] != art["sha256"]
+                        or not path.is_file() or checksum(path) != art["sha256"]):
+                    raise Blocked("Output changed before scientific acceptance")
+                artifacts.append(art["id"])
+            old = store.get("acceptances", cid)
+            record = {"campaign": cid, "fingerprint": c.fingerprint,
+                      "evidence": evidence, "artifacts": sorted(artifacts)}
+            if old:
+                if {k: old[k] for k in record} != record:
+                    raise Blocked("Acceptance already recorded; preserve original")
+                return old
+            record["accepted_at"] = time.time()
+            store.put("acceptances", cid, record)
+        return record
     if op == "knowledge":
         return store.items("knowledge_outbox")
     if op == "ack":
