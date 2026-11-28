@@ -215,6 +215,7 @@ def chat(home, *, model, session):
         print("Install the optional agents dependencies: pip install '.[agents]'", file=sys.stderr)
         return 2
     actions = Actions(home)
+    from .presentation import describe, exact_parameters
     # This database belongs on Home's local filesystem, not a shared cluster FS.
     with SqliteSaver.from_conn_string(str(home.store.root / "chat.sqlite")) as cp:
         graph = create_supervisor(model, home, session, cp)
@@ -245,13 +246,21 @@ def chat(home, *, model, session):
                     print(render(actions.reject(user.split(maxsplit=1)[1], session)))
                     continue
                 elif user.lower() == "pending":
-                    print(render(pending))
+                    for rec in pending:
+                        print(describe(rec))
+                    continue
+                elif user.startswith("details "):
+                    rec = actions.get(user.split(maxsplit=1)[1], session)
+                    print(exact_parameters(rec))
                     continue
                 if selection:
                     rec = actions.get(selection, session)
                     # Always present the exact record again. The model cannot
                     # simulate this input or call execute() from a tool.
-                    print("Review exact action:\n" + render(rec["parameters"]))
+                    print("Review requested action:\n" + describe(rec))
+                    print("Exact approval fingerprint: " + rec["fingerprint"])
+                    print("For full parameters type 'details " + selection
+                          "' and then approve again; nothing executes until the confirmation below.")
                     if input(f"Authorize {rec['action']} ({selection})? [y/N] ").strip().lower() != "y":
                         print("Not executed.")
                         continue
@@ -264,8 +273,7 @@ def chat(home, *, model, session):
                 reply = graph.invoke({"messages": [{"role": "user", "content": user}]}, config)
                 print("\nAMAZONIA > " + _text(reply["messages"][-1]))
                 for rec in actions.pending(session):
-                    print(f"\nPending {rec['id']}: {rec['action']}\n"
-                          + render(rec["parameters"]))
+                    print("\n" + describe(rec))
                 if actions.pending(session):
                     print("Type approve <id> (or yes for one pending action), or reject <id>.")
             except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:

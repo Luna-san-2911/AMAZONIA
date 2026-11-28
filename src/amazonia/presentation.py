@@ -1,0 +1,82 @@
+"""Human-readable proposals that preserve explicit consent and exact receipts.
+
+The full immutable contract remains in the signed local proposal record and
+can be displayed on demand. The summary never authorizes a model action.
+"""
+from __future__ import annotations
+
+import json
+from .storage import digest
+
+def describe(record: dict) -> str:
+    action = record["action"]
+    payload = record["parameters"]
+    rows = [f"Proposal {record['id']} · {action.replace('_', ' ')}",
+            f"Receipt: {record['fingerprint'][:20]} (SHA256-bound proposal)"]
+    if action == "submit_campaign":
+        c = payload["contract"]
+        rows += [f"Research objective: {c['objective']}",
+                 f"Project / host: {c['project']} / {c['host']}",
+                 f"Output workspace: {c['workspace']}",
+                 f"Steps: {len(c['steps'])}; maximum parallel: {c['max_parallel']}",
+                 f"Approved total CPU minutes: {c['max_cpu_minutes']}",
+                 f"Approved total GPU minutes: {c['max_gpu_minutes']}",
+                 f"Inputs: {', '.join(c['input_artifacts']) or 'none registered'}",
+                 f"Campaign dependencies: {', '.join(c['depends_on']) or 'none'}"]
+        for s in c["steps"]:
+            res = s["resources"]
+            rows.append(f"  • {s['id']} ({s['kind']}): {res['cpus']} CPUs / "
+                        f"{res['memory_mb']} MB / {res['minutes']} min; "
+                        f"max attempts {s['max_attempts']}")
+            if s["kind"] == "code":
+                rows.append(f"    Coding goal: {s['agent_objective'][:250]}")
+            else:
+                rows.append("    Approved command: "
+                            + " ".join(s["argv"])[:250])
+            if s["max_memory_mb"] or s["max_minutes"]:
+                rows.append("    Recovery ceilings: "
+                            + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
+                            + str(s["max_minutes"] or res["minutes"]) + " min")
+            rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
+        rows.append(f"Exact campaign fingerprint: {payload['fingerprint']}")
+    elif action == "register_input":
+        rows += [f"Host: {payload['host']}",
+                 f"Immutable input ID: {payload['key']}",
+                 f"Existing source path: {payload['path']}",
+                 "Verification: SHA256 on scheduled compute node",
+                 f"Expected checksum: {payload.get('expected_sha256') or 'compute and record'}"]
+        r = payload["resources"]
+        rows.append(f"Hashing allocation: {r['cpus']} CPUs, "
+                    f"{r['memory_mb']} MB, {r['minutes']} minutes")
+    elif action in {"pause_campaign", "resume_campaign", "accept_campaign"}:
+        rows += [f"Host / campaign: {payload['host']} / {payload['id']}"]
+        if action == "accept_campaign":
+            rows += [f"Scientific evidence: {payload['evidence'][:300]}",
+                     f"Fingerprint: {payload['fingerprint']}"]
+    elif action == "register_host":
+        host = payload["host"]
+        rows += [f"SSH alias: {host['ssh_alias']}", f"Host ID: {host['id']}",
+                 f"Pinned revision: {host['revision']}",
+                 f"Authorized roots: {', '.join(payload['roots'])}"]
+    elif action == "code_task":
+        rows += [f"Project: {payload['project']}",
+                 f"Goal: {payload['objective'][:300]}",
+                 f"Code edits: {'allowed in sandbox' if payload.get('write') else 'read-only'}",
+                 f"Max execution: {payload.get('timeout', 600)} seconds"]
+    elif action in {"start_evolution", "schedule_evolution"}:
+        rows += [f"Policy: {payload['policy_id']}",
+                 f"Benchmark directory: {payload['task_root']}",
+                 f"Model: {payload['model']}",
+                 "Protected seed and evaluator checksums required"]
+    else:
+        # Authoritative details remain inspectable. Simple actions show a
+        # bounded preview; never embed secrets or entire documents by default.
+        for key, value in payload.items():
+            text = json.dumps(value, ensure_ascii=False, default=str)
+            rows.append(f"{key}: {text[:200]}" + ("…" if len(text) > 200 else ""))
+    return "\n".join(rows) + ("\n\nUse 'details " + record["id"]
+                             + "' to inspect the exact immutable parameters.")
+
+
+def exact_parameters(record: dict) -> str:
+    return json.dumps(record["parameters"], indent=2, ensure_ascii=False)
