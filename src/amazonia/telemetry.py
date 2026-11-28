@@ -1,0 +1,75 @@
+"""Privacy-minimized, tamper-evident local operation ledger.
+
+A source for future Agent Lake/Engine export; it is not a native connected
+service, not an instruction channel, and never stores raw prompts or reads.
+"""
+from __future__ import annotations
+import json
+import math
+import time
+from pathlib import Path
+from .storage import Blocked, Store, atomic_bytes, canonical, digest, ident, write_json
+
+ALLOWED = {"campaign_state", "action_outcome", "code_task", "evolution",
+           "host_status", "memory_sync", "scientific_qc"}
+
+
+def append_event(store: Store, kind: str, subject: str, *, status: str,
+                 metrics: dict | None = None) -> dict:
+    if kind not in ALLOWED:
+        raise ValueError("Unknown event kind")
+    ident(subject)
+    if len(status) > 128:
+        raise ValueError("Status too long")
+    cleaned = {}
+    for name, value in (metrics or {}).items():
+        ident(name)
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise ValueError("Only numeric metrics are permitted")
+        if not math.isfinite(value):
+            raise ValueError("Nonfinite metric")
+        cleaned[name] = value
+    with store.transaction("telemetry"):
+        head = store.get("telemetry", "head", {"seq": 0, "hash": "0" * 64})
+        number = head["seq"] + 1
+        body = {"seq": number, "kind": kind, "subject": subject,
+                "status": status, "metrics": cleaned,
+                "observed_at": time.time(), "prev_hash": head["hash"]}
+        record = {**body, "hash": digest(body)}
+        # Write event before advancing head; an interrupted write creates
+        # a detectable pending event requiring reconciliation.
+        store.put("telemetry_events", f"{number:012d}", record)
+        store.put("telemetry", "head", {"seq": number, "hash": record["hash"]})
+        return record
+
+
+def verify_chain(store: Store) -> dict:
+    head = store.get("telemetry", "head", {"seq": 0, "hash": "0" * 64})
+    previous = "0" * 64
+    for number in range(1, head["seq"] + 1):
+        rec = store.get("telemetry_events", f"{number:012d}")
+        if not rec:
+            raise Blocked(f"Telemetry event {number} missing")
+        body = {k: v for k, v in rec.items() if k != "hash"}
+        if rec["seq"] != number or rec["prev_hash"] != previous or digest(body) != rec["hash"]:
+            raise Blocked(f"Telemetry event {number} is corrupt or changed")
+        previous = rec["hash"]
+    if previous != head["hash"]:
+        raise Blocked("Telemetry ledger head mismatch")
+    extra = store.get("telemetry_events", f"{head['seq'] + 1:012d}")
+    if extra:
+        raise Blocked("Unreconciled telemetry write exists beyond head")
+    return {"verified": True, "events": head["seq"], "head_sha256": previous}
+
+
+def export_events(store: Store, output: Path, *, max_events: int = 10000):
+    # No automatic network transmission. Explicit user-authorized local file.
+    head = verify_chain(store)
+    if head["events"] > max_events:
+        raise Blocked("Ledger exceeds approved bounded export")
+    lines = [canonical(store.get("telemetry_events", f"{i:012d}"))
+             for i in range(1, head["events"] + 1)]
+    atomic_bytes(output, b"\n".join(lines) + (b"\n" if lines else b""))
+    return {"file": str(output), "events": head["events"],
+            "head_sha256": head["head_sha256"],
+            "privacy": "No raw prompts, logs, secrets or biological data"}
