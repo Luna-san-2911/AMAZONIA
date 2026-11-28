@@ -26,7 +26,7 @@ amazonia = "amazonia.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-amazonia = ["skills/*/SKILL.md"]
+amazonia = ["skills/*/SKILL.md", "skills/*/references/*.md", "skills/obsidian_upstream/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
