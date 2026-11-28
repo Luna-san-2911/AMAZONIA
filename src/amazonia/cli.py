@@ -1,0 +1,70 @@
+"""One public chat interface, narrow internal commands for installed workers."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from . import __version__, PROTOCOL
+from .storage import Blocked, Store
+
+
+def parse():
+    parser = argparse.ArgumentParser(prog="amazonia")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    chat = sub.add_parser("chat", help="Talk to AMAZONIA Home")
+    chat.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
+    chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
+    chat.add_argument("--session", default="default")
+    for name in ("_rpc", "_configure", "_discover", "_controller"):
+        p = sub.add_parser(name, help=argparse.SUPPRESS)
+        p.add_argument("--state", type=Path, required=True)
+        if name == "_controller":
+            p.add_argument("--campaign", required=True)
+    return parser.parse_args()
+
+
+def read_request():
+    raw = sys.stdin.buffer.read(500_001)
+    if len(raw) > 500_000:
+        raise Blocked("Request too large")
+    return json.loads(raw)
+
+
+def main():
+    args = parse()
+    try:
+        if args.command == "chat":
+            from .home import Home
+            from .chat import chat
+            return chat(Home(args.state, args.vault), model=args.model, session=args.session)
+        from .remote import configure, config_for, dispatch, run_controller
+        store = Store(args.state)
+        if args.command == "_rpc":
+            try:
+                response = {"ok": True, "result": dispatch(store, read_request())}
+            except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
+                response = {"ok": False, "error": str(exc)}
+            print(json.dumps({"protocol": PROTOCOL, "version": __version__, **response}))
+            return 0
+        if args.command == "_configure":
+            print(json.dumps(configure(store, read_request())))
+            return 0
+        if args.command == "_discover":
+            from .discovery import refresh
+            print(json.dumps(refresh(store, config_for(store))))
+            return 0
+        if args.command == "_controller":
+            state = run_controller(store, args.campaign)
+            print(state)
+            return 0 if state in {"technical_complete", "paused"} else 1
+    except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
+        print(f"AMAZONIA: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

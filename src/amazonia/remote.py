@@ -1,0 +1,305 @@
+"""Compute-node bootstrap and a narrow SSH RPC control plane.
+
+Only bounded JSON metadata and scheduler operations execute on login nodes.
+SSH authenticates the operator; model output never becomes an SSH command.
+An installation and its state directory must be writable only by the user.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import sys
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path, PurePosixPath
+from . import __version__, PROTOCOL
+from .campaign import Runner, approve, load_contract, controller
+from .discovery import compute_only, refresh
+from .memory import acknowledge
+from .models import Campaign, Resources
+from .process import checked, run
+from .slurm import Slurm, job_id, write_script
+from .storage import Blocked, Store, canonical, digest, ident, lock, read_json, write_json
+
+REPOSITORY = "https://github.com/Luna-san-2911/AMAZONIA.git"
+
+
+def absolute_posix(value: str) -> str:
+    p = PurePosixPath(value)
+    if not p.is_absolute() or ".." in p.parts or p == PurePosixPath("/") or any(ord(x) < 32 for x in value):
+        raise ValueError("Expected a non-root absolute remote path")
+    return str(p)
+
+
+@dataclass(frozen=True)
+class Host:
+    id: str
+    ssh_alias: str
+    root: str
+    revision: str
+
+    def __post_init__(self):
+        ident(self.id)
+        # Use preconfigured SSH aliases, not arbitrary options or host commands.
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", self.ssh_alias):
+            raise ValueError("Use an existing SSH config alias")
+        absolute_posix(self.root)
+        if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
+            raise ValueError("A full Git commit SHA is required")
+
+    @property
+    def state(self):
+        return str(PurePosixPath(self.root) / "state")
+
+    @property
+    def python(self):
+        return str(PurePosixPath(self.root) / "revisions" / self.revision / ".venv/bin/python")
+
+
+def ssh(host: Host, argv: list[str], data: str | None = None, *, timeout=60, runner=run):
+    # OpenSSH passes a shell command to the server. Quote every argument.
+    return runner(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+                   "-o", "StrictHostKeyChecking=yes", host.ssh_alias, shlex.join(argv)],
+                  data=data, timeout=timeout, limit=2_000_000)
+
+
+class Remote:
+    def __init__(self, host: Host, runner=run):
+        self.host = host
+        self.runner = runner
+
+    def request(self, operation: str, **payload):
+        request = {"protocol": PROTOCOL, "operation": operation, "payload": payload}
+        if len(canonical(request)) > 500_000:
+            raise Blocked("Remote request exceeds size limit")
+        r = ssh(self.host, [self.host.python, "-m", "amazonia.cli", "_rpc",
+                            "--state", self.host.state],
+                canonical(request).decode(), runner=self.runner)
+        if r.code:
+            raise Blocked(f"Remote operation not confirmed ({r.code}); reconcile before retry: {r.stderr[-1000:]}")
+        try:
+            response = json.loads(r.stdout)
+        except json.JSONDecodeError as exc:
+            raise Blocked("Invalid remote response") from exc
+        if response.get("protocol") != PROTOCOL or response.get("version") != __version__:
+            raise Blocked("Home/Remote version or protocol mismatch")
+        if not response.get("ok"):
+            raise Blocked(response.get("error", "Remote request failed"))
+        return response["result"]
+
+    def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict):
+        # Bootstrap resource request is explicitly approved before this method.
+        # No network or environment installation is done on the login node.
+        if resources.gpus:
+            raise Blocked("Bootstrap must use a CPU allocation")
+        config = {"id": self.host.id, "roots": [absolute_posix(x) for x in roots],
+                  "policy": policy, "revision": self.host.revision,
+                  "python": self.host.python}
+        if not roots:
+            raise ValueError("Authorized project roots required")
+        root = shlex.quote(self.host.root)
+        rev = self.host.revision
+        checkout = shlex.quote(str(PurePosixPath(self.host.root) / "revisions" / rev))
+        # A user-owned checkout at an immutable Git revision; do not overwrite
+        # existing installations, and don't clone onto the shared login node.
+        script = "\n".join([
+            "#!/bin/bash", "set -euo pipefail", "umask 077",
+            f"root={root}", f"checkout={checkout}",
+            'mkdir -p "$root/revisions" "$root/state"',
+            'mkdir "$root/.bootstrap-lock"',
+            'trap \'rmdir "$root/.bootstrap-lock"\' EXIT',
+            'if [ ! -d "$checkout/.git" ]; then',
+            f'  git clone --no-checkout {shlex.quote(REPOSITORY)} "$checkout"',
+            'fi', 'cd "$checkout"',
+            f'git fetch origin {rev}',
+            f'git checkout --detach {rev}',
+            f'test "$(git rev-parse HEAD)" = {rev}',
+            'test -z "$(git status --porcelain --untracked-files=no)"',
+            'python3 -m venv .venv',
+            '.venv/bin/python -m pip install .',
+            # Existing config may not be silently overwritten.
+            f'printf %s {shlex.quote(canonical(config).decode())} | '
+            f'{shlex.quote(self.host.python)} -m amazonia.cli _configure --state {shlex.quote(self.host.state)}',
+            f'{shlex.quote(self.host.python)} -m amazonia.cli _discover --state {shlex.quote(self.host.state)}',
+            "",
+        ])
+        argv = ["sbatch", "--parsable", "--job-name=amazonia-bootstrap", "--nodes=1",
+                "--ntasks=1", f"--cpus-per-task={resources.cpus}",
+                f"--mem={resources.memory_mb}M", f"--time={resources.minutes}",
+                f"--partition={resources.partition}"]
+        if resources.account:
+            argv.append(f"--account={resources.account}")
+        if resources.qos:
+            argv.append(f"--qos={resources.qos}")
+        r = ssh(self.host, argv, script, runner=self.runner)
+        if r.code:
+            raise Blocked("Bootstrap submission uncertain; inspect scheduler before retry")
+        return job_id(r.stdout.strip().split(";")[0])
+
+
+def config_for(store: Store) -> dict:
+    config = store.get("host", "config")
+    if not config:
+        raise Blocked("Remote installation not configured")
+    return config
+
+
+def configure(store: Store, config: dict):
+    compute_only()
+    ident(config["id"])
+    for root in config["roots"]:
+        absolute_posix(root)
+        if not Path(root).is_dir():
+            raise Blocked("Authorized project root does not exist")
+    with store.transaction("configuration"):
+        old = store.get("host", "config")
+        if old and old != config:
+            raise Blocked("Changing an existing host requires explicit migration")
+        store.put("host", "config", config)
+    return {"configured": config["id"]}
+
+
+def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):
+    """Record one controller intent, reconcile it after ambiguous responses.
+
+    Subsequent controllers can resume only after a confirmed terminal owner.
+    No automatic deletion of stale controller locks or scheduler retries.
+    """
+    scheduler = scheduler or Slurm()
+    config = config_for(store)
+    c = load_contract(store, campaign_id)
+    if c.host != config["id"]:
+        raise Blocked("Campaign assigned to a different host")
+    with store.transaction("launch-" + digest(c.id)[:24]):
+        rec = store.get("controllers", c.id, {"attempts": []})
+        if rec["attempts"]:
+            old = rec["attempts"][-1]
+            if not old.get("job_id"):
+                jid = scheduler.find_submission(old["name"], old["started_at"])
+                if not jid:
+                    raise Blocked("Previous controller submission is unresolved")
+                old["job_id"] = jid
+                store.put("controllers", c.id, rec)
+            status = scheduler.status(old["job_id"])
+            if not status.terminal:
+                return {"job_id": old["job_id"], "state": status.state, "existing": True}
+            if (store.root / "owners" / c.id).exists():
+                raise Blocked("Previous owner lock requires terminal-job reconciliation")
+            if store.get("states", c.id, {}).get("status") in {"technical_complete", "failed", "cancelled"}:
+                return {"job_id": old["job_id"], "state": "finished", "existing": True}
+        profile = store.get("host", "profile")
+        if not profile:
+            raise Blocked("Run cluster discovery first")
+        resources = c.controller
+        scheduler.validate(resources, profile["scheduler"], config["policy"])
+        # Conservatively account for every requested controller allocation.
+        spent_cpu, spent_gpu = Runner(store, c, config, scheduler).spend()
+        if (spent_cpu + resources.cpus*resources.minutes > c.max_cpu_minutes or
+                spent_gpu + resources.gpus*resources.minutes > c.max_gpu_minutes):
+            raise Blocked("Insufficient approved budget for controller allocation")
+        n = len(rec["attempts"]) + 1
+        work = store.root / "controller_scripts" / c.id / f"{n:04d}"
+        work.mkdir(parents=True, exist_ok=False)
+        script = work / "controller.sh"
+        write_script(script, [config["python"], "-m", "amazonia.cli",
+                              "_controller", "--state", str(store.root),
+                              "--campaign", c.id])
+        a = {"number": n, "name": "azc-" + digest([c.fingerprint, n])[:28],
+             "started_at": time.time(), "resources": asdict(resources), "job_id": None}
+        rec["attempts"].append(a)
+        store.put("controllers", c.id, rec)
+        a["job_id"] = scheduler.submit(name=a["name"], resources=resources, cwd=work,
+                                      script=script, log=work / "controller.log",
+                                      profile=profile["scheduler"], policy=config["policy"])
+        store.put("controllers", c.id, rec)
+        return {"job_id": a["job_id"], "state": "submitted", "existing": False}
+
+
+def summary(store: Store, *, scheduler: Slurm | None = None):
+    scheduler = scheduler or Slurm()
+    config = config_for(store)
+    states = store.items("states")
+    by_id = {x["id"]: x for x in states}
+    result = []
+    for contract in store.items("contracts"):
+        c = Campaign.load(contract["contract"])
+        state = by_id.get(c.id, {"status": "planned", "steps": {}})
+        controllers = store.get("controllers", c.id, {}).get("attempts", [])
+        latest = controllers[-1] if controllers else None
+        controller_status = None
+        if latest and latest.get("job_id"):
+            controller_status = asdict(scheduler.status(latest["job_id"]))
+        result.append({"id": c.id, "project": c.project, "status": state["status"],
+                       "updated_at": state.get("updated_at"), "reason": state.get("reason"),
+                       "controller": latest, "controller_status": controller_status,
+                       "job_count": sum(len(s["attempts"]) for s in state["steps"].values()),
+                       "active_steps": sum(s["status"] == "active" for s in state["steps"].values())})
+    return {"host": config["id"], "observed_at": time.time(), "campaigns": result,
+            "profile_observed_at": store.get("host", "profile", {}).get("observed_at")}
+
+
+def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
+    if request.get("protocol") != PROTOCOL:
+        raise Blocked("Unsupported protocol")
+    op = request["operation"]
+    p = request.get("payload", {})
+    config = config_for(store)
+    if op == "status":
+        return summary(store, scheduler=scheduler)
+    if op == "profile":
+        return store.get("host", "profile")
+    if op == "campaign":
+        cid = ident(p["id"])
+        return {"contract": store.get("contracts", cid),
+                "state": store.get("states", cid),
+                "controllers": store.get("controllers", cid)}
+    if op == "submit":
+        c = Campaign.load(p["contract"])
+        if c.host != config["id"] or c.fingerprint != p["fingerprint"]:
+            raise Blocked("Campaign host or approved fingerprint mismatch")
+        # Store approved contracts here; the compute-node controller performs
+        # path and scientific-input checks before any scientific job runs.
+        approve(store, c, config["roots"])
+        return launch(store, c.id, scheduler=scheduler)
+    if op == "resume":
+        cid = ident(p["id"])
+        with store.transaction("directives"):
+            store.put("directives", cid, {"pause": False})
+        return launch(store, cid, scheduler=scheduler)
+    if op == "pause":
+        cid = ident(p["id"])
+        load_contract(store, cid)
+        with store.transaction("directives"):
+            store.put("directives", cid, {"pause": True})
+        return {"id": cid, "pause_requested": True}
+    if op == "knowledge":
+        return store.items("knowledge_outbox")
+    if op == "ack":
+        acknowledge(store, p["receipt"])
+        return {"acknowledged": p["receipt"]["id"]}
+    raise Blocked("Unknown remote operation")
+
+
+def run_controller(store: Store, cid: str):
+    compute_only()
+    config = config_for(store)
+    # A current profile is needed because an installation can outlive changes
+    # to a cluster. Probe on compute, not on the login node.
+    refresh(store, config)
+    result = controller(store, cid, config)
+    c = load_contract(store, cid)
+    state = store.get("states", cid)
+    if state and result in {"technical_complete", "failed", "blocked"}:
+        # Export a scoped operational observation; not a scientific verdict.
+        update_id = "k-" + digest([c.fingerprint, state])[:40]
+        update = {"id": update_id, "project": c.project, "source": c.host,
+                  "text": f"Campaign {cid}: {result}.\n"
+                          f"Reason: {state.get('reason') or 'none'}.\n"
+                          f"Artifacts: {json.dumps(state.get('artifacts', []))[:100000]}\n"
+                          "Technical completion does not establish scientific validity."}
+        with store.transaction("knowledge"):
+            if not store.get("knowledge_ack", update_id):
+                store.put("knowledge_outbox", update_id, update)
+    return result
