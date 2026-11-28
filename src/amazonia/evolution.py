@@ -74,7 +74,7 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
     import os
     if os.environ.get("AMAZONIA_EVOLUTION_ISOLATED") != "1":
         raise Blocked("Evolution must execute in an independently verified isolated benchmark environment")
-    task_root = task_root.resolve(strict=True)
+    task_root = Path(task_root).resolve(strict=True)
     seed = contained(task_root, "initial.py")
     evaluator = contained(task_root, "evaluate.py")
     if checksum(seed) != expected_seed_hash or checksum(evaluator) != expected_evaluator_hash:
@@ -92,8 +92,9 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
         job_config=LocalJobConfig(eval_program_path=str(evaluator)),
         db_config=DatabaseConfig(), max_evaluation_jobs=1, max_proposal_jobs=1, max_db_workers=1)
     runner.run()
-    if checksum(evaluator) != expected_evaluator_hash:
-        raise Blocked("Protected evaluator changed; reject all candidates")
+    if (checksum(evaluator) != expected_evaluator_hash
+            or checksum(seed) != expected_seed_hash):
+        raise Blocked("Protected evaluator/seed changed; reject all candidates")
     return {"results": str(results), "status": "candidate_evaluation_complete",
             "promotion": "requires independent holdout validation and review"}
 
@@ -161,8 +162,9 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
                 receipts.append(value)
         if len(receipts) != 1:
             raise Blocked("Missing or ambiguous experiment completion receipt")
-        if checksum(root / "evaluate.py") != expected_evaluator_hash:
-            raise Blocked("Protected evaluator changed after the experiment")
+        if (checksum(root / "evaluate.py") != expected_evaluator_hash
+                or checksum(root / "initial.py") != expected_seed_hash):
+            raise Blocked("Protected evaluator or seed changed after the experiment")
         intent.update(status="candidates_unverified", finished_at=time.time(),
                       receipt=receipts[0], stderr_tail=result.stderr[-2000:])
         with store.transaction("evolution"):

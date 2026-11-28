@@ -67,7 +67,7 @@ def main():
             rec = store.get("evolution_policies", args.policy)
             if not rec:
                 raise Blocked("Unknown approved evolution policy")
-            result = run_shinka(EvolutionPolicy(**rec["policy"]), args.task_root,
+            result = run_shinka(EvolutionPolicy(**rec["policy"]), Path(args.task_root),
                                 model=args.model,
                                 expected_seed_hash=args.seed,
                                 expected_evaluator_hash=args.evaluator)
