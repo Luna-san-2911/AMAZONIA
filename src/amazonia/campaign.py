@@ -139,19 +139,14 @@ class Runner:
         provide the documented atomic mkdir semantics before deployment.
         """
         with self.store.transaction("host-job-capacity"):
-            limit = self.config.get("policy", {}).get("max_active_steps", 1)
-            if limit is not None:
-                if type(limit) is not int or limit < 1:
-                    raise Blocked("Configured max_active_steps must be a positive integer")
-                count = sum(
-                    1 for state in self.store.items("states")
-                    for row in state.get("steps", {}).values()
-                    if row.get("status") == "active"
-                )
-                if count >= limit:
-                    # Keep the step pending and recheck at the next poll. No
-                    # admission without a persisted reserve is permitted.
+            from .capacity import assert_capacity
+            try:
+                assert_capacity(self.store, self.config, self.scheduler)
+            except Blocked as exc:
+                if "capacity is exhausted" in str(exc):
+                    # A finite pending step is retried next controller tick.
                     return
+                raise
             return self._submit_admitted(step, rec, resources)
 
     def _submit_admitted(self, step: Step, rec: dict, resources: Resources):

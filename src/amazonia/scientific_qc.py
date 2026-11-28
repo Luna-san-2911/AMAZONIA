@@ -145,23 +145,13 @@ def plan_qc(store: Store, config: dict, payload: dict, *, scheduler: Slurm | Non
         if (spent_cpu + plan.resources.cpus * plan.resources.minutes > campaign.max_cpu_minutes
                 or spent_gpu + plan.resources.gpus * plan.resources.minutes > campaign.max_gpu_minutes):
             raise Blocked("Insufficient campaign budget for independent scientific QC")
-        work = store.root / "qc_workers" / campaign.id
-        work.mkdir(parents=True, exist_ok=False)
-        script_path = work / "verify.sh"
-        write_script(script_path, [config["python"], "-m", "amazonia.cli",
-                                   "_scientific_qc", "--state", str(store.root),
-                                   "--campaign", campaign.id])
-        receipt = {"id": campaign.id, "plan_sha256": plan.fingerprint_sha256,
-                   "name": "azq-" + plan.fingerprint_sha256[:28],
-                   "started_at": time.time(), "job_id": None,
-                   "resources": asdict(plan.resources), "work": str(work)}
-        store.put("qc_jobs", campaign.id, receipt)
-        receipt["job_id"] = scheduler.submit(
-            name=receipt["name"], resources=plan.resources, cwd=work,
-            script=script_path, log=work / "verify.log",
-            profile=store.get("host", "profile")["scheduler"], policy=config["policy"])
-        store.put("qc_jobs", campaign.id, receipt)
-        return {"job_id": receipt["job_id"], "existing": False}
+        # Hold the host-wide capacity reservation across the persisted submit
+        # intent and sbatch to prevent concurrent controller admission.
+        with store.transaction("host-job-capacity"):
+            from .capacity import assert_capacity
+            assert_capacity(store, config, scheduler)
+            return _submit_qc_admitted(store, scheduler, campaign, plan, config)
+
 
 
 def run_qc(store: Store, config: dict, campaign_id: str) -> dict:
@@ -251,3 +241,23 @@ def run_qc(store: Store, config: dict, campaign_id: str) -> dict:
             raise Blocked("A QC receipt already exists; manual reconciliation required")
         store.put("qc_receipts", cid, receipt)
     return receipt
+
+def _submit_qc_admitted(store: Store, scheduler: Slurm, campaign, plan: QCPlan, config: dict) -> dict:
+    work = store.root / "qc_workers" / campaign.id
+    work.mkdir(parents=True, exist_ok=False)
+    script_path = work / "verify.sh"
+    write_script(script_path, [config["python"], "-m", "amazonia.cli",
+                               "_scientific_qc", "--state", str(store.root),
+                               "--campaign", campaign.id])
+    receipt = {"id": campaign.id, "plan_sha256": plan.fingerprint_sha256,
+               "name": "azq-" + plan.fingerprint_sha256[:28],
+               "started_at": time.time(), "job_id": None,
+               "resources": asdict(plan.resources), "work": str(work)}
+    store.put("qc_jobs", campaign.id, receipt)
+    receipt["job_id"] = scheduler.submit(
+        name=receipt["name"], resources=plan.resources, cwd=work,
+        script=script_path, log=work / "verify.log",
+        profile=store.get("host", "profile")["scheduler"], policy=config["policy"])
+    store.put("qc_jobs", campaign.id, receipt)
+    return {"job_id": receipt["job_id"], "existing": False}
+

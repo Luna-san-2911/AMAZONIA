@@ -66,24 +66,12 @@ def register_request(store: Store, *, key: str, path: str, resources: Resources,
         if not profile:
             raise Blocked("Cluster discovery required before registration")
         scheduler.validate(resources, profile["scheduler"], config["policy"])
-        work = store.root / "input_jobs_scripts" / key
-        work.mkdir(parents=True, exist_ok=False)
-        script = work / "register.sh"
-        write_script(script, [config["python"], "-m", "amazonia.cli",
-                              "_register_input", "--state", str(store.root), "--key", key])
-        rec = {**spec, "fingerprint": fingerprint, "started_at": time.time(),
-               "name": "azi-" + fingerprint[:28], "job_id": None,
-               "status": "submitting"}
-        store.put("input_jobs", key, rec)
-        # A failed transport response does not prove that sbatch did not submit.
-        rec["job_id"] = scheduler.submit(
-            name=rec["name"], resources=resources, cwd=work,
-            script=script, log=work / "register.log",
-            profile=profile["scheduler"], policy=config["policy"])
-        rec["status"] = "submitted"
-        store.put("input_jobs", key, rec)
-        return {"id": key, "job_id": rec["job_id"], "status": "submitted",
-                "existing": False}
+        with store.transaction("host-job-capacity"):
+            from .capacity import assert_capacity
+            assert_capacity(store, config, scheduler)
+            return _submit_input_admitted(store, scheduler, key, spec, fingerprint,
+                                          config, resources, profile)
+
 
 
 def run_registration(store: Store, key: str, config: dict) -> dict:
@@ -116,3 +104,25 @@ def run_registration(store: Store, key: str, config: dict) -> dict:
         latest["finished_at"] = time.time()
         store.put("input_jobs", key, latest)
     return artifact
+
+def _submit_input_admitted(store, scheduler, key, spec, fingerprint,
+                           config, resources, profile):
+    work = store.root / "input_jobs_scripts" / key
+    work.mkdir(parents=True, exist_ok=False)
+    script = work / "register.sh"
+    write_script(script, [config["python"], "-m", "amazonia.cli",
+                          "_register_input", "--state", str(store.root), "--key", key])
+    rec = {**spec, "fingerprint": fingerprint, "started_at": time.time(),
+           "name": "azi-" + fingerprint[:28], "job_id": None,
+           "status": "submitting"}
+    store.put("input_jobs", key, rec)
+    # A failed transport response does not prove that sbatch did not submit.
+    rec["job_id"] = scheduler.submit(
+        name=rec["name"], resources=resources, cwd=work,
+        script=script, log=work / "register.log",
+        profile=profile["scheduler"], policy=config["policy"])
+    rec["status"] = "submitted"
+    store.put("input_jobs", key, rec)
+    return {"id": key, "job_id": rec["job_id"], "status": "submitted",
+            "existing": False}
+
