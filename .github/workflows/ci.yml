@@ -96,6 +96,8 @@ jobs:
           grep -q -- "--tools" /tmp/pi-help.txt
           grep -q -- "--no-extensions" /tmp/pi-help.txt
           grep -q -- "--no-context-files" /tmp/pi-help.txt
+          grep -q -- "--session-dir" /tmp/pi-help.txt
+          grep -q -- "--extension" /tmp/pi-help.txt
 
   evolution-import:
     runs-on: ubuntu-latest

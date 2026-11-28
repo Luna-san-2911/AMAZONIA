@@ -228,3 +228,47 @@ def test_pi_coding_worker_gets_shell_only_behind_approved_sandbox(tmp_path, monk
     assert "--no-extensions" in argv
     assert "--no-session" in argv
     assert "bash" in argv[argv.index("--tools") + 1].split(",")
+
+
+
+def test_pi_opt_in_entire_extension_is_loaded_and_session_is_persistent(tmp_path, monkeypatch):
+    import amazonia.code as module
+    import amazonia.entire as entire_module
+    from amazonia.process import Result
+    root = tmp_path / "repo"
+    root.mkdir()
+    git("-C", root, "init", "-b", "main")
+    git("-C", root, "config", "user.email", "test@example.org")
+    git("-C", root, "config", "user.name", "Test User")
+    (root / "README.md").write_text("initial\n")
+    git("-C", root, "add", "README.md")
+    git("-C", root, "commit", "-m", "initial")
+    store = Store(tmp_path / "state")
+    register_project(store, "project", str(root))
+    work = prepare_worktree(store, "project", "capture-01")
+    ext = Path(work["path"]) / ".pi/extensions/entire/index.ts"
+    ext.parent.mkdir(parents=True)
+    ext.write_text("// operator-reviewed Entire extension\n")
+    sandbox = tmp_path / "wrapper"
+    sandbox.write_text("#!/bin/sh\nexit 0\n")
+    sandbox.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(sandbox))
+    monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(ext))
+    monkeypatch.setattr(module.shutil, "which",
+                        lambda name: "/usr/bin/" + name if name in {"pi", "entire"} else None)
+    commands = []
+    def fake_run(argv, **kw):
+        commands.append(argv)
+        return Result(0, json.dumps({"type": "message_end",
+                                     "message": {"role": "assistant",
+                                     "content": [{"type": "text", "text": "done"}]}}), "")
+    monkeypatch.setattr(module, "run", fake_run)
+    result = module.pi_worker(store, project="project", task_id="capture-01",
+                              objective="Review a proposed change", capture_entire=True)
+    assert result["development_capture"] == "capture_enabled_not_checkpoint_verified"
+    argv = commands[0]
+    assert "--extension" in argv
+    assert str(ext) in argv
+    assert "--session-dir" in argv
+    assert "--no-session" not in argv
+    assert "--no-extensions" in argv
