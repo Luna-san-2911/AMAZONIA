@@ -19,7 +19,7 @@ def parse():
     chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_register_input", "_evolve", "_evolution_tick"):
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step"):
@@ -28,6 +28,8 @@ def parse():
             p.add_argument("--step", required=True)
         if name == "_register_input":
             p.add_argument("--key", required=True)
+        if name == "_scientific_qc":
+            p.add_argument("--campaign", required=True)
         if name == "_evolve":
             for option in ("policy", "task-root", "model", "seed", "evaluator"):
                 p.add_argument("--" + option, required=True)
@@ -78,6 +80,10 @@ def main():
                                 expected_seed_hash=args.seed,
                                 expected_evaluator_hash=args.evaluator)
             print(json.dumps(result))
+            return 0
+        if args.command == "_scientific_qc":
+            from .scientific_qc import run_qc
+            print(json.dumps(run_qc(store, config_for(store), args.campaign)))
             return 0
         if args.command == "_register_input":
             from .inputs import run_registration

@@ -419,6 +419,13 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         with store.transaction("directives"):
             store.put("directives", cid, {"pause": True})
         return {"id": cid, "pause_requested": True}
+    if op == "submit_qc":
+        from .scientific_qc import plan_qc
+        return plan_qc(store, config, p["plan"], scheduler=scheduler)
+    if op == "qc_status":
+        cid = ident(p["id"])
+        return {"campaign": cid, "job": store.get("qc_jobs", cid),
+                "receipt": store.get("qc_receipts", cid)}
     if op == "accept":
         cid = ident(p["id"])
         c = load_contract(store, cid)
@@ -434,17 +441,31 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
             state = store.get("states", cid)
             if not state or state["status"] != "technical_complete":
                 raise Blocked("Campaign has not technically completed")
-            artifacts = []
-            for art in state["artifacts"]:
-                rec = store.get("artifacts", art["id"])
-                path = registry.path(art["path"])
-                if (not rec or rec["campaign"] != cid or rec["sha256"] != art["sha256"]
-                        or not path.is_file() or checksum(path) != art["sha256"]):
-                    raise Blocked("Output changed before scientific acceptance")
-                artifacts.append(art["id"])
+            # No large-file access or scientific assessment on the login node.
+            # These expensive checks execute only in a registered QC allocation.
+            receipt = store.get("qc_receipts", cid)
+            plan = store.get("qc_plans", cid)
+            qc_job = store.get("qc_jobs", cid)
+            if not receipt or not plan or not qc_job or not receipt.get("passed"):
+                raise Blocked("Approved independent scientific QC must pass before acceptance")
+            if (receipt["fingerprint"] != c.fingerprint
+                    or receipt["plan_sha256"] != digest(plan)
+                    or receipt["job_id"] != qc_job.get("job_id")
+                    or not receipt["metrics"]
+                    or not all(item["passed"] for item in receipt["metrics"].values())):
+                raise Blocked("Scientific QC receipt is unverified or inconsistent")
+            expected = {art["id"]: art["sha256"] for art in state["artifacts"]}
+            if not expected or receipt["artifacts"] != expected:
+                raise Blocked("QC was not performed on these exact campaign outputs")
+            if any(not store.get("artifacts", key)
+                   or store.get("artifacts", key)["sha256"] != value
+                   for key, value in expected.items()):
+                raise Blocked("Published artifact registry has changed since QC")
+            artifacts = sorted(expected)
             old = store.get("acceptances", cid)
             record = {"campaign": cid, "fingerprint": c.fingerprint,
-                      "evidence": evidence, "artifacts": sorted(artifacts)}
+                      "evidence": evidence, "artifacts": sorted(artifacts),
+                      "qc_receipt_sha256": digest(receipt)}
             if old:
                 if {k: old[k] for k in record} != record:
                     raise Blocked("Acceptance already recorded; preserve original")
@@ -470,9 +491,14 @@ def run_controller(store: Store, cid: str):
     current = os.environ.get("SLURM_JOB_ID")
     if not current:
         raise Blocked("Controller must have a registered scheduler job ID")
-    registered = store.get("controllers", cid, {"attempts": []})["attempts"]
-    if not any(a.get("job_id") == current for a in registered):
-        raise Blocked("Unknown controller job; refuse to manage a campaign")
+    for _ in range(15):
+        registered = store.get("controllers", cid, {"attempts": []})["attempts"]
+        if any(a.get("job_id") == current and
+               a.get("name") == os.environ.get("SLURM_JOB_NAME") for a in registered):
+            break
+        time.sleep(2)
+    else:
+        raise Blocked("Controller scheduler receipt not persisted or job identity mismatched")
     try:
         successor = ensure_successor(store, cid, current, scheduler=scheduler)
     except (Blocked, OSError) as exc:

@@ -58,6 +58,10 @@ def create_tools(home, actions, session):
         """Get a source-data registration job and immutable hash receipt."""
         return home.remote_factory(home.host(host)).request("input_status", key=ident(key))
 
+    def scientific_qc_status(host: str, campaign: str) -> dict:
+        """Inspect separately approved and measured compute-node scientific QC."""
+        return home.remote_factory(home.host(host)).request("qc_status", id=ident(campaign))
+
     def campaign_details(host: str, campaign: str) -> dict:
         """Read an exact remote campaign's contract, status and registered artifacts."""
         return home.remote_factory(home.host(host)).request("campaign", id=ident(campaign))
@@ -208,7 +212,7 @@ def create_tools(home, actions, session):
             "import_entire_evidence": {"path": "approved JSON export"},
             "allowed": sorted(ACTIONS),
         }
-    return [status, host_profile, input_status, campaign_details, project_memory,
+    return [status, host_profile, input_status, scientific_qc_status, campaign_details, project_memory,
             research_dossiers, known_projects, plotting_preferences, read_skill,
             skill_reference, list_skills, memory_domains, trail_review,
             improvement_method, task_route, evolution_status, propose,

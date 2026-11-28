@@ -39,6 +39,15 @@ def describe(record: dict) -> str:
                             + str(s["max_minutes"] or res["minutes"]) + " min")
             rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
         rows.append(f"Exact campaign fingerprint: {payload['fingerprint']}")
+    elif action == "submit_scientific_qc":
+        plan = payload["plan"]
+        rows += [f"Scientific campaign: {plan['campaign']}",
+                 f"Approved evaluator: {plan['validator']}",
+                 f"Evaluator SHA256: {plan['validator_sha256']}",
+                 f"Resource allocation: {plan['resources']}"]
+        for row in plan["criteria"]:
+            rows.append(f"    Scientific threshold: {row['metric']} {row['operator']} {row['threshold']}")
+        rows.append("Scientific acceptance still requires a separate researcher approval.")
     elif action == "register_input":
         rows += [f"Host: {payload['host']}",
                  f"Immutable input ID: {payload['key']}",

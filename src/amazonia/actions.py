@@ -19,7 +19,7 @@ ACTIONS = {
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree",
     "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "start_evolution", "schedule_evolution",
-    "import_engine_evidence", "import_entire_evidence", "accept_campaign",
+    "import_engine_evidence", "import_entire_evidence", "submit_scientific_qc", "accept_campaign",
 }
 
 
@@ -42,6 +42,12 @@ class Actions:
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])
+        elif action == "submit_scientific_qc":
+            from .scientific_qc import QCPlan
+            plan = QCPlan.load(parameters["plan"])
+            if plan.campaign != parameters["id"]:
+                raise Blocked("Scientific QC plan and campaign identifier disagree")
+            self.home.host(parameters["host"])
         elif action == "schedule_evolution":
             if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
                 raise Blocked("Approved evolution policy required")
@@ -130,6 +136,9 @@ class Actions:
         if action == "submit_campaign":
             return self.home.submit(Campaign.load(p["contract"]),
                                     approved_fingerprint=p["fingerprint"])
+        if action == "submit_scientific_qc":
+            remote = self.home.remote_factory(self.home.host(p["host"]))
+            return remote.request("submit_qc", plan=p["plan"])
         if action in {"resume_campaign", "pause_campaign", "accept_campaign"}:
             remote = self.home.remote_factory(self.home.host(p["host"]))
             if action == "accept_campaign":
