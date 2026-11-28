@@ -85,6 +85,10 @@ class Remote:
             raise Blocked("Invalid remote response") from exc
         if response.get("protocol") != PROTOCOL or response.get("version") != __version__:
             raise Blocked("Home/Remote version or protocol mismatch")
+        if response.get("revision") != self.host.revision:
+            raise Blocked("Home/Remote pinned Git revision mismatch; explicit deployment migration required")
+        if response.get("state_schema") != 1:
+            raise Blocked("Remote state schema is unsupported; perform explicit migration")
         if not response.get("ok"):
             raise Blocked(response.get("error", "Remote request failed"))
         return response["result"]
@@ -154,11 +158,24 @@ def configure(store: Store, config: dict):
         if not Path(root).is_dir():
             raise Blocked("Authorized project root does not exist")
     with store.transaction("configuration"):
+        if not re.fullmatch(r"[0-9a-f]{40}", config.get("revision", "")):
+            raise Blocked("Remote Git revision must be pinned at installation")
+        expected_python = str(Path(config["python"]))
+        if "/revisions/" + config["revision"] + "/.venv/" not in expected_python:
+            raise Blocked("Configured executable must belong to the pinned installation revision")
+        schema = store.get("host", "state_schema")
+        if schema and schema.get("version") != 1:
+            raise Blocked("Unknown remote storage schema; migration required")
+        if schema is None and store.get("host", "config"):
+            raise Blocked("Existing pre-schema remote installation requires explicit migration")
         old = store.get("host", "config")
         if old and old != config:
             raise Blocked("Changing an existing host requires explicit migration")
         store.put("host", "config", config)
-    return {"configured": config["id"]}
+        if schema is None:
+            store.put("host", "state_schema", {"version": 1,
+                                              "installed_revision": config["revision"]})
+    return {"configured": config["id"], "revision": config["revision"], "state_schema": 1}
 
 
 def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):

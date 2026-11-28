@@ -57,7 +57,11 @@ def main():
                 response = {"ok": True, "result": dispatch(store, read_request())}
             except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
                 response = {"ok": False, "error": str(exc)}
-            print(json.dumps({"protocol": PROTOCOL, "version": __version__, **response}))
+            installed = store.get("host", "config", {})
+            schema = store.get("host", "state_schema", {})
+            print(json.dumps({"protocol": PROTOCOL, "version": __version__,
+                              "revision": installed.get("revision"),
+                              "state_schema": schema.get("version"), **response}))
             return 0
         if args.command == "_configure":
             print(json.dumps(configure(store, read_request())))
