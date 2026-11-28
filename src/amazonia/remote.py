@@ -98,6 +98,18 @@ class Remote:
         # No network or environment installation is done on the login node.
         if resources.gpus:
             raise Blocked("Bootstrap must use a CPU allocation")
+        # Discovery is unavailable until bootstrap, but operator-approved
+        # ceilings must still restrict the initial allocation.
+        allowed = policy.get("partitions", {}).get(resources.partition)
+        if not isinstance(allowed, dict):
+            raise Blocked("Bootstrap partition has no approved site policy")
+        for key in ("cpus", "memory_mb", "minutes"):
+            limit = allowed.get(key)
+            if type(limit) is not int or getattr(resources, key) > limit:
+                raise Blocked("Bootstrap resource exceeds approved " + key)
+        if (resources.account not in allowed.get("accounts", [])
+                or resources.qos not in allowed.get("qos", [])):
+            raise Blocked("Bootstrap account or QOS not authorized")
         config = {"id": self.host.id, "roots": [absolute_posix(x) for x in roots],
                   "policy": policy, "revision": self.host.revision,
                   "python": self.host.python}
