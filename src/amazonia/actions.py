@@ -18,7 +18,7 @@ ACTIONS = {
     "register_host", "register_project", "register_remote_project", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree",
-    "search_literature", "search_repositories", "save_evolution_policy",
+    "search_literature", "search_repositories", "save_evolution_policy", "start_evolution",
     "import_engine_evidence", "import_entire_evidence", "accept_campaign",
 }
 
@@ -42,6 +42,9 @@ class Actions:
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])
+        elif action == "start_evolution":
+            if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
+                raise Blocked("Save and approve an evolution policy first")
         elif action == "save_evolution_policy":
             from .evolution import EvolutionPolicy
             EvolutionPolicy(**parameters["policy"])
@@ -153,6 +156,9 @@ class Actions:
             return search_repositories(**p)
         if action == "save_evolution_policy":
             return save_policy(self.store, EvolutionPolicy(**p["policy"]))
+        if action == "start_evolution":
+            from .evolution import launch_experiment
+            return launch_experiment(self.store, **p)
         if action in {"import_engine_evidence", "import_entire_evidence"}:
             from .provenance import import_evidence
             return import_evidence(self.store, Path(p["path"]),

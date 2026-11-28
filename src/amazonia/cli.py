@@ -19,13 +19,16 @@ def parse():
     chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step"):
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_evolve"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step"):
             p.add_argument("--campaign", required=True)
         if name == "_agent_step":
             p.add_argument("--step", required=True)
+        if name == "_evolve":
+            for option in ("policy", "task-root", "model", "seed", "evaluator"):
+                p.add_argument("--" + option, required=True)
     return parser.parse_args()
 
 
@@ -58,6 +61,17 @@ def main():
         if args.command == "_discover":
             from .discovery import refresh
             print(json.dumps(refresh(store, config_for(store))))
+            return 0
+        if args.command == "_evolve":
+            from .evolution import EvolutionPolicy, run_shinka
+            rec = store.get("evolution_policies", args.policy)
+            if not rec:
+                raise Blocked("Unknown approved evolution policy")
+            result = run_shinka(EvolutionPolicy(**rec["policy"]), args.task_root,
+                                model=args.model,
+                                expected_seed_hash=args.seed,
+                                expected_evaluator_hash=args.evaluator)
+            print(json.dumps(result))
             return 0
         if args.command == "_agent_step":
             from .remote import run_agent_step

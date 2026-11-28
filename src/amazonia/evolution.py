@@ -96,3 +96,86 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
         raise Blocked("Protected evaluator changed; reject all candidates")
     return {"results": str(results), "status": "candidate_evaluation_complete",
             "promotion": "requires independent holdout validation and review"}
+
+
+
+def launch_experiment(store: Store, *, policy_id: str, task_root: str,
+                      model: str, expected_seed_hash: str,
+                      expected_evaluator_hash: str, timeout: int = 3600) -> dict:
+    """Run one explicitly authorized experiment in an external isolation harness.
+
+    The operator-supplied wrapper must enforce network credential isolation,
+    filesystem/process quotas, and a genuinely hard API spend limit. No
+    fallback to unisolated execution, and no automatic candidate promotion.
+    """
+    import json
+    import os
+    import sys
+    import uuid
+    from .process import run
+    from .storage import checksum, digest
+    policy_id = ident(policy_id)
+    rec = store.get("evolution_policies", policy_id)
+    if not rec:
+        raise Blocked("Unknown evolution policy")
+    policy = EvolutionPolicy(**rec["policy"])
+    if not policy.enabled:
+        raise Blocked("Evolution policy is disabled")
+    if not model.strip() or len(model) > 120 or not isinstance(timeout, int) or not 60 <= timeout <= 21600:
+        raise ValueError("Model or execution walltime not approved")
+    root = Path(task_root).expanduser().resolve(strict=True)
+    if not root.is_dir():
+        raise Blocked("Evolution task root is not a directory")
+    for name, expected in (("initial.py", expected_seed_hash),
+                           ("evaluate.py", expected_evaluator_hash)):
+        p = root / name
+        if p.is_symlink() or checksum(contained(root, p)) != expected:
+            raise Blocked("Evolution source/evaluator hash mismatch")
+    wrapper = os.environ.get("AMAZONIA_EVOLUTION_SANDBOX")
+    if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
+        raise Blocked("Verified external budget-enforcing evolution sandbox required")
+    job_id = "e-" + uuid.uuid4().hex
+    intent = {"id": job_id, "policy": policy_id, "policy_digest": digest(rec["policy"]),
+              "task_root": str(root), "seed_sha256": expected_seed_hash,
+              "evaluator_sha256": expected_evaluator_hash,
+              "model": model, "timeout": timeout, "status": "executing",
+              "started_at": time.time()}
+    with store.transaction("evolution"):
+        store.put("evolution_runs", job_id, intent)
+    argv = [wrapper, str(root), sys.executable, "-m", "amazonia.cli", "_evolve",
+            "--state", str(store.root), "--policy", policy_id,
+            "--task-root", str(root), "--model", model,
+            "--seed", expected_seed_hash, "--evaluator", expected_evaluator_hash]
+    try:
+        result = run(argv, cwd=root, timeout=timeout, limit=4_000_000)
+        if result.code:
+            raise Blocked("Evolution worker exited nonzero; inspect isolated logs")
+        # ShinkaEvolve may print progress; the final receipt is a JSON line.
+        receipts = []
+        for line in result.stdout.splitlines():
+            try:
+                value = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and value.get("status") == "candidate_evaluation_complete":
+                receipts.append(value)
+        if len(receipts) != 1:
+            raise Blocked("Missing or ambiguous experiment completion receipt")
+        if checksum(root / "evaluate.py") != expected_evaluator_hash:
+            raise Blocked("Protected evaluator changed after the experiment")
+        intent.update(status="candidates_unverified", finished_at=time.time(),
+                      receipt=receipts[0], stderr_tail=result.stderr[-2000:])
+        with store.transaction("evolution"):
+            store.put("evolution_runs", job_id, intent)
+            updated = store.get("evolution_policies", policy_id)
+            if updated and digest(updated["policy"]) == intent["policy_digest"]:
+                updated["last_review"] = time.time()
+                updated["next_review"] = time.time() + policy.interval_hours * 3600
+                store.put("evolution_policies", policy_id, updated)
+        return {"id": job_id, "status": "candidates_unverified",
+                "promotion": "independent validation and draft PR required"}
+    except Exception as exc:
+        intent.update(status="needs_reconciliation", error=str(exc)[:2000],
+                      finished_at=time.time())
+        store.put("evolution_runs", job_id, intent)
+        raise
