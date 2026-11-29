@@ -27,8 +27,9 @@ def runtime_key(step, rec):
             "recovery": alternative}
 
 
-def receipt_matches(campaign, step, rec, preflight):
-    receipt = rec.get("verified_preflight")
+def receipt_matches(campaign, step, rec, preflight, receipt=None):
+    if receipt is None:
+        receipt = rec.get("verified_preflight")
     if not isinstance(receipt, dict):
         return False
     return (
