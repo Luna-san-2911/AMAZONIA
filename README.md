@@ -72,16 +72,67 @@ To change models later, use `amazonia models --provider ollama-cloud` and
 Advanced Conda, container and multi-Python workflows are documented in
 [Software management](docs/SOFTWARE.md).
 
-## One Home, multiple Remote bases
+## SSH setup — HPC clusters
 
-Install Home once. In chat, type `/ssh-setup` to register your existing private
-key and authenticate using key-only or Duo. The live session is reused until it
-expires. Alternatively, `amazonia setup ssh` saves a profile without connecting;
-use `/ssh-connect ALIAS` in chat to authenticate. `/ssh-list` shows connection status.
-Existing OpenSSH aliases remain supported. Request Remote onboarding in chat.
-Review the pinned Git revision, approved roots and confirmed SLURM account,
-partition and QOS. Home stages a SHA256-verified wheel and submits an approved
-compute-node bootstrap. Remote readiness requires a verified handshake.
+Configure each HPC cluster **after Home installation**. You need its real login
+hostname, your username, and an SSH private key whose **public key is authorized**
+by the cluster. If you don't have a key, generate one locally with
+`ssh-keygen -t ed25519` and register its **public** half using the
+cluster's instructions. Never upload or commit the private key.
+
+**First, verify the cluster's official host-key fingerprint**, then connect
+once with OpenSSH to save that trusted host in `~/.ssh/known_hosts`
+(AMAZONIA checks this file). Replace the placeholders below with your details.
+
+**Windows · PowerShell**
+```powershell
+ssh -i "$HOME\.ssh\id_ed25519" YOUR_USERNAME@LOGIN_HOSTNAME
+.\.amazonia-home\Scripts\amazonia.exe chat
+```
+
+**Linux · Bash**
+```bash
+ssh -i ~/.ssh/id_ed25519 YOUR_USERNAME@LOGIN_HOSTNAME
+./.amazonia-home/bin/amazonia chat
+```
+
+Exit the initial SSH login before starting chat. Use your own key path if it
+differs. For a nondefault port, add `-p PORT` to the SSH command.
+
+**Inside AMAZONIA chat**, type:
+
+```text
+/ssh-setup
+```
+
+Enter a distinct cluster alias, **real login hostname** (not an OpenSSH
+alias), username, port (usually `22`), absolute path to the private
+key, and authentication type:
+
+- `key` — SSH key only.
+- `duo` — SSH key first, then a Duo Push approval on your phone when
+  the SSH server requests it. If the cluster offers another challenge, follow
+  its prompt. AMAZONIA waits for the server to confirm the login.
+
+The setup saves the profile and connects in the same chat. For later sessions:
+
+```text
+/ssh-list
+/ssh-connect YOUR_ALIAS
+/ssh-disconnect YOUR_ALIAS
+```
+
+Connections are reused while valid. When an MFA session expires, use
+`/ssh-connect YOUR_ALIAS` again and approve the new request; AMAZONIA
+never bypasses Duo. For **profile-only** setup outside chat, run
+`amazonia setup ssh` via the environment's executable, then connect
+from chat with `/ssh-connect YOUR_ALIAS`.
+
+After connecting, ask AMAZONIA to register the cluster as a Remote. Review
+the pinned Git revision, approved storage roots and verified SLURM account,
+partition and QOS before approving deployment. Home stages a SHA256-verified
+wheel and submits a bounded bootstrap job; simulated tests are not real-HPC
+certification.
 
 Genomics tools are not bundled indiscriminately. Prefer verified site modules,
 then pinned Apptainer/Singularity images or isolated Conda environments.
