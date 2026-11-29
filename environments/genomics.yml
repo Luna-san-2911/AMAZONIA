@@ -1,0 +1,12 @@
+# Optional scientific tools; not part of the Home orchestration runtime.
+name: amazonia-genomics
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - samtools=1.21
+  - bcftools=1.21
+  - htslib=1.21
+  - bedtools=2.31.1
+  - plink=1.90b6.21

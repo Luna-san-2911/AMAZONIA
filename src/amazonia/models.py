@@ -55,6 +55,10 @@ class Step:
     agent_objective: str = ""
     agent_model: str = ""
     agent_skills: list[str] = field(default_factory=list)
+    software_recovery: list[dict] = field(default_factory=list)
+    software_environment: str = ""
+    preflight_tests: list[list[str]] = field(default_factory=list)
+    preflight_resources: Resources | None = None
 
     def __post_init__(self):
         ident(self.id)
@@ -83,7 +87,36 @@ class Step:
             relative(x)
         if len(set(self.outputs)) != len(self.outputs):
             raise ValueError("Duplicate output")
+        if self.software_environment:
+            if not self.software_environment.startswith("env-") or len(self.software_environment) != 44 or any(ch not in "0123456789abcdef" for ch in self.software_environment[4:]):
+                raise ValueError("Software environment must be a registered recipe ID")
+        if self.preflight_tests or self.preflight_resources:
+            from .code import validate_preflight
+            tests = validate_preflight(self.preflight_tests)
+            if not tests or self.preflight_resources is None or self.kind != "command":
+                raise ValueError("Compute preflight requires command step, tests and resources")
+            for test in tests:
+                if test[0].rsplit("/", 1)[-1] in {"sbatch", "srun", "scancel", "salloc",
+                        "ssh", "scp", "sudo", "bash", "sh", "zsh", "docker"}:
+                    raise ValueError("Preflight cannot directly submit jobs or run arbitrary shells")
+            if self.preflight_resources.gpus > self.resources.gpus:
+                raise ValueError("Preflight GPU request must not exceed production request")
+            if self.preflight_resources.cpus > self.resources.cpus:
+                raise ValueError("Preflight CPU request must not exceed production request")
+            if self.preflight_resources.memory_mb > self.resources.memory_mb:
+                raise ValueError("Preflight memory must not exceed production request")
         positive(self.max_attempts, "max_attempts")
+        if self.software_recovery:
+            from .dependency_recovery import normalize_rules
+            if self.kind != "command" or self.max_attempts < 2:
+                raise ValueError("Software recovery requires a command step and at least two attempts")
+            rules = normalize_rules(self.software_recovery)
+            for rule in rules:
+                if "recipe" in rule:
+                    required = self.resources.minutes + (rule["recipe"]["timeout"] + 59) // 60 + 1
+                    if (self.max_minutes or self.resources.minutes) < required:
+                        raise ValueError("Recovery walltime ceiling must include installation and original command")
+            object.__setattr__(self, "software_recovery", rules)
         for n, base in [("max_memory_mb", self.resources.memory_mb),
                         ("max_minutes", self.resources.minutes)]:
             val = getattr(self, n)
@@ -145,7 +178,16 @@ class Campaign:
         # paths *within* one step are rejected by Step validation.
 
     def record(self):
-        return asdict(self)
+        result = asdict(self)
+        for step in result["steps"]:
+            if not step["software_recovery"]:
+                step.pop("software_recovery")
+            if not step["software_environment"]:
+                step.pop("software_environment")
+            if not step["preflight_tests"]:
+                step.pop("preflight_tests")
+                step.pop("preflight_resources")
+        return result
 
     @property
     def fingerprint(self):
@@ -155,6 +197,9 @@ class Campaign:
     def load(cls, data: dict) -> Campaign:
         data = dict(data)
         data["controller"] = Resources(**data["controller"])
-        data["steps"] = [Step(**{**s, "resources": Resources(**s["resources"])})
-                         for s in data["steps"]]
+        data["steps"] = [
+            Step(**{**s, "resources": Resources(**s["resources"]),
+                    "preflight_resources": (Resources(**s["preflight_resources"])
+                          if isinstance(s.get("preflight_resources"), dict) else None)})
+            for s in data["steps"]]
         return cls(**data)

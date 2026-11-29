@@ -481,7 +481,7 @@ def summary(store: Store, *, scheduler: Slurm | None = None):
                        "updated_at": state.get("updated_at"), "reason": state.get("reason"),
                        "controller": latest, "controller_status": controller_status,
                        "job_count": sum(len(s["attempts"]) for s in state["steps"].values()),
-                       "active_steps": sum(s["status"] == "active" for s in state["steps"].values())})
+                       "active_steps": sum(s["status"] in {"active", "preflight_active"} for s in state["steps"].values())})
     return {"host": config["id"], "observed_at": time.time(), "campaigns": result,
             "profile_observed_at": store.get("host", "profile", {}).get("observed_at")}
 
@@ -496,6 +496,9 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return summary(store, scheduler=scheduler)
     if op == "profile":
         return store.get("host", "profile")
+    if op == "software_inventory":
+        from .software import inventory
+        return inventory(store)
     if op == "register_input":
         from .inputs import register_request
         req = Resources(**p["resources"])

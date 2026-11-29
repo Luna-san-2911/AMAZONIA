@@ -1,72 +1,107 @@
-# AMAZONIA
+<div align="center">
 
-A local-first research and scientific software ecosystem for workstations and HPC clusters, with **Home** and **Remote** installation profiles from a single Python codebase.
+# 🌿 AMAZONIA
 
-**Status: preproduction alpha.** GitHub Actions tests mock SLURM; no real-cluster deployment, verified Pi OS sandbox, or native Entire/Engine connection has been certified.
+**A local-first research ecosystem for genomics, scientific software and HPC.**
 
-## Agents and safeguards
+[Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [Memory & evolution](docs/MEMORY_AND_EVOLUTION.md) · [Audit](docs/AUDIT.md)
 
-- **Core**: Deep Agents / LangGraph conversation and orchestration; one user-facing command, `amazonia chat`.
-- **Code**: Pi coding, isolated Git worktrees, explicit test and review workflows.
-- **Scout**: Europe PMC / Crossref / GitHub metadata search and evidence-grounded methodological critique.
-- **Evolution**: Home-owned ShinkaEvolve candidate exploration, bounded policies and independent validation.
-- **Runtime**: approved resource contracts, deterministic Slurm jobs, durable state, afterany controller successors, compute-node Pi workers, immutable accepted artifacts, separately registered SHA256 source datasets, host-wide concurrency admission, Obsidian observations and scientific QC requirements.
-- **Evidence and evolution**: privacy-minimized local event ledger, isolated approved ShinkaEvolve experiments, optional OS-scheduled evaluations and unverified candidate reports; never automatic promotion.
-- **Task-dependent coordination**: prefer one agent; parallelize only independent tasks with an actual benefit, informed by [scaling research](https://arxiv.org/abs/2512.08296).
+</div>
 
-## One headquarters, managed cluster bases
+> **Preproduction alpha.** Simulated SLURM tests are not real-cluster certification. Pi and evolution require independently validated sandbox wrappers.
 
-**AMAZONIA Home lives on your local workstation.** The first start assigns
-one persistent headquarters ID. Home owns your conversation, project and
-scientific memory, approvals, source code, agent evolution, and the Remote
-registry. Each cluster is a **Remote base** bound to this headquarters ID.
+## What can AMAZONIA do?
 
-Install AMAZONIA **only on Home**. From `amazonia chat`, approve a
-`register_host` action with the SSH config alias, full Git revision,
-authorized project/storage roots, a small CPU bootstrap allocation and
-confirmed site-specific partition/account/QOS ceilings. Home then:
+- Discuss scientific questions and evaluate methods with evidence.
+- Plan genome assembly, variant analysis, pangenomics and reproducible workflows.
+- Coordinate approved HPC campaigns, track resources, recover bounded failures and validate outputs.
+- Delegate coding to Pi, maintain research memory in Obsidian and explore protected benchmarks with ShinkaEvolve.
 
-1. Builds a bounded wheel locally from the reviewed pinned Git commit.
-2. Sends that wheel over trusted SSH to the selected cluster (small,
-   SHA256-verified and atomic staging; no cluster GitHub credentials).
-3. Submits a one-time SLURM CPU installation allocation. The compute node
-   checks the wheel hash, creates an isolated virtual environment, installs
-   offline and runs read-only cluster discovery.
-4. Records and verifies the Remote base via the exact Git revision,
-   state schema and headquarters identity. Future campaigns and compute
-   work remain within separately approved budgets.
-
-**Installation submission is not installation success.** Home reports
-`bootstrap_submitted` until a verified Remote RPC confirms readiness.
-Failed/uncertain submissions remain blocked for reconciliation; they are
-not automatically resubmitted. Real-cluster and OS sandbox requirements
-in [Deployment](docs/DEPLOYMENT.md) still apply.
-
-## Quick start — Home development
+## Install on your workstation
 
 ```bash
+git clone https://github.com/Luna-san-2911/AMAZONIA.git
+cd AMAZONIA
 python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -e ".[agents,test]"
-python -m pytest -q
-export AMAZONIA_MODEL="openai:YOUR_CONFIGURED_MODEL"
+source .venv/bin/activate
+python -m pip install -e '.[agents]'
+amazonia check
+amazonia setup
+amazonia check
+# After installing a trusted isolation wrapper:
+amazonia sandbox-check
 amazonia chat
 ```
 
-Model credentials must be configured with your chosen provider. **Do not connect live HPC work or enable arbitrary coding until the site-specific safety prerequisites in [Deployment](docs/DEPLOYMENT.md) have been verified.** The `AMAZONIA_PI_SANDBOX` OS isolation executable is required for Pi and is not supplied here. Home's chat SQLite is local, never shared between compute nodes.
+Use Python 3.11 or 3.12. The first check may report missing model credentials.
+Setup prompts for an OpenAI or Anthropic model and a masked key; on Unix keys
+can be stored in user-only local files. Environment credentials take precedence.
+Checks are offline and do not prove provider connectivity.
 
-## References and acknowledgments
+**Conda alternative:** from the repository root, run `conda env create -f environment.yml`, then `conda activate amazonia` and the same check/setup/chat commands.
 
-- [Deep Agents](https://github.com/langchain-ai/deepagents), [LangGraph](https://github.com/langchain-ai/langgraph), [Pi](https://github.com/earendil-works/pi): agent and coding integration targets.
-- [ASCEND](https://github.com/jpliu168/ASCEND), [ResearchAgent](https://github.com/MingboHong/ResearchAgent): HPC orchestration design inspiration.
-- [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve): directed program optimization.
-- [PaperVizAgent](https://github.com/google-research/papervizagent): scientific figure planning and critique.
-- [ScholarPeer](https://arxiv.org/abs/2601.22638): evidence-grounded scientific planning.
-- [Entire](https://github.com/entireio/cli) and [LangSmith](https://www.langchain.com/langsmith): development and operational evidence.
-- [Obsidian](https://obsidian.md/): human-readable research memory.
+**Container alternative:** `docker build -t amazonia-home .`. This packages the Home Python runtime; SSH, persistent state and vault mounts require explicit configuration. Native Home is recommended for SSH-based cluster onboarding.
 
-Acknowledgment does not imply endorsement, copied source code, or verified provider connectivity. See [Architecture](docs/ARCHITECTURE.md).
+## One Home, multiple Remote bases
 
-## Memory domains and review
+Install Home once. In chat, request onboarding of an existing trusted SSH alias.
+Review the pinned Git revision, approved roots and confirmed SLURM account,
+partition and QOS. Home stages a SHA256-verified wheel and submits an approved
+compute-node bootstrap. Remote readiness requires a verified handshake.
 
-AMAZONIA uses three distinct memory systems: **Obsidian for science**, **Entire/GitHub for development and researcher review**, and a **local behavior ledger** for observability. Capture and external export default off. Official Obsidian skills are included at a pinned revision with MIT attribution. Evolution selects simple Pi fixes before expensive ShinkaEvolve experiments and may use LangSmith Engine diagnostics only when explicitly configured. See [memory and review](docs/MEMORY_AND_EVOLUTION.md).
+Genomics tools are not bundled indiscriminately. Prefer verified site modules,
+then pinned Apptainer/Singularity images or isolated Conda environments.
+Docker is optional on permitted workstations. Discover and validate versions
+before work; approve missing-tool installation as a bounded campaign.
+
+## Scientific tools and environments
+
+Optional starter environments (from the repository root):
+
+```bash
+conda env create -f environments/genomics.yml
+conda env create -f environments/plotting.yml
+```
+
+Or ask in chat: "Install the basic genomics toolkit on my workstation" or
+"Find and install the software required for this analysis on my cluster."
+AMAZONIA can propose a version-constrained Conda recipe or digest-pinned
+Apptainer/Singularity image, verify technical tests and record a reusable
+installation receipt. Existing modules are preferred when suitable. For Python
+conflicts or custom container recipes, Code uses the
+**Software Installation and Management** skill. Installation does not change
+Home's Python environment. See [software management](docs/SOFTWARE.md).
+
+## Prevent expensive HPC failures
+
+AMAZONIA can run optional sandbox tests during Pi coding and schedule a tiny,
+budgeted **compute-node preflight** before an expensive SLURM command. When
+`preflight_tests` and `preflight_resources` are declared in the approved
+campaign, the production job is blocked until a matching preflight receipt
+and successful Slurm accounting are verified. Exact approved missing-tool
+alternatives may be tried before production within budget and retry limits.
+
+Pi needs a separately configured, operator-validated `AMAZONIA_PI_SANDBOX`.
+A Git worktree is not a security boundary. Cluster deployment is not certified
+by GitHub CI alone. See [deployment](docs/DEPLOYMENT.md).
+
+## Scientific safeguards
+
+Technical completion is not scientific acceptance. Immutable inputs,
+resource contracts, independent QC and explicit researcher approval protect
+scientific results. See [Deployment](docs/DEPLOYMENT.md) before live HPC use.
+The Pi OS sandbox is not supplied by this repository.
+
+## Built with and inspired by
+
+[Deep Agents](https://github.com/langchain-ai/deepagents),
+[LangGraph](https://github.com/langchain-ai/langgraph),
+[Pi](https://github.com/earendil-works/pi),
+[ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve),
+[ASCEND](https://github.com/jpliu168/ASCEND),
+[ResearchAgent](https://github.com/MingboHong/ResearchAgent),
+[PaperVizAgent](https://github.com/google-research/papervizagent),
+[ScholarPeer](https://arxiv.org/abs/2601.22638),
+[Entire](https://github.com/entireio/cli),
+[LangSmith](https://www.langchain.com/langsmith) and
+[Obsidian](https://obsidian.md/). See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

@@ -10,7 +10,7 @@ def active_count(store: Store, scheduler) -> int:
     """
     active = sum(1 for state in store.items("states")
                  for step in state.get("steps", {}).values()
-                 if step.get("status") == "active")
+                 if step.get("status") in {"active", "preflight_active"})
     for category in ("qc_jobs", "input_jobs"):
         for job in store.items(category):
             jid = job.get("job_id")

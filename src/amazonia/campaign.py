@@ -114,6 +114,10 @@ class Runner:
     def spend(self):
         cpu = sum(a["resources"]["cpus"] * a["resources"]["minutes"] for a in self.attempts())
         gpu = sum(a["resources"]["gpus"] * a["resources"]["minutes"] for a in self.attempts())
+        for record in self.state["steps"].values():
+            for check in record.get("preflights", []):
+                cpu += check["resources"]["cpus"] * check["resources"]["minutes"]
+                gpu += check["resources"]["gpus"] * check["resources"]["minutes"]
         # Include registered controller and independent QC allocations.
         # The separately reserved (but unsent) QC allocation is accounted in
         # admission logic, not double-charged here.
@@ -149,7 +153,115 @@ class Runner:
                 raise
             return self._submit_admitted(step, rec, resources)
 
+    def submit_preflight(self, step: Step, rec: dict):
+        """Reserve and submit a small, explicitly budgeted compatibility check."""
+        from .preflight import runtime_key
+        resources = step.preflight_resources
+        with self.store.transaction("host-job-capacity"):
+            from .capacity import assert_capacity
+            try:
+                assert_capacity(self.store, self.config, self.scheduler)
+            except Blocked as exc:
+                if "capacity is exhausted" in str(exc):
+                    return
+                raise
+            cpu, gpu = self.spend()
+            qc_cpu, qc_gpu = self.qc_reserved()
+            production = Resources(**rec["next_resources"]) if rec["status"] == "retry" else step.resources
+            if (cpu + qc_cpu + resources.cpus * resources.minutes
+                    + production.cpus * production.minutes > self.c.max_cpu_minutes
+                    or gpu + qc_gpu + resources.gpus * resources.minutes
+                    + production.gpus * production.minutes > self.c.max_gpu_minutes):
+                rec["status"] = "failed"
+                rec["reason"] = "Insufficient campaign budget for compute preflight"
+                self.save()
+                return
+            self.scheduler.validate(resources, self.profile(), self.config["policy"])
+            number = len(rec.get("preflights", [])) + 1
+            work = contained(Path(self.c.workspace), Path("preflights") / step.id / f"check-{number:03d}")
+            if work.exists():
+                raise Blocked("Existing preflight attempt requires reconciliation")
+            work.mkdir(parents=True)
+            script = work / ".amazonia-preflight.sh"
+            command = [self.config["python"], "-m", "amazonia.cli", "_preflight",
+                       "--state", str(self.store.root), "--campaign", self.c.id,
+                       "--step", step.id]
+            write_script(script, command)
+            name = "azp-" + digest([self.c.fingerprint, step.id, number])[:28]
+            check = {"number": number, "name": name, "started_at": time.time(),
+                     "resources": asdict(resources), "work": str(work),
+                     "runtime": runtime_key(step, rec),
+                     "dependency_recovery": rec.get("next_dependency_recovery"),
+                     "status": "submitting", "job_id": None}
+            rec.setdefault("preflights", []).append(check)
+            rec["status"] = "preflight_active"
+            self.save("running")
+            check["job_id"] = self.scheduler.submit(
+                name=name, resources=resources, cwd=work, script=script,
+                log=work / ".amazonia-preflight.log", profile=self.profile(),
+                policy=self.config["policy"])
+            check["status"] = "submitted"
+            self.save()
+
+    def poll_preflight(self, step: Step, rec: dict):
+        """Accept only successful scheduler accounting and matching checks."""
+        from .preflight import receipt_matches
+        from .storage import read_json
+        check = rec["preflights"][-1]
+        if not check.get("job_id"):
+            found = self.scheduler.find_submission(check["name"], check["started_at"])
+            if not found:
+                raise Blocked("Uncertain preflight submission; reconcile first")
+            check["job_id"] = found
+            self.save()
+        status = self.scheduler.status(check["job_id"])
+        check["scheduler_state"] = status.state
+        check["exit_code"] = status.exit_code
+        check["source"] = status.source
+        unresolved = not status.terminal and status.state not in ACTIVE
+        check["unknown_streak"] = check.get("unknown_streak", 0) + 1 if unresolved else 0
+        self.save()
+        if check["unknown_streak"] >= 3:
+            raise Blocked("Preflight accounting unresolved; production remains blocked")
+        if not status.terminal:
+            return
+        check["status"] = "terminal"
+        receipt = read_json(Path(check["work"]) / "preflight-receipt.json", {})
+        if status.success and receipt_matches(self.c, step, rec, check, receipt):
+            rec["verified_preflight"] = receipt
+            rec["status"] = "pending" if not rec.get("attempts") else "retry"
+        else:
+            # Retry only explicit, preapproved missing-dependency alternatives.
+            # A successfully completed scheduler job with a malformed receipt is
+            # NOT an opportunity to install new software.
+            alternative = None
+            if status.state == "FAILED" and step.software_recovery:
+                from .dependency_recovery import choose
+                alternative = choose(step.software_recovery,
+                                     Path(check["work"]) / ".amazonia-preflight.log",
+                                     rec.get("preflights", []))
+            if alternative is not None and len(rec["preflights"]) < step.max_attempts:
+                rule = step.software_recovery[alternative]
+                install_minutes = ((rule["recipe"]["timeout"] + 59) // 60 + 1
+                                   if "recipe" in rule else 0)
+                if install_minutes + 1 <= step.preflight_resources.minutes:
+                    check["recovery_reason"] = "approved missing dependency"
+                    rec["next_dependency_recovery"] = alternative
+                    rec["status"] = "retry" if rec.get("attempts") else "pending"
+                else:
+                    rec["status"] = "failed"
+                    rec["reason"] = "Approved installation exceeds preflight allocation"
+            else:
+                rec["status"] = "failed"
+                rec["reason"] = "Compute preflight failed or receipt invalid; production not submitted"
+        self.save()
+
     def _submit_admitted(self, step: Step, rec: dict, resources: Resources):
+        if step.preflight_tests:
+            from .preflight import receipt_matches
+            preflight = (rec.get("preflights") or [None])[-1]
+            if not preflight or not receipt_matches(self.c, step, rec, preflight, rec.get("verified_preflight")):
+                raise Blocked("Production submission requires a verified compute preflight")
         cpu, gpu = self.spend()
         qc_cpu, qc_gpu = self.qc_reserved()
         if (cpu + resources.cpus*resources.minutes + qc_cpu > self.c.max_cpu_minutes
@@ -176,8 +288,16 @@ class Runner:
         write_json(manifest, external + upstream)
         script = work / ".amazonia-job.sh"
         command = step.argv
+        if step.software_environment and not rec.get("next_dependency_recovery"):
+            from .software import validated_invocation
+            command = [*validated_invocation(self.store, step.software_environment), *command]
         if step.kind == "code":
             command = [self.config["python"], "-m", "amazonia.cli", "_agent_step",
+                       "--state", str(self.store.root), "--campaign", self.c.id,
+                       "--step", step.id]
+        recovery = rec.get("next_dependency_recovery")
+        if recovery is not None:
+            command = [self.config["python"], "-m", "amazonia.cli", "_recover_dependency",
                        "--state", str(self.store.root), "--campaign", self.c.id,
                        "--step", step.id]
         write_script(script, command, exports={"AMAZONIA_INPUTS": str(manifest)})
@@ -185,6 +305,8 @@ class Runner:
         a = {"number": attempt, "name": name, "started_at": time.time(),
              "resources": asdict(resources), "work": str(work),
              "status": "submitting", "job_id": None}
+        if recovery is not None:
+            a["dependency_recovery"] = recovery
         # A durable submit intent precedes ALL scheduler side effects.
         rec["attempts"].append(a)
         rec["status"] = "active"
@@ -259,7 +381,22 @@ class Runner:
                 next_resources = replace(previous, minutes=value)
         elif status.state in {"NODE_FAIL", "BOOT_FAIL"}:
             next_resources = previous
+        elif status.state == "FAILED" and step.software_recovery:
+            from .dependency_recovery import choose
+            alternative = choose(step.software_recovery,
+                                 Path(a["work"]) / ".amazonia-job.log",
+                                 rec["attempts"])
+            if alternative is not None:
+                rule = step.software_recovery[alternative]
+                extra = ((rule["recipe"]["timeout"] + 59) // 60 + 1
+                         if "recipe" in rule else 0)
+                minutes = max(previous.minutes, step.resources.minutes + extra)
+                if minutes <= (step.max_minutes or step.resources.minutes):
+                    next_resources = replace(previous, minutes=minutes)
+                    rec["next_dependency_recovery"] = alternative
+                    a["recovery_reason"] = "explicit missing dependency"
         if next_resources and len(rec["attempts"]) < step.max_attempts:
+            rec.pop("verified_preflight", None)
             rec["status"] = "retry"
             rec["next_resources"] = asdict(next_resources)
         else:
@@ -278,13 +415,18 @@ class Runner:
             self.save("waiting_dependency")
             return self.state["status"]
         self.registry.reserve(self.c)
+        # Observe preflights before dispatching production work.
+        for step in self.c.steps:
+            rec = self.state["steps"].setdefault(step.id, {"status": "pending", "attempts": []})
+            if rec["status"] == "preflight_active":
+                self.poll_preflight(step, rec)
         # Poll existing jobs first, including when an independent branch failed.
         for step in self.c.steps:
             rec = self.state["steps"].setdefault(step.id, {"status": "pending", "attempts": []})
             if rec["status"] == "active":
                 self.poll(step, rec)
         records = self.state["steps"]
-        active = sum(r["status"] == "active" for r in records.values())
+        active = sum(r["status"] in {"active", "preflight_active"} for r in records.values())
         if all(r["status"] == "complete" for r in records.values()):
             self.save("technical_complete")
             self.registry.release(self.c, verified_terminal=True)
@@ -308,8 +450,16 @@ class Runner:
             if any(records[d]["status"] != "complete" for d in step.depends):
                 continue
             resources = Resources(**rec["next_resources"]) if rec["status"] == "retry" else step.resources
-            self.submit(step, rec, resources)
-            if rec["status"] == "active":
+            if step.preflight_tests:
+                from .preflight import receipt_matches
+                check = (rec.get("preflights") or [None])[-1]
+                if not check or not receipt_matches(self.c, step, rec, check, rec.get("verified_preflight")):
+                    self.submit_preflight(step, rec)
+                else:
+                    self.submit(step, rec, resources)
+            else:
+                self.submit(step, rec, resources)
+            if rec["status"] in {"active", "preflight_active"}:
                 active += 1
             if rec["status"] == "failed":
                 break

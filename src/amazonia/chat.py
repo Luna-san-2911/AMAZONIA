@@ -42,14 +42,24 @@ Technical completion is not scientific acceptance. On errors, describe
 observed evidence and unknowns. Do not ask the researcher to manipulate
 internal JSON, shell commands or scheduler modes; assemble proposals from
 natural conversation, ask for material missing details and show clear plans.
-Do not include secrets in proposals, traces or research queries.
+Do not include secrets in proposals, traces or research queries.\nBefore proposing genomics work, inspect the host profile and required tool versions.\nPrefer verified existing binaries or site modules, then approved pinned SIF images\n(Apptainer/Singularity), then isolated Conda environments; Docker only where allowed.\nPATH presence is not version or functional validation. If a tool is missing, propose\na bounded installation and smoke-test campaign, never install silently.
+For missing tools or dependency conflicts use software-installation-and-management,
+software_inventory and software_plan. Use install_software only for local approved
+recipes; remote installations use the exact generated command in submit_campaign,
+with software-receipt.json as its output and adequate walltime. Delegate unusual
+source builds and container recipe changes to Pi with the packaged skill selected.
+Use plan_software_environments when several tools have conflicting Python or\npackage requirements. Keep compatible tools together, isolate incompatible ones,\nand solve and test on the target host before assigning software_environment\nto a campaign step. Never modify Home Python or blindly combine environments.\nFor anticipated missing commands/imports, include ordered software_recovery
+alternatives in command steps with exact missing names and reviewed modules or
+software recipes. Budget max_attempts and max_minutes for installation plus rerun.
+This enables automatic dependency repair without a second approval.\nBefore expensive HPC command steps, prefer explicit preflight_tests with\na small separately budgeted preflight_resources allocation. The controller\nrequires completed Slurm accounting plus a fingerprint-bound preflight receipt\nbefore production. Include both allocations in the approved campaign budget.\nUse representative tiny fixtures, pinned test code and exact host runtime. For unknown
+errors or unapproved packages, preserve evidence and propose a scoped repair.
 Use colorblind-friendly palettes and the user's R theme if applicable.
 Keep scientific Obsidian memory, Entire development sessions and operational
 telemetry separate. Entire is for developer review, not the optimizer.
 Prefer a bounded Pi fix to ShinkaEvolve unless a measurable protected
 benchmark and approved budget warrant search. LangSmith Engine is optional
 diagnostic evidence, never an autonomous authority.
-No Entire session capture without explicit per-task approval.
+No Entire session capture without explicit per-task approval.\nFor coding requests, plan bounded preflight_tests with the initial code_task\napproval when suitable. Pi can fix failing tests inside its configured OS sandbox,\nbut Core independently reruns the exact approved tests and blocks completion if\nany fail. This does not replace a real cluster or scientific QC preflight.
 """
 
 
@@ -62,6 +72,30 @@ def create_tools(home, actions, session):
     def host_profile(host: str) -> dict:
         """Read a registered host's last discovered infrastructure profile."""
         return home.remote_factory(home.host(host)).request("profile")
+
+    def software_inventory(host: str = "") -> dict:
+        """List managed recipes and optional starter toolkits on Home or a registered Remote."""
+        from .software import inventory, starter_recipes
+        rows = (home.remote_factory(home.host(host)).request("software_inventory")
+                if host else inventory(home.store))
+        return {"managed": rows, "starters": starter_recipes(),
+                "note": "Recorded technical evidence; revalidate before reuse."}
+
+    def plan_software_environments(tools: list, python_candidates: list[str] | None = None) -> dict:
+        """Group tools into fewest candidate environments based on declared Python and package requirements."""
+        from .environment_planning import plan_toolsets
+        return plan_toolsets(tools, python_candidates)
+
+    def software_plan(recipe: dict, host: str = "") -> dict:
+        """Validate a pinned software recipe without installing; return exact Remote worker argv."""
+        from .software import normalize, recipe_id, remote_argv
+        spec = normalize(recipe)
+        result = {"recipe": spec, "id": recipe_id(spec), "status": "planned_only"}
+        if host:
+            result.update(argv=remote_argv(home.host(host), spec),
+                          outputs=["software-receipt.json"],
+                          minimum_walltime_minutes=(spec["timeout"] + 59) // 60 + 2)
+        return result
 
     def input_status(host: str, key: str) -> dict:
         """Get a source-data registration job and immutable hash receipt."""
@@ -171,6 +205,7 @@ def create_tools(home, actions, session):
         def fieldnames(cls):
             return [f.name for f in fields(cls)]
         return {
+            "install_software": {"recipe": "normalized software_plan recipe; Home only"},
             "register_host": {"host": fieldnames(Host), "resources": fieldnames(Resources),
                               "roots": ["absolute remote paths"], "policy": {
                                   "partitions": {"partition-name": {"cpus": "int",
@@ -197,6 +232,9 @@ def create_tools(home, actions, session):
             "code_task": {"project": "id", "task_id": "id", "objective": "text",
                           "write": "bool", "model": "optional", "timeout": "seconds",
                           "skills": ["optional relevant skills"],
+                          "preflight_tests": [["reviewed sandbox test argv, up to 12 commands"]],
+                          "preflight_timeout": "seconds reserved from total code task timeout",
+                          "max_preflight_repairs": "0-3 automatic repair loops within budget",
                           "capture_entire": "false by default; per-task approval and vetted extension required"},
             "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
                               "timeout": "seconds"},
@@ -230,7 +268,7 @@ def create_tools(home, actions, session):
                                         "enabled": "true for read-only Trail review; false to revoke"},
             "allowed": sorted(ACTIONS),
         }
-    return [status, host_profile, input_status, scientific_qc_status, campaign_details, project_memory,
+    return [status, host_profile, software_inventory, plan_software_environments, software_plan, input_status, scientific_qc_status, campaign_details, project_memory,
             research_dossiers, known_projects, plotting_preferences, read_skill,
             skill_reference, list_skills, memory_domains, trail_review,
             improvement_method, task_route, agent_activity, evolution_status, propose,
@@ -271,6 +309,7 @@ def render(value):
 
 
 def chat(home, *, model, session):
+    from .forest import banner, green
     ident(session)
     if not model:
         print("Set AMAZONIA_MODEL to a configured provider:model, or use --model.", file=sys.stderr)
@@ -286,10 +325,11 @@ def chat(home, *, model, session):
     with SqliteSaver.from_conn_string(str(home.store.root / "chat.sqlite")) as cp:
         graph = create_supervisor(model, home, session, cp)
         config = {"configurable": {"thread_id": session}, "recursion_limit": 30}
+        print(banner())
         print("AMAZONIA Home. Type exit to close; remote campaigns keep their own state.")
         while True:
             try:
-                user = input("\nyou > ").strip()
+                user = input("\n" + green("you > ")).strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return 0
@@ -339,7 +379,7 @@ def chat(home, *, model, session):
                     print("Result saved locally. Ask about it or retrieve it using the relevant status tool.")
                     continue
                 reply = graph.invoke({"messages": [{"role": "user", "content": user}]}, config)
-                print("\nAMAZONIA > " + _text(reply["messages"][-1]))
+                print("\n" + green("AMAZONIA > ") + _text(reply["messages"][-1]))
                 for rec in actions.pending(session):
                     print("\n" + describe(rec))
                 if actions.pending(session):

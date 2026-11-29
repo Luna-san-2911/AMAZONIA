@@ -1,0 +1,7 @@
+**/.git
+**/.venv
+**/.env
+**/.env.*
+**/.amazonia
+**/*.secret
+**/__pycache__

@@ -37,6 +37,16 @@ def describe(record: dict) -> str:
                 rows.append("    Recovery ceilings: "
                             + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
                             + str(s["max_minutes"] or res["minutes"]) + " min")
+            if s.get("preflight_tests"):
+                pre = s["preflight_resources"]
+                rows.append("    Compute preflight: {} CPUs / {} MB / {} min".format(
+                    pre["cpus"], pre["memory_mb"], pre["minutes"]))
+                for test in s["preflight_tests"]:
+                    rows.append("    Approved preflight argv: " + json.dumps(test))
+            if s.get("software_environment"):
+                rows.append("    Validated software environment: " + s["software_environment"])
+            for rule in s.get("software_recovery", []):
+                rows.append("    Approved dependency recovery: " + json.dumps(rule, sort_keys=True))
             rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
         if payload.get("qc_plan"):
             quality = payload["qc_plan"]
@@ -82,11 +92,23 @@ def describe(record: dict) -> str:
         rows += [f"SSH alias: {host['ssh_alias']}", f"Host ID: {host['id']}",
                  f"Pinned revision: {host['revision']}",
                  f"Authorized roots: {', '.join(payload['roots'])}"]
+    elif action == "install_software":
+        recipe = payload["recipe"]
+        rows += [f"Backend: {recipe['backend']}",
+                 f"Walltime limit: {recipe['timeout']} seconds",
+                 "Target: new isolated Home software environment",
+                 "Sources: " + (", ".join(recipe["packages"]) if recipe["backend"] == "conda" else recipe["image"])]
+        for test in recipe["tests"]:
+            rows.append("    Smoke test: " + json.dumps(test))
+        rows.append("Third-party installation executes code; site policy and trust must be reviewed.")
     elif action == "code_task":
         rows += [f"Project: {payload['project']}",
                  f"Goal: {payload['objective'][:300]}",
                  f"Code edits: {'allowed in sandbox' if payload.get('write') else 'read-only'}",
                  f"Max execution: {payload.get('timeout', 600)} seconds",
+                 f"Sandbox test reserve: {payload.get('preflight_timeout', 180)} seconds" if payload.get("preflight_tests") else "No automatic preflight tests specified",
+                 "Approved preflight tests: " + json.dumps(payload.get("preflight_tests", []))[:1500],
+                 "Max automatic sandbox repairs: {}".format(payload.get("max_preflight_repairs", 1)),
                  "Entire session capture: " +
                  ("EXPLICITLY ENABLED — may create stored development transcripts"
                   if payload.get("capture_entire", False) else "OFF (default)")]
