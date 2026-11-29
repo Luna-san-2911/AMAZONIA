@@ -211,6 +211,18 @@ def run_bootstrap(root, *, requested=None, install_python=False, runner=subproce
         print('  "{}" check'.format(cli))
         print('  "{}" chat'.format(cli))
         return {'version': version_tag(version), 'environment': str(target), 'dry_run': False}
+    # An installed newer candidate may have no binary wheels. If the user
+    # explicitly allowed Python provisioning, prefer one bounded 3.12
+    # installation rather than stopping after the newer candidate fails.
+    if (install_python and os.name == 'nt' and requested is None
+            and DEFAULT not in available and not dry_run):
+        provision(DEFAULT)
+        refreshed = discover()
+        if DEFAULT not in refreshed:
+            raise BootstrapError('Python 3.12 provisioning completed without a usable interpreter')
+        return run_bootstrap(root, requested=DEFAULT, install_python=False,
+                             runner=runner, discover=discover, existing=existing,
+                             provision=provision, dry_run=dry_run)
     raise BootstrapError('None of the installed Python versions ({}) can resolve '
                          'binary agent dependencies. Use --install-python with '
                          'Python Install Manager to add a stable runtime, or '
