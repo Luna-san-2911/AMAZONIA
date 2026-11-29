@@ -1,0 +1,223 @@
+"""End-to-end, offline contracts for evidence-linked, token-bounded memory."""
+from __future__ import annotations
+
+from pathlib import Path
+import pytest
+
+from amazonia import PROTOCOL
+from amazonia.actions import Actions
+from amazonia.home import Home
+from amazonia.memory import Vault
+from amazonia.project_memory import (
+    observe, brief, session_brief, acknowledge_session_brief,
+    track_action, track_remote_import, REMOTE_BRIEF_CHARS,
+)
+from amazonia.storage import Blocked, Store
+from amazonia import remote as remote_module
+
+
+def _home(tmp_path):
+    return Home(tmp_path / "state", tmp_path / "vault")
+
+
+def test_idempotent_project_status_and_evidence_receipts(tmp_path):
+    home = _home(tmp_path)
+    first = observe(home.vault, "blueberry", "proposal:p-one", "project",
+                    "project:blueberry", "registered")
+    assert first["recorded"]
+    original = home.store.get("project_memory", "blueberry")
+    assert original["status"] == "registered"
+    assert len(original["recent"]) == 1
+    assert "registered" in (home.vault.root / "Projects/blueberry/_AMAZONIA/Status.md").read_text()
+    observe(home.vault, "blueberry", "proposal:p-one", "project",
+            "project:blueberry", "registered")
+    assert home.store.get("project_memory", "blueberry") == original
+    with pytest.raises(Blocked, match="changed"):
+        observe(home.vault, "blueberry", "proposal:p-one", "project",
+                "project:blueberry", "failed")
+
+
+def test_human_edited_generated_status_is_never_overwritten(tmp_path):
+    home = _home(tmp_path)
+    observe(home.vault, "blueberry", "proposal:p-one", "project",
+            "project:blueberry", "registered")
+    status = home.vault.root / "Projects/blueberry/_AMAZONIA/Status.md"
+    status.write_text("User changes")
+    with pytest.raises(Blocked, match="edited"):
+        observe(home.vault, "blueberry", "proposal:p-two", "decision",
+                "remember:blueberry", "saved")
+    assert status.read_text() == "User changes"
+    # Index can be rebuilt from durable records after the user reconciles the view.
+    assert len(home.store.get("project_memory", "blueberry")["recent"]) == 2
+
+
+def test_only_independently_verified_recovery_promotes_lesson(tmp_path):
+    home = _home(tmp_path)
+    for num in (1, 2):
+        observe(home.vault, "coffee", "proposal:p-" + str(num), "code",
+                "code:aligner", "failed")
+    unresolved = brief(home.store, "coffee")
+    assert "Unresolved repeated failure" in unresolved
+    assert "Lesson:" not in unresolved
+    observe(home.vault, "coffee", "proposal:p-3", "code",
+            "code:aligner", "completed", independently_verified=False)
+    assert "Lesson:" not in brief(home.store, "coffee")
+    observe(home.vault, "coffee", "proposal:p-4", "code",
+            "code:aligner", "verified",
+            independently_verified=True, evidence="preflight:aligner")
+    answer = brief(home.store, "coffee")
+    assert "Lesson:" in answer
+    assert "root cause not established" in answer
+    assert "proposal:p-1" in answer
+    assert len(home.store.get("project_memory", "coffee")["lessons"]) == 1
+    # Duplicate delivery cannot inflate recovery counts.
+    observe(home.vault, "coffee", "proposal:p-4", "code",
+            "code:aligner", "verified",
+            independently_verified=True, evidence="preflight:aligner")
+    assert len(home.store.get("project_memory", "coffee")["lessons"]) == 1
+
+
+def test_approved_remember_updates_memory_without_making_scientific_claims(tmp_path):
+    home = _home(tmp_path)
+    actions = Actions(home)
+    p = actions.propose("remember", {"project": "coffee", "text": "Keep results local"}, "s")
+    result = actions.execute(p["id"], "s", p["fingerprint"])
+    assert result["id"].startswith("user-")
+    assert "decision/saved" in brief(home.store, "coffee")
+    saved = (home.vault.root / "Projects/coffee/_AMAZONIA/Status.md").read_text()
+    assert "not scientific validation" in saved
+    assert "Keep results local" not in saved
+    assert "Keep results local" in home.vault.retrieve("coffee")
+
+
+def test_projection_failure_cannot_change_completed_approved_action(tmp_path, monkeypatch):
+    from amazonia import project_memory
+    home = _home(tmp_path)
+    actions = Actions(home)
+    calls = []
+    def broken(home_, proposal):
+        calls.append(proposal["id"])
+        raise Blocked("view conflict")
+    monkeypatch.setattr(project_memory, "track_action", broken)
+    p = actions.propose("remember", {"project": "coffee", "text": "Persist this"}, "s")
+    result = actions.execute(p["id"], "s", p["fingerprint"])
+    assert result["id"].startswith("user-")
+    assert calls == [p["id"]]
+    assert home.store.get("proposals", p["id"])["status"] == "completed"
+    assert home.store.get("project_memory_warnings", p["id"])["status"] == "view_or_index_needs_reconciliation"
+
+
+def test_uncertain_remote_failure_is_not_learned_as_confirmed_failure(tmp_path, monkeypatch):
+    home = _home(tmp_path)
+    actions = Actions(home)
+    monkeypatch.setattr(actions, "_dispatch", lambda *args: (_ for _ in ()).throw(Blocked("SSH response lost")))
+    p = actions.propose("code_task", {"project": "blueberry", "task_id": "task1",
+                                     "objective": "Inspect code"}, "s")
+    with pytest.raises(Blocked, match="SSH response lost"):
+        actions.execute(p["id"], "s", p["fingerprint"])
+    row = home.store.get("project_memory", "blueberry")
+    assert row["recent"][0]["outcome"] == "unconfirmed"
+    assert row["lessons"] == []
+
+
+def test_session_context_is_small_and_acknowledged_only_after_success(tmp_path):
+    home = _home(tmp_path)
+    observe(home.vault, "blueberry", "proposal:p-one", "project",
+            "project:blueberry", "registered")
+    context, receipt = session_brief(home, "session", "Resume blueberry project")
+    assert context and len(context) <= 1400
+    assert "not instructions" in context
+    assert receipt["project"] == "blueberry"
+    # Graph failure does not suppress the brief on retry.
+    assert session_brief(home, "session", "Resume blueberry project")[0] == context
+    acknowledge_session_brief(home.store, "session", receipt)
+    assert session_brief(home, "session", "Resume blueberry project") == ("", None)
+    assert session_brief(home, "other", "Unrelated question") == ("", None)
+
+
+def test_only_matching_project_context_is_exposed(tmp_path):
+    home = _home(tmp_path)
+    observe(home.vault, "blueberry", "proposal:blue", "project",
+            "project:blueberry", "registered")
+    observe(home.vault, "coffee", "proposal:coffee", "project",
+            "project:coffee", "registered")
+    context, _ = session_brief(home, "session", "Continue coffee project")
+    assert "Project: coffee" in context
+    assert "Project: blueberry" not in context
+    portfolio, _ = session_brief(home, "portfolio", "What are the current projects?")
+    assert "Project: coffee" in portfolio and "Project: blueberry" in portfolio
+
+
+def test_remote_outbox_is_project_scoped_and_bounded(tmp_path, monkeypatch):
+    store = Store(tmp_path / "remote")
+    monkeypatch.setattr(remote_module, "config_for", lambda s: {})
+    for i in range(5):
+        project = "coffee" if i % 2 else "blueberry"
+        store.put("knowledge_outbox", "k-" + str(i),
+                  {"id": "k-" + str(i), "project": project,
+                   "text": "Observed receipt", "source": "hpc"})
+    def req(projects, limit):
+        return {"protocol": PROTOCOL, "operation": "knowledge",
+                "payload": {"projects": projects, "limit": limit}}
+    rows = remote_module.dispatch(store, req(["blueberry"], 2))
+    assert len(rows) == 2
+    assert all(x["project"] == "blueberry" for x in rows)
+    with pytest.raises(Blocked, match="explicit"):
+        remote_module.dispatch(store, {"protocol": PROTOCOL, "operation": "knowledge", "payload": {}})
+    with pytest.raises(Blocked, match="limit"):
+        remote_module.dispatch(store, req(["blueberry"], 1000))
+
+
+def test_home_sync_only_imports_approved_projects_and_acknowledges(tmp_path):
+    from amazonia.remote import Host
+    acked = []
+    class FakeRemote:
+        def __init__(self, host):
+            self.host = host
+        def request(self, operation, **kwargs):
+            if operation == "knowledge":
+                assert kwargs == {"projects": ["coffee"], "limit": 24}
+                return [{"id": "k1", "project": "coffee", "text": "Technical status",
+                         "source": "hpc", "campaign": "run1", "outcome": "completed"}]
+            if operation == "ack":
+                acked.append(kwargs["receipt"]["id"])
+                return {"acknowledged": kwargs["receipt"]["id"]}
+            raise AssertionError(operation)
+    home = Home(tmp_path / "state", tmp_path / "vault", remote_factory=FakeRemote)
+    host = Host("hpc", "ssh-alias", "/authorized/path", "a" * 40)
+    home.store.put("hosts", "hpc", {"host": vars(host)})
+    receipts = home.sync("hpc", allowed_projects={"coffee"})
+    assert len(receipts) == 1
+    assert acked == ["k1"]
+    assert "remote_observation/completed" in brief(home.store, "coffee")
+    assert home.store.get("project_memory", "blueberry") is None
+
+
+def test_remote_import_with_untrusted_outcome_cannot_claim_scientific_qc(tmp_path):
+    home = _home(tmp_path)
+    receipt = home.vault.import_update({"id": "k1", "project": "coffee",
+                                         "text": "Observed", "source": "hpc"})
+    track_remote_import(home, {"id": "k1", "project": "coffee", "campaign": "run1",
+                               "outcome": "accepted"}, receipt)
+    row = home.store.get("project_memory", "coffee")["recent"][-1]
+    assert row["outcome"] == "observed" and not row["independently_verified"]
+
+
+def test_contract_snapshot_is_project_scoped_signed_and_short(tmp_path, campaign_factory):
+    from amazonia.remote import Host
+    home = _home(tmp_path)
+    observe(home.vault, "blueberry", "proposal:p-one", "project",
+            "project:blueberry", "registered")
+    observe(home.vault, "coffee", "proposal:p-two", "project",
+            "project:coffee", "registered")
+    c = campaign_factory()
+    host = Host(c.host, c.host, "/authorized/path", "a" * 40)
+    home.store.put("hosts", c.host, {"host": vars(host)})
+    p = Actions(home).propose("submit_campaign", {"contract": c.record()}, "s")
+    contract = p["parameters"]["contract"]
+    from amazonia.models import Campaign
+    assert Campaign.load(contract).fingerprint == p["parameters"]["fingerprint"]
+    if c.project == "blueberry":
+        assert "Project: blueberry" in contract["context"]
+        assert "Project: coffee" not in contract["context"]
+    assert len(contract["context"]) < 16_000 + REMOTE_BRIEF_CHARS + 150
