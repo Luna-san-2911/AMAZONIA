@@ -118,3 +118,29 @@ def test_unknown_provider_or_missing_local_models_fails_cleanly(tmp_path, monkey
     from amazonia.onboarding import model_list
     with pytest.raises(Blocked):
         model_list(tmp_path, "evil")
+
+def test_setup_uses_neutral_provider_prompt(tmp_path, monkeypatch):
+    class Interactive(io.StringIO):
+        def isatty(self): return True
+    monkeypatch.setattr("sys.stdin", Interactive())
+    from amazonia.storage import write_json
+    write_json(config_path(tmp_path), {"model": "openai:gpt-4o-mini"})
+    prompts = []
+    def fake_input(prompt):
+        prompts.append(prompt)
+        return ["ollama-local", "llama3.2"][len(prompts)-1]
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr("amazonia.onboarding.available_models", lambda provider: [])
+    assert setup(tmp_path) == 0
+    assert prompts[0] == "Provider: "
+    assert read_json(config_path(tmp_path)) == {"model": "ollama-local:llama3.2"}
+
+
+def test_setup_blank_provider_never_defaults_to_openai(tmp_path, monkeypatch):
+    class Interactive(io.StringIO):
+        def isatty(self): return True
+    monkeypatch.setattr("sys.stdin", Interactive())
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    with pytest.raises(Blocked, match="Choose a provider"):
+        setup(tmp_path)
+    assert not config_path(tmp_path).exists()
