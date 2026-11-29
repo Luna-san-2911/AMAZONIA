@@ -7,7 +7,7 @@ import pytest
 
 from amazonia.campaign import Runner, approve
 from amazonia.models import Campaign, Resources
-from amazonia.preflight import tests_digest as preflight_digest, runtime_key
+from amazonia.preflight import tests_digest as preflight_digest, runtime_key, run_step_preflight
 from amazonia.storage import Blocked
 from amazonia.capacity import active_count
 
@@ -125,3 +125,56 @@ def test_unknown_scheduler_blocks_preflight_admission(runtime, campaign_factory)
     with pytest.raises(Blocked, match="accounting unresolved"):
         runner.tick()
     assert not rec["attempts"]
+
+
+
+def test_actual_compute_worker_emits_bound_receipt(runtime, campaign_factory, monkeypatch):
+    from amazonia.process import Result
+    import amazonia.preflight as preflight_module
+    store, scheduler, config, _ = runtime
+    c = build(campaign_factory, name="worker-check")
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    runner.tick()
+    check = runner.state["steps"]["prepare"]["preflights"][0]
+    monkeypatch.chdir(check["work"])
+    monkeypatch.setenv("SLURM_JOB_ID", check["job_id"])
+    monkeypatch.setenv("SLURM_JOB_NAME", check["name"])
+    monkeypatch.setattr(preflight_module, "run",
+                        lambda argv, **kwargs: Result(0, "Python 3.11", ""))
+    receipt = run_step_preflight(store, c.id, "prepare")
+    assert receipt["passed"] is True
+    assert receipt["checks"][0]["exit_code"] == 0
+    assert json.loads((Path(check["work"]) / "preflight-receipt.json").read_text()) == receipt
+    scheduler.finish(check["job_id"])
+    runner.tick()
+    assert len(runner.state["steps"]["prepare"]["attempts"]) == 1
+
+
+def test_preflight_recovers_approved_missing_module_before_production(runtime, campaign_factory):
+    from amazonia.dependency_recovery import normalize_rules
+    from amazonia.models import Step
+    store, scheduler, config, _ = runtime
+    base = build(campaign_factory, name="recover-before-production")
+    rule = {"missing": ["samtools"], "modules": ["samtools/1.21"],
+            "tests": [["samtools", "--version"]]}
+    step = replace(base.steps[0], max_attempts=2, software_recovery=[rule])
+    c = replace(base, steps=[step])
+    approve(store, c, config["roots"])
+    runner = Runner(store, c, config, scheduler)
+    runner.tick()
+    rec = runner.state["steps"]["prepare"]
+    first = rec["preflights"][0]
+    (Path(first["work"]) / ".amazonia-preflight.log").write_text("samtools: command not found\n")
+    scheduler.finish(first["job_id"], "FAILED", "127:0")
+    assert runner.tick() == "running"
+    assert len(rec["preflights"]) == 2
+    assert not rec["attempts"]
+    second = rec["preflights"][1]
+    assert second["runtime"]["recovery"] == 0
+    (Path(second["work"]) / "preflight-receipt.json").write_text(
+        json.dumps(passed_receipt(c, runner, second)))
+    scheduler.finish(second["job_id"])
+    runner.tick()
+    assert len(rec["attempts"]) == 1
+    assert "_recover_dependency" in (Path(rec["attempts"][0]["work"]) / ".amazonia-job.sh").read_text()
