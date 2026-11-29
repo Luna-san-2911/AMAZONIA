@@ -481,7 +481,7 @@ def summary(store: Store, *, scheduler: Slurm | None = None):
                        "updated_at": state.get("updated_at"), "reason": state.get("reason"),
                        "controller": latest, "controller_status": controller_status,
                        "job_count": sum(len(s["attempts"]) for s in state["steps"].values()),
-                       "active_steps": sum(s["status"] == "active" for s in state["steps"].values())})
+                       "active_steps": sum(s["status"] in {"active", "preflight_active"} for s in state["steps"].values())})
     return {"host": config["id"], "observed_at": time.time(), "campaigns": result,
             "profile_observed_at": store.get("host", "profile", {}).get("observed_at")}
 
