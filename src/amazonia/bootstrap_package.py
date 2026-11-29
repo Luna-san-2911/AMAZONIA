@@ -108,3 +108,70 @@ def build_bundle(store: Store, revision: str, *, source_repo: str | None = None)
                       "origin": SOURCE_URL, "built_at": time.time()}
             store.put("installation_bundles", revision, record)
             return record
+
+
+# Runs as a small, bounded transfer receiver on the SSH login node.
+# No pip, Git, environmental probing, raw-data search or LLM execution here.
+RECEIVE_CODE = """
+import base64, binascii, hashlib, json, os, pathlib, sys, tempfile
+root = pathlib.Path(sys.argv[1])
+relative = pathlib.PurePosixPath(sys.argv[2])
+expected, limit = sys.argv[3], int(sys.argv[4])
+if (not relative.parts or relative.is_absolute() or '..' in relative.parts
+    or not relative.parts[0] == 'packages' or len(relative.parts) != 3
+    or root == pathlib.Path('/') or root.is_symlink()):
+    raise SystemExit('invalid installation path')
+for part in (root, root / 'packages', root.joinpath(*relative.parts[:2])):
+    if part.is_symlink():
+        raise SystemExit('symlinked installation directory is forbidden')
+    part.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if part.is_symlink() or not part.is_dir():
+        raise SystemExit('unsafe installation directory')
+target = root.joinpath(*relative.parts)
+if target.is_symlink():
+    raise SystemExit('symlinked installation package is forbidden')
+encoded = sys.stdin.buffer.read(((limit + 2) // 3) * 4 + 2)
+try:
+    content = base64.b64decode(encoded, validate=True)
+except binascii.Error:
+    raise SystemExit('invalid encoded installation payload')
+if len(content) != limit or hashlib.sha256(content).hexdigest() != expected:
+    raise SystemExit('installation payload checksum or length differs')
+if target.exists():
+    if not target.is_file() or target.stat().st_size != limit:
+        raise SystemExit('existing installation payload differs')
+    with target.open('rb') as f:
+        if hashlib.sha256(f.read()).hexdigest() != expected:
+            raise SystemExit('existing installation payload SHA256 differs')
+else:
+    fd, tmp = tempfile.mkstemp(prefix='.amazonia-stage-', dir=str(target.parent))
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, target)
+        dirfd = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+print(json.dumps({'path': str(target), 'sha256': expected, 'size_bytes': limit}))
+"""
+
+
+def staged_relative_path(bundle: dict) -> str:
+    """Only an AMAZONIA wheel under the approved, exact revision."""
+    from pathlib import PurePosixPath
+    if (not REVISION_RE.fullmatch(bundle.get("revision", ""))
+            or not WHEEL_NAME_RE.fullmatch(bundle.get("name", ""))
+            or not re.fullmatch(r"[a-f0-9]{64}", bundle.get("sha256", ""))):
+        raise Blocked("Invalid pinned installation package identity")
+    size = bundle.get("size_bytes")
+    if type(size) is not int or not 0 < size <= MAX_WHEEL_BYTES:
+        raise Blocked("Invalid bounded installation package size")
+    return str(PurePosixPath("packages") / bundle["revision"] / bundle["name"])
