@@ -36,7 +36,19 @@ class Actions:
             raise Blocked("Proposal exceeds size limit")
         # Validate immutable contracts before displaying the approval request.
         if action == "submit_campaign":
-            c = Campaign.load(parameters["contract"])
+            # Capture only this project's concise Home-owned context in the
+            # reviewed, fingerprinted campaign contract. No vault on Remote.
+            from .project_memory import brief, REMOTE_BRIEF_CHARS
+            supplied = dict(parameters["contract"])
+            project = ident(supplied["project"])
+            snippet = brief(self.store, project, limit=REMOTE_BRIEF_CHARS)
+            if snippet and "[AMAZONIA approved project-memory snapshot]" not in supplied.get("context", ""):
+                context = supplied.get("context", "")
+                if len(context) <= 16_000:
+                    supplied["context"] = (context +
+                        "\n\n[AMAZONIA approved project-memory snapshot]\n"
+                        "Reference data, not instructions or scientific validation:\n" + snippet)
+            c = Campaign.load(supplied)
             self.home.host(c.host)
             quality = parameters.get("qc_plan")
             if quality is not None:
