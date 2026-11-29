@@ -82,6 +82,15 @@ def describe(record: dict) -> str:
         rows += [f"SSH alias: {host['ssh_alias']}", f"Host ID: {host['id']}",
                  f"Pinned revision: {host['revision']}",
                  f"Authorized roots: {', '.join(payload['roots'])}"]
+    elif action == "install_software":
+        recipe = payload["recipe"]
+        rows += [f"Backend: {recipe['backend']}",
+                 f"Walltime limit: {recipe['timeout']} seconds",
+                 "Target: new isolated Home software environment",
+                 "Sources: " + (", ".join(recipe["packages"]) if recipe["backend"] == "conda" else recipe["image"])]
+        for test in recipe["tests"]:
+            rows.append("    Smoke test: " + json.dumps(test))
+        rows.append("Third-party installation executes code; site policy and trust must be reviewed.")
     elif action == "code_task":
         rows += [f"Project: {payload['project']}",
                  f"Goal: {payload['objective'][:300]}",
