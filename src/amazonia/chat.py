@@ -324,11 +324,12 @@ def chat(home, *, model, session):
     # This database belongs on Home's local filesystem, not a shared cluster FS.
     from .providers import make_model
     resolved_model = make_model(model)
+    home.active_model = model
     with SqliteSaver.from_conn_string(str(home.store.root / "chat.sqlite")) as cp:
         graph = create_supervisor(resolved_model, home, session, cp)
         config = {"configurable": {"thread_id": session}, "recursion_limit": 30}
         print(banner())
-        print("AMAZONIA Home. Type exit to close; remote campaigns keep their own state.")
+        print("AMAZONIA Home. /ssh-setup, /ssh-list, /ssh-connect ALIAS, /ssh-disconnect ALIAS; exit to close.")
         while True:
             try:
                 user = input("\n" + green("you > ")).strip()
@@ -341,6 +342,13 @@ def chat(home, *, model, session):
                 continue
             try:
                 # No model calls for status inventory or approval decisions.
+                if user == "/ssh-setup":
+                    from .ssh_sessions import setup_ssh
+                    setup_ssh(home.store, sessions=home.ssh_sessions)
+                    continue
+                if user == "/ssh-list":
+                    print(render(home.ssh_sessions.inventory()))
+                    continue
                 if user.startswith("/ssh-connect "):
                     home.ssh_sessions.connect(user.split(maxsplit=1)[1])
                     print("SSH session authenticated; reused until disconnected or expired.")

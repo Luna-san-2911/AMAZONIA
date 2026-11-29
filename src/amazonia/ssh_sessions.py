@@ -38,7 +38,7 @@ class SSHProfile:
             raise ValueError("Use an absolute path to your existing private key")
 
 
-def setup_ssh(store: Store):
+def setup_ssh(store: Store, *, sessions=None):
     """Register only metadata; never generate, copy or upload a private key."""
     if not sys.stdin.isatty():
         raise Blocked("SSH setup requires a human-operated terminal")
@@ -60,16 +60,16 @@ def setup_ssh(store: Store):
             raise Blocked("This alias belongs to a registered Remote; use a new alias or migrate explicitly")
         if input("Replace this unused SSH profile? [y/N] ").strip().lower() != "y":
             raise Blocked("Profile unchanged")
-    connection = SSHSessions(store)
-    try:
-        connection.connect_profile(profile)
-        reply = connection.request(alias, ["whoami"], profile=profile)
-        if reply.code or reply.stdout.strip() != profile.username:
-            raise Blocked("SSH user verification failed")
-        store.put("ssh_profiles", alias, asdict(profile))
-    finally:
-        connection.close()
-    print("SSH profile verified. In chat, type /ssh-connect " + alias + " before registering the Remote.")
+    # Standalone setup cannot retain a live MFA transport after it exits.
+    # Save metadata, and authenticate once inside the active chat.
+    if not old and any(row["host"]["ssh_alias"] == alias for row in store.items("hosts")):
+        raise Blocked("Alias already belongs to a legacy Remote; use explicit host migration")
+    store.put("ssh_profiles", alias, asdict(profile))
+    if sessions is not None:
+        sessions.connect(alias)
+        print("SSH profile saved and authenticated for this chat.")
+    else:
+        print("SSH profile saved (not authenticated). In chat, type /ssh-connect " + alias)
     return 0
 
 
@@ -218,7 +218,29 @@ class SSHSessions:
         profile = self.profile(alias)
         if not profile:
             raise Blocked("Run amazonia setup ssh to register this alias first")
+        current = self.sessions.get(alias)
+        if current and current[0] == profile and current[1].is_active() and current[1].is_authenticated():
+            return
         self.connect_profile(profile)
+        try:
+            reply = self.request(alias, ["whoami"])
+            if reply.code or reply.stdout.strip() != profile.username:
+                raise Blocked("SSH user verification failed")
+        except BaseException:
+            self.disconnect(alias)
+            raise
+
+    def inventory(self):
+        rows = []
+        for raw in self.store.items("ssh_profiles"):
+            profile = SSHProfile(**raw)
+            current = self.sessions.get(profile.alias)
+            active = bool(current and current[0] == profile and current[1].is_active()
+                          and current[1].is_authenticated())
+            rows.append({"alias": profile.alias, "hostname": profile.hostname,
+                         "username": profile.username, "port": profile.port,
+                         "auth": profile.auth, "connected": active})
+        return rows
 
     def disconnect(self, alias):
         old = self.sessions.pop(alias, None)

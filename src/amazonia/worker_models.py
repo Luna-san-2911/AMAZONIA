@@ -1,7 +1,6 @@
 """Bind approved worker models to Home's provider; keys never enter records."""
 from __future__ import annotations
 
-import os
 from .providers import KEYS, parse_model, read_credential, CLOUD_URL, LOCAL_URL
 from .storage import Blocked, write_json
 
@@ -40,8 +39,7 @@ def approved_default(state, selection=None):
     from .onboarding import load_home
     if selection:
         parse_model(selection)
-        return selection
-    value = load_home(state)
+    value = load_home(state, selection)
     if not value:
         raise Blocked("Select a model with amazonia setup")
     return value
