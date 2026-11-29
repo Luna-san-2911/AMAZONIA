@@ -1,0 +1,142 @@
+"""Unified setup tests: provider authentication stays in trusted CLIs."""
+import io
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from amazonia import account_setup
+from amazonia.storage import Store, write_json
+from amazonia.onboarding import config_path
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", Terminal())
+
+
+def test_existing_model_skips_reconfiguration_and_runs_remaining_steps(
+        tmp_path, monkeypatch, terminal):
+    write_json(config_path(tmp_path), {"model": "ollama-cloud:glm-5.3-flash"})
+    prompts = []
+    monkeypatch.setattr(account_setup, "_yes", lambda prompt, default=False: (
+        prompts.append(prompt) or False))
+    monkeypatch.setattr("amazonia.onboarding.setup",
+                        lambda state: pytest.fail("existing model should be preserved"))
+    calls = []
+    for name in ("obsidian", "github", "entire"):
+        monkeypatch.setattr(account_setup, name, lambda state, interactive, n=name:
+                            calls.append(n) or "skipped")
+    assert account_setup.all_accounts(tmp_path) == 0
+    assert calls == ["obsidian", "github", "entire"]
+    assert prompts == ["Change the AI provider/model?"]
+
+
+def test_first_run_configures_model_then_accounts(tmp_path, monkeypatch, terminal):
+    calls = []
+    def configure(state):
+        calls.append("model")
+        write_json(config_path(state), {"model": "ollama-local:llama3.2"})
+    monkeypatch.setattr("amazonia.onboarding.setup", configure)
+    for name in ("obsidian", "github", "entire"):
+        monkeypatch.setattr(account_setup, name, lambda state, interactive, n=name:
+                            calls.append(n) or "skipped")
+    assert account_setup.all_accounts(tmp_path) == 0
+    assert calls == ["model", "obsidian", "github", "entire"]
+
+
+def test_no_gh_does_not_block_remaining_setup(tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: None)
+    assert account_setup.github(tmp_path).startswith("pending")
+    assert account_setup.entire(tmp_path).startswith("pending")
+    assert not (tmp_path / "home-config.json").exists()
+
+
+def test_github_uses_browser_login_and_verifies_status(tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: "/bin/gh")
+    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kwargs: True)
+    calls = []
+    def run(args, *, timeout=600, quiet=False):
+        calls.append((args, quiet))
+        return len(calls) > 1
+    monkeypatch.setattr(account_setup, "_run", run)
+    assert account_setup.github(tmp_path) == "connected"
+    assert calls == [(["/bin/gh", "auth", "status"], True),
+                     (["/bin/gh", "auth", "login", "--web"], False),
+                     (["/bin/gh", "auth", "status"], True)]
+
+
+def test_github_does_not_invoke_login_without_opt_in(tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: "/bin/gh")
+    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kwargs: False)
+    commands = []
+    monkeypatch.setattr(account_setup, "_run",
+                        lambda argv, **kw: commands.append(argv) or False)
+    assert account_setup.github(tmp_path) == "not connected"
+    assert commands == [["/bin/gh", "auth", "status"]]
+
+
+def test_obsidian_local_mode_without_account(tmp_path, monkeypatch, terminal):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
+    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: False)
+    monkeypatch.setattr(account_setup, "_available",
+                        lambda name: pytest.fail("local notes do not need ob"))
+    assert account_setup.obsidian(tmp_path) == "local-only"
+
+
+def test_obsidian_login_does_not_enable_sync(tmp_path, monkeypatch, terminal):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
+    choices = iter([False, True])
+    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: next(choices))
+    monkeypatch.setattr(account_setup, "_available", lambda name: "/usr/bin/ob")
+    calls = []
+    monkeypatch.setattr(account_setup, "_run",
+                        lambda argv, **kw: calls.append(argv) or True)
+    assert account_setup.obsidian(tmp_path) == "connected: sync not enabled"
+    assert calls == [["/usr/bin/ob", "login"], ["/usr/bin/ob", "sync-list-remote"]]
+
+
+def test_entire_only_logs_in_if_explicitly_approved(tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: "/usr/bin/entire")
+    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: True)
+    calls = []
+    monkeypatch.setattr(account_setup, "_run",
+                        lambda argv, **kw: calls.append(argv) or True)
+    assert account_setup.entire(tmp_path) == "login completed; project not enabled"
+    assert calls == [["/usr/bin/entire", "login"]]
+
+
+def test_external_process_never_uses_shell_or_captures_secrets(monkeypatch):
+    calls = []
+    monkeypatch.setattr(account_setup.subprocess, "run",
+                        lambda argv, **kw: calls.append((argv, kw))
+                        or SimpleNamespace(returncode=0))
+    assert account_setup._run(["gh", "auth", "login", "--web"])
+    assert calls[0][1]["check"] is False
+    assert "shell" not in calls[0][1]
+    assert "capture_output" not in calls[0][1]
+    assert "input" not in calls[0][1]
+
+
+def test_cli_dispatches_unified_and_individual_setup(tmp_path, monkeypatch):
+    from amazonia import cli
+    calls = []
+    monkeypatch.setattr(account_setup, "all_accounts",
+                        lambda state: calls.append("all") or 0)
+    monkeypatch.setattr(account_setup, "github",
+                        lambda state: calls.append("github") or "connected")
+    for extra, expected in (("", "all"), (" github", "github")):
+        monkeypatch.setattr(sys, "argv", ["amazonia", "setup", *extra.strip().split()] if extra else
+                            ["amazonia", "setup"])
+        assert cli.main() == 0
+        assert calls.pop() == expected
