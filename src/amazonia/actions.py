@@ -17,7 +17,7 @@ from .remote import Host
 ACTIONS = {
     "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
-    "code_task", "test_worktree", "preview_worktree", "publish_worktree",
+    "code_task", "test_worktree", "preview_worktree", "publish_worktree", "install_software",
     "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
 }
@@ -47,6 +47,11 @@ class Actions:
                 quality = plan.record()
             parameters = {"contract": c.record(), "fingerprint": c.fingerprint,
                           "qc_plan": quality}
+        elif action == "install_software":
+            from .software import normalize
+            if set(parameters) != {"recipe"}:
+                raise ValueError("Local software installation requires exactly one recipe")
+            parameters = {"recipe": normalize(parameters["recipe"])}
         elif action == "code_task":
             for name in ("write", "capture_entire"):
                 if name in parameters and type(parameters[name]) is not bool:
@@ -185,6 +190,9 @@ class Actions:
             return self.home.remember(p["project"], p["text"])
         if action == "set_visualization":
             return set_preferences(self.store, p["values"])
+        if action == "install_software":
+            from .software import install
+            return install(self.store, p["recipe"])
         if action == "code_task":
             from .skills import skill, preferences
             task = dict(p)
