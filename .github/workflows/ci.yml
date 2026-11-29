@@ -42,17 +42,22 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - name: Install agent, evolution, packaging and static-check dependencies
+      - name: Install agent, packaging and static-check dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[agents,evolution,test]"
+          python -m pip install -e ".[agents,test]"
           python -m pip install build "ruff==0.14.9"
           npm install --global @earendil-works/pi-coding-agent@1.7.0
-      - name: Agent and evolution integration checks
+      - name: Agent integration checks
         run: |
           python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
-          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_evolution.py
-          python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
+          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py
+      - name: Evolution integration in separate environment
+        run: |
+          python -m venv .evolution-ci
+          .evolution-ci/bin/python -m pip install -e ".[evolution,test]"
+          .evolution-ci/bin/python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
+          .evolution-ci/bin/python -m pytest -q tests/test_evolution.py
       - name: Build wheel and source distribution
         run: python -m build --wheel --sdist
       - name: Confirm packaged skills
