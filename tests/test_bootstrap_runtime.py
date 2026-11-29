@@ -120,3 +120,28 @@ def test_explicit_version_never_switches_silently(tmp_path):
             tmp_path, requested=(3, 12),
             discover=lambda: {(3, 12): "python312", (3, 11): "python311"},
             existing=lambda p: (3, 12) if p.exists() else None, runner=fake_run)
+
+
+def test_explicit_windows_provisioning_after_binary_failure(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='test'")
+    monkeypatch.setattr(bootstrap, "os", SimpleNamespace(name="nt"))
+    found = {(3, 14): "python314"}
+    created = {}
+    def provision(version):
+        assert version == (3, 12)
+        found[version] = "python312"
+    def fake_run(argv, **kwargs):
+        if argv[1:3] == ["-m", "venv"]:
+            path = Path(argv[-1])
+            path.mkdir()
+            created[path.name] = (3, 12) if "312" in path.name else (3, 14)
+        if "--dry-run" in argv and ".amazonia-home" in str(argv[0]) and "312" not in str(argv[0]):
+            return SimpleNamespace(returncode=1)
+        return SimpleNamespace(returncode=0)
+    result = bootstrap.run_bootstrap(
+        tmp_path, install_python=True, runner=fake_run,
+        discover=lambda: found, existing=lambda p: created.get(Path(p).name),
+        provision=provision)
+    assert result["version"] == "3.12"
+    assert (tmp_path / ".amazonia-home").is_dir()
+    assert (tmp_path / ".amazonia-home-py312").is_dir()
