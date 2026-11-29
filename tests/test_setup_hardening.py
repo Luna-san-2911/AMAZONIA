@@ -131,3 +131,47 @@ def test_version_report_uses_installed_interpreter(monkeypatch):
 ])
 def test_cross_platform_install_targets(platform, arch, expected):
     assert managed_clients.platform_id(platform, arch) == expected
+
+
+def test_interrupted_managed_release_recovers_verified_previous_binary(tmp_path, monkeypatch):
+    """Prior executable is restored before a new release is considered."""
+    monkeypatch.setattr(managed_clients, "platform_id", lambda: ("linux", "amd64"))
+    target = tmp_path / "runtime" / "clients" / "gh-v2.106.0" / "gh"
+    target.parent.mkdir(parents=True)
+    previous = target.with_name("gh.previous")
+    previous.write_bytes(b"prior-valid-binary")
+    monkeypatch.setattr(managed_clients, "_verified_program",
+                        lambda argv, **kwargs: argv[0] == str(previous)
+                        or (argv[0] == str(target) and target.read_bytes() == b"prior-valid-binary"))
+    monkeypatch.setattr(managed_clients, "_download_verified",
+                        lambda *a: pytest.fail("A valid rollback must avoid downloading"))
+    assert managed_clients._install_release(tmp_path, "gh") == [str(target)]
+    assert target.read_bytes() == b"prior-valid-binary"
+    assert not previous.exists()
+
+
+def test_optional_accounts_survive_provider_configuration_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", Terminal())
+    monkeypatch.setattr("amazonia.onboarding.setup",
+                        lambda state: (_ for _ in ()).throw(Blocked("provider unavailable")))
+    calls = []
+    for name in ("obsidian", "github", "entire"):
+        monkeypatch.setattr(account_setup, name,
+                            lambda state, interactive, name=name: calls.append(name) or "skipped")
+    assert account_setup.all_accounts(tmp_path) == 0
+    assert calls == ["obsidian", "github", "entire"]
+    assert "provider unavailable" in capsys.readouterr().out
+
+
+def test_live_check_offline_mode_remains_network_free(tmp_path, monkeypatch):
+    monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
+    monkeypatch.setattr("amazonia.installation.component_status", lambda state: {})
+    monkeypatch.setattr(onboarding, "load_home", lambda *args: "ollama-local:llama3.2")
+    monkeypatch.setattr(onboarding, "importlib",
+                        SimpleNamespace(import_module=lambda name: object()))
+    monkeypatch.setattr(onboarding.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(onboarding.subprocess, "run",
+                        lambda *args, **kw: SimpleNamespace(returncode=0))
+    monkeypatch.setattr(live_check, "_request",
+                        lambda *args, **kw: pytest.fail("Offline check made a live request"))
+    assert onboarding.check(tmp_path) == 0
