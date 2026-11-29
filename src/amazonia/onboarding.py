@@ -50,6 +50,38 @@ def choose_model(provider: str, previous: str = "") -> str:
     parse_model(provider + ":" + model)
     return model
 
+def ensure_credential(provider: str) -> bool:
+    """Repair missing provider credentials; never show or persist the secret."""
+    key = KEYS.get(provider)
+    if not key:
+        return True
+    existing = read_credential(provider)
+    if existing:
+        source = "environment variable" if os.environ.get(key) else "operating system credential vault"
+        print(f"{key} already configured via {source}; the value is hidden.")
+        if os.environ.get(key):
+            print("To change this key, update the environment variable outside AMAZONIA.")
+            print("Reusing the existing key for this setup.")
+        elif input("Replace the saved API key? [y/N]: ").strip().lower() in {"y", "yes"}:
+            replacement = getpass.getpass(f"New {key}: ").strip()
+            if not replacement:
+                print("Existing credential preserved; replacement was empty.")
+            else:
+                save_credential(provider, replacement)
+                print(f"{key} updated in the operating system credential vault.")
+        else:
+            print(f"{key} reused without modifying it.")
+        return True
+    print(f"{key} is missing for {provider}.")
+    supplied = getpass.getpass(f"Enter {key} (input hidden; Enter to defer): ").strip()
+    if not supplied:
+        print(f"{key} remains missing. Cloud model execution is unavailable.")
+        return False
+    save_credential(provider, supplied)
+    print(f"{key} securely saved in the operating system credential vault.")
+    return True
+
+
 def setup(state):
     if not sys.stdin.isatty():
         raise Blocked("Setup requires an interactive terminal")
@@ -69,31 +101,8 @@ def setup(state):
         if provider not in PROVIDERS:
             raise Blocked("Unsupported provider. Choose: " + ", ".join(PROVIDERS))
         specified_name = ""
-    key = KEYS.get(provider)
-    if key:
-        existing = read_credential(provider)
-        if existing:
-            source = ("environment variable" if os.environ.get(key)
-                      else "operating system credential vault")
-            print(f"{key} already configured via {source}; the value is hidden.")
-            if os.environ.get(key):
-                print("To change this key, update the environment variable outside AMAZONIA.")
-                print("Reusing the existing key for this setup.")
-            elif input("Replace the saved API key? [y/N]: ").strip().lower() in {"y", "yes"}:
-                replacement = getpass.getpass(f"New {key}: ").strip()
-                if not replacement:
-                    raise Blocked("No replacement key entered; existing credential was not changed")
-                save_credential(provider, replacement)
-                print(f"{key} updated in the operating system credential vault.")
-            else:
-                print(f"{key} reused without modifying it.")
-        else:
-            supplied = getpass.getpass(f"{key} (leave blank only if using a separate environment variable): ").strip()
-            if supplied:
-                save_credential(provider, supplied)
-                print(f"{key} securely saved in the operating system credential vault.")
-            else:
-                raise Blocked(f"{key} is missing. Configure it before selecting this cloud provider.")
+    if not ensure_credential(provider):
+        raise Blocked(f"{KEYS[provider]} missing; model selection was not changed.")
     previous = specified_name or (current_name if provider == current_provider else "")
     name = specified_name or choose_model(provider, previous)
     selected = provider + ":" + name
@@ -132,7 +141,9 @@ def switch_model(state, selected):
     print(f"Selected model: {selected} (new chat sessions use this default)")
     return 0
 
-def check(state, model=None):
+def check(state, model=None, *, live=False, inference=False):
+    if inference and not live:
+        raise Blocked("Inference verification requires --live and explicit consent.")
     selected = load_home(state, model)
     failures = []
     for name in ("deepagents", "langgraph.checkpoint.sqlite"):
@@ -189,5 +200,19 @@ def check(state, model=None):
         if missing:
             failures.append(component)
         print(f"{'FAIL' if missing else 'INFO'}  {component}: {status}")
-    print("Offline only; cloud credentials, local server, tool support, and HPC unverified.")
+    if live:
+        if not selected:
+            failures.append("live model")
+            print("FAIL  Cannot verify provider without a selected model")
+        else:
+            from .live_check import verify_model
+            try:
+                result = verify_model(selected, inference=inference)
+                prefix = "INFO" if selected.startswith("ollama-cloud:") and not inference else "PASS"
+                print(prefix + "  " + result)
+            except Blocked as exc:
+                failures.append("live model")
+                print("FAIL  " + str(exc))
+    else:
+        print("Offline only; cloud credentials, local server, tool support, and HPC unverified.")
     return int(bool(failures))
