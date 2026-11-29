@@ -203,19 +203,23 @@ def all_accounts(state):
             else:
                 print(key + " is not yet configured; reconfigure the AI provider.")
     change_model = not selected or _yes("Change the AI provider/model?")
-    if change_model:
-        print("\n[1/4] AI provider")
-        setup_model(state)
-        steps["AI provider"] = "configured"
-    else:
-        from .onboarding import ensure_credential
-        provider, _ = parse_model(selected)
-        if provider in KEYS and not read_credential(provider):
-            print("Recovering missing credential for the selected model.")
-            steps["AI provider"] = ("configured" if ensure_credential(provider)
-                                    else "pending: API key missing")
+    try:
+        if change_model:
+            print("\n[1/4] AI provider")
+            setup_model(state)
+            steps["AI provider"] = "configured"
         else:
-            steps["AI provider"] = "already configured"
+            from .onboarding import ensure_credential
+            provider, _ = parse_model(selected)
+            if provider in KEYS and not read_credential(provider):
+                print("Recovering missing credential for the selected model.")
+                steps["AI provider"] = ("configured" if ensure_credential(provider)
+                                        else "pending: API key missing")
+            else:
+                steps["AI provider"] = "already configured"
+    except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+        steps["AI provider"] = "pending: " + str(exc)
+        print("AI provider setup incomplete; continuing with optional accounts.")
     print("\n[2/4] Obsidian")
     try:
         steps["Obsidian"] = obsidian(state, interactive=True)
