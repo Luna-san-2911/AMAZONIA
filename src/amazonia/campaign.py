@@ -389,13 +389,18 @@ class Runner:
             self.save("waiting_dependency")
             return self.state["status"]
         self.registry.reserve(self.c)
+        # Observe preflights before dispatching production work.
+        for step in self.c.steps:
+            rec = self.state["steps"].setdefault(step.id, {"status": "pending", "attempts": []})
+            if rec["status"] == "preflight_active":
+                self.poll_preflight(step, rec)
         # Poll existing jobs first, including when an independent branch failed.
         for step in self.c.steps:
             rec = self.state["steps"].setdefault(step.id, {"status": "pending", "attempts": []})
             if rec["status"] == "active":
                 self.poll(step, rec)
         records = self.state["steps"]
-        active = sum(r["status"] == "active" for r in records.values())
+        active = sum(r["status"] in {"active", "preflight_active"} for r in records.values())
         if all(r["status"] == "complete" for r in records.values()):
             self.save("technical_complete")
             self.registry.release(self.c, verified_terminal=True)
@@ -419,8 +424,16 @@ class Runner:
             if any(records[d]["status"] != "complete" for d in step.depends):
                 continue
             resources = Resources(**rec["next_resources"]) if rec["status"] == "retry" else step.resources
-            self.submit(step, rec, resources)
-            if rec["status"] == "active":
+            if step.preflight_tests:
+                from .preflight import receipt_matches
+                check = (rec.get("preflights") or [None])[-1]
+                if not check or not receipt_matches(self.c, step, rec, check, rec.get("verified_preflight")):
+                    self.submit_preflight(step, rec)
+                else:
+                    self.submit(step, rec, resources)
+            else:
+                self.submit(step, rec, resources)
+            if rec["status"] in {"active", "preflight_active"}:
                 active += 1
             if rec["status"] == "failed":
                 break
