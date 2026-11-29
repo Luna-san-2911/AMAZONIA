@@ -71,7 +71,7 @@ jobs:
           assert len(names) == 1, names
           with ZipFile(names[0]) as wheel:
               members = wheel.namelist()
-              for skill in ('genomics', 'hpc', 'visualization', 'scientific-research', 'environment-management', 'obsidian-markdown', 'obsidian-bases', 'json-canvas', 'obsidian-cli', 'obsidian-headless', 'defuddle', 'knap'):
+              for skill in ('genomics', 'hpc', 'visualization', 'scientific-research', 'environment-management', 'software-installation-and-management', 'obsidian-markdown', 'obsidian-bases', 'json-canvas', 'obsidian-cli', 'obsidian-headless', 'defuddle', 'knap'):
                   assert any(path.endswith(f'skills/{skill}/SKILL.md') for path in members), skill
               assert any(path.endswith('skills/obsidian-markdown/references/PROPERTIES.md') for path in members)
               assert any(path.endswith('skills/json-canvas/references/EXAMPLES.md') for path in members)
