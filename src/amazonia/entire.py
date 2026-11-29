@@ -7,7 +7,6 @@ to publish raw prompts automatically by this module.
 from __future__ import annotations
 import os
 import re
-import shutil
 from pathlib import Path
 
 from .process import run
