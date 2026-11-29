@@ -83,8 +83,9 @@ def test_github_does_not_invoke_login_without_opt_in(tmp_path, monkeypatch, term
 
 
 def test_obsidian_local_mode_without_account(tmp_path, monkeypatch, terminal):
-    from amazonia.installation import vault_path
-    vault_path(tmp_path).mkdir(parents=True)
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: False)
     monkeypatch.setattr(account_setup, "_available",
                         lambda name: pytest.fail("local notes do not need ob"))
