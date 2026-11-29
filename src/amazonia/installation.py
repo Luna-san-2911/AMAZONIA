@@ -156,15 +156,37 @@ def setup_vault(state):
         raise Blocked("Vault setup requires an interactive terminal")
     store = Store(state)
     old = vault_path(state)
-    raw = input("Obsidian vault directory [" + str(old) + "]: ").strip().strip('"')
-    root = Path(raw).expanduser().resolve() if raw else old
+    default = (Path.home() / "AMAZONIA_Vault").resolve()
+    if old.name.lower() in {"y", "yes", "n", "no"}:
+        print("The current vault path ends in '" + old.name +
+              "'. This may have been entered accidentally.")
+        print("AMAZONIA will not move or delete any files in that folder.")
+    print("Press Enter to keep the displayed folder, or type 'default' for " + str(default))
+    while True:
+        raw = input("Obsidian vault directory [" + str(old) + "]: ").strip().strip('"')
+        if raw.lower() in {"y", "yes", "n", "no"}:
+            print("Please enter a folder path, 'default', or press Enter.")
+            continue
+        root = default if raw.lower() == "default" else (
+            Path(raw).expanduser().resolve() if raw else old)
+        if root.exists() and not root.is_dir():
+            print("That path is a file, not a directory.")
+            continue
+        break
     # Previously acknowledged notes are relative to their original vault.
     # Never silently redirect them to a different directory.
     if root != old and store.items("memory_receipts"):
         raise Blocked("Existing memory receipts require explicit vault migration")
+    if root != old:
+        answer = input("Use " + str(root) + " as the new vault? Old folder is preserved [y/N]: ")
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("Vault unchanged: " + str(old))
+            return 0
     root.mkdir(parents=True, exist_ok=True)
     store.put("runtime", "vault", {"path": str(root)})
     print("Memory vault: " + str(root))
+    if root != old:
+        print("Previous vault was not deleted or moved: " + str(old))
     print("Open this folder in Obsidian if desired. An Obsidian account is not needed for local notes.")
     return 0
 
@@ -246,6 +268,12 @@ def component_status(state):
         result["ShinkaEvolve"] = "missing or failed; run amazonia install"
     vault = vault_path(state)
     result["Obsidian vault"] = str(vault) if vault.is_dir() else "missing; run amazonia install"
+    from .managed_clients import client_command
+    for label, binary in (("Obsidian Headless", "ob"), ("GitHub CLI", "gh"),
+                          ("Entire CLI", "entire")):
+        result[label] = ("installed (account status not verified)"
+                         if client_command(state, binary) else
+                         "optional; run amazonia setup to install")
     result["SSH profiles"] = str(len(store.items("ssh_profiles")))
     result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "managed code tools (no host shell)"
     from .managed_code import docker_available

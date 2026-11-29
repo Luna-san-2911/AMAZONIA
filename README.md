@@ -58,11 +58,17 @@ for offline code tests. If `py install 3.12` is unavailable, install Python
 Skip the clone. `install` prepares Pi, isolated ShinkaEvolve and a local
 Obsidian-compatible vault. **`setup` is now one guided process** for the
 AI provider/API key, local Obsidian vault and optional Obsidian Sync, GitHub
-and Entire account logins. It uses the official `ob login`, `gh auth login`
-and `entire login` CLIs when available and authorized. No account password
-is collected by AMAZONIA. Obsidian Sync and Entire repository capture are
-**not** enabled automatically. Missing third-party CLIs are reported with
-installation instructions; the rest of setup can continue.
+and Entire account logins. If an account CLI is missing, the wizard
+**asks permission to install it** in your user-owned AMAZONIA runtime, then
+verifies the installation before login. GitHub CLI and Entire use pinned,
+SHA-256-verified official release archives; Obsidian Headless uses a pinned
+npm package inside AMAZONIA's managed Node.js environment. No administrator
+access or global npm installation is required for supported Windows/Linux
+systems. Other platforms can install these tools manually. The login flows
+are the official `ob login`, `gh auth login` and `entire login`.
+No account password is collected by AMAZONIA. Obsidian Sync and Entire
+repository capture are **not** enabled automatically. Declined or failed
+optional installations remain pending without blocking the rest of setup.
 
 You can also configure or inspect connections individually:
 
@@ -75,11 +81,14 @@ amazonia setup vault
 amazonia setup status
 ```
 
-Local notes do not need an Obsidian account. For cloud Sync, first install
-Obsidian Headless using `npm install -g obsidian-headless` (Node.js 22+),
-and back up the vault before separately enabling synchronization. Install
-GitHub CLI from https://cli.github.com/ if `gh` is missing and Entire CLI
-from https://docs.entire.com/ if `entire` is missing. SSH is separate:
+Local notes do not need an Obsidian account. During `setup`, an
+already-saved provider API key is clearly reported and reused unless you
+explicitly replace it; the key value is never displayed. For the vault,
+enter a real directory path, press Enter to keep the current folder, or
+type `default` to restore `~/AMAZONIA_Vault`. Answering `y` or `n`
+cannot accidentally create a folder by that name; an earlier `y` folder
+is preserved, not deleted. Sync requires a subscription and must be enabled
+separately after backing up the vault. SSH is separate:
 `amazonia setup ssh` or `/ssh-setup` in chat.
 If Docker is unavailable during installation, run `setup sandbox` after starting it.
 Paid evolution additionally needs an operator-verified isolation and hard-budget

@@ -70,10 +70,30 @@ def setup(state):
             raise Blocked("Unsupported provider. Choose: " + ", ".join(PROVIDERS))
         specified_name = ""
     key = KEYS.get(provider)
-    if key and not read_credential(provider):
-        supplied = getpass.getpass(f"{key} (blank to configure through environment): ").strip()
-        if supplied:
-            save_credential(provider, supplied)
+    if key:
+        existing = read_credential(provider)
+        if existing:
+            source = ("environment variable" if os.environ.get(key)
+                      else "operating system credential vault")
+            print(f"{key} already configured via {source}; the value is hidden.")
+            if os.environ.get(key):
+                print("To change this key, update the environment variable outside AMAZONIA.")
+                print("Reusing the existing key for this setup.")
+            elif input("Replace the saved API key? [y/N]: ").strip().lower() in {"y", "yes"}:
+                replacement = getpass.getpass(f"New {key}: ").strip()
+                if not replacement:
+                    raise Blocked("No replacement key entered; existing credential was not changed")
+                save_credential(provider, replacement)
+                print(f"{key} updated in the operating system credential vault.")
+            else:
+                print(f"{key} reused without modifying it.")
+        else:
+            supplied = getpass.getpass(f"{key} (leave blank only if using a separate environment variable): ").strip()
+            if supplied:
+                save_credential(provider, supplied)
+                print(f"{key} securely saved in the operating system credential vault.")
+            else:
+                raise Blocked(f"{key} is missing. Configure it before selecting this cloud provider.")
     previous = specified_name or (current_name if provider == current_provider else "")
     name = specified_name or choose_model(provider, previous)
     selected = provider + ":" + name

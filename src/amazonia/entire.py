@@ -7,10 +7,11 @@ to publish raw prompts automatically by this module.
 from __future__ import annotations
 import os
 import re
-import shutil
+import shutil  # retained for integrations that patch the system CLI lookup
 from pathlib import Path
 
 from .process import run
+from .managed_clients import client_command
 from .storage import Blocked, Store, checksum, contained, ident
 
 def capture_settings(store: Store, worktree: dict, *, enabled: bool = False) -> dict:
@@ -28,12 +29,12 @@ def capture_settings(store: Store, worktree: dict, *, enabled: bool = False) -> 
     expected = os.environ.get("AMAZONIA_ENTIRE_EXTENSION_SHA256", "")
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         raise Blocked("Entire capture requires approved 64-character extension SHA256")
-    entire_binary = shutil.which("entire")
+    entire_binary = client_command(store.root, "entire")
     if entire_binary is None:
         raise Blocked("Entire CLI is unavailable; capture not enabled")
     # GitHub mirroring alone does not activate Entire Git/Pi hooks.
     # Inspect the selected checkout, never auto-run 'entire enable' here.
-    status = run([entire_binary, "status"], cwd=root, timeout=20, limit=30_000)
+    status = run([*entire_binary, "status"], cwd=root, timeout=20, limit=30_000)
     status_text = status.stdout.lower()
     if (status.code or "disabled" in status_text or
             "not enabled" in status_text or
@@ -61,7 +62,7 @@ def read_trail(store: Store, project: str, *, runner=run) -> dict:
     if store.get("entire_review_permissions", project, {}).get("enabled") is not True:
         raise Blocked("Researcher must explicitly authorize Entire review for this project")
     repo = Path(rec["path"]).resolve(strict=True)
-    entire = shutil.which("entire")
+    entire = client_command(store.root, "entire")
     if not entire:
         raise Blocked("Entire CLI is not installed or authenticated on Home")
     results = {}
@@ -70,7 +71,7 @@ def read_trail(store: Store, project: str, *, runner=run) -> dict:
         ("trail", ["trail", "show"]),
         ("findings", ["trail", "finding"]),
     ):
-        response = runner([entire, *args], cwd=repo, timeout=30, limit=200_000)
+        response = runner([*entire, *args], cwd=repo, timeout=30, limit=200_000)
         if response.code:
             results[name] = {"available": False, "reason": "CLI unavailable or unconfigured"}
         else:
