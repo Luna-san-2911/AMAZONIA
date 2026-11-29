@@ -204,6 +204,7 @@ def track_action(home, proposal: dict) -> dict | None:
     mapping = {
         "register_project": ("project", "registered"),
         "register_remote_project": ("project", "registered"),
+        "register_remote_project": ("project", "registered"),
         "remember": ("decision", "saved"),
         "research_dossier": ("research", "collected"),
         "submit_campaign": ("campaign", "submitted"),
