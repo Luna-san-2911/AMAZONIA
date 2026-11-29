@@ -1,4 +1,6 @@
-"""Home-only configuration and offline diagnostics; never run provider calls here."""
+"""Home-only provider setup and offline diagnostics (no paid API calls)."""
+from __future__ import annotations
+
 import getpass
 import importlib
 import os
@@ -7,9 +9,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from .storage import atomic_bytes, read_json, write_json, Blocked
 
-KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+from .providers import KEYS, PROVIDERS, available_models, parse_model, read_credential, save_credential
+from .storage import atomic_bytes, read_json, write_json, Blocked
 
 def config_path(state):
     return Path(state).expanduser() / "home-config.json"
@@ -18,8 +20,10 @@ def load_home(state, model=None):
     cfg = read_json(config_path(state), {})
     selected = model or os.environ.get("AMAZONIA_MODEL") or cfg.get("model")
     if selected:
-        key = KEYS.get(selected.split(":", 1)[0])
-        if key and not os.environ.get(key):
+        provider, _ = parse_model(selected)
+        key = KEYS.get(provider)
+        if key and not os.environ.get(key) and not read_credential(provider):
+            # Backward compatibility for legacy Unix Home credentials.
             secret = config_path(state).parent / (key + ".secret")
             if secret.exists():
                 if os.name != "nt" and secret.stat().st_mode & 0o077:
@@ -27,59 +31,137 @@ def load_home(state, model=None):
                 os.environ[key] = secret.read_text(encoding="utf-8").strip()
     return selected
 
+def choose_model(provider: str, previous: str = "") -> str:
+    discovered = []
+    if provider in ("ollama-cloud", "ollama-local"):
+        try:
+            discovered = available_models(provider)
+        except Blocked as exc:
+            print(str(exc))
+        if discovered:
+            print("Available Ollama models:")
+            for i, item in enumerate(discovered[:25], 1):
+                print(f"  {i:2d}. {item}")
+            if len(discovered) > 25:
+                print("Additional models omitted; type an exact model ID.")
+    model = input(f"Model name or list number [{previous}]: ").strip() or previous
+    if model.isdigit() and discovered and 1 <= int(model) <= min(25, len(discovered)):
+        model = discovered[int(model)-1]
+    parse_model(provider + ":" + model)
+    return model
+
 def setup(state):
     if not sys.stdin.isatty():
         raise Blocked("Setup requires an interactive terminal")
     path = config_path(state)
     old = read_json(path, {}).get("model", "")
-    model = input(f"Model (openai:model or anthropic:model) [{old}]: ").strip() or old
-    if not re.fullmatch(r"(openai|anthropic):[A-Za-z0-9_.:/-]+", model):
-        raise Blocked("Choose a supported provider:model")
-    key = KEYS[model.split(":", 1)[0]]
-    if not os.environ.get(key):
-        secret = getpass.getpass(f"{key} (blank to keep existing or configure externally): ").strip()
-        if secret:
-            if os.name == "nt":
-                raise Blocked("On Windows configure the key in your environment instead")
-            atomic_bytes(path.parent / (key + ".secret"), secret.encode("utf-8"))
-    write_json(path, {"model": model})
-    print("Home model saved. Run amazonia check; no provider request was made.")
+    current_provider, current_name = ("", "")
+    if old:
+        current_provider, current_name = parse_model(old)
+    print("Providers: openai, anthropic, ollama-cloud, ollama-local")
+    selection = input(f"Provider or provider:model [{current_provider or 'openai'}]: ").strip()
+    if not selection:
+        selection = current_provider or "openai"
+    if ":" in selection:
+        provider, specified_name = parse_model(selection)
+    else:
+        provider = selection
+        if provider not in PROVIDERS:
+            raise Blocked("Unsupported provider")
+        specified_name = ""
+    key = KEYS.get(provider)
+    if key and not read_credential(provider):
+        supplied = getpass.getpass(f"{key} (blank to configure through environment): ").strip()
+        if supplied:
+            save_credential(provider, supplied)
+    previous = specified_name or (current_name if provider == current_provider else "")
+    name = specified_name or choose_model(provider, previous)
+    selected = provider + ":" + name
+    parse_model(selected)
+    write_json(path, {"model": selected})
+    print(f"Default model saved: {selected}")
+    print("Run amazonia check; API authentication and inference were not tested.")
+    return 0
+
+def model_list(state, provider=None):
+    selected = load_home(state)
+    active = parse_model(selected)[0] if selected else None
+    provider = provider or active
+    if provider not in ("ollama-cloud", "ollama-local"):
+        raise Blocked("Use 'amazonia models --provider ollama-cloud' or 'ollama-local'")
+    models = available_models(provider)
+    print(f"Available {provider} models:")
+    for name in models:
+        print("  " + name)
+    if not models:
+        print("No models returned. For local Ollama, pull a model first.")
+    return 0
+
+def switch_model(state, selected):
+    old = load_home(state)
+    if ":" not in selected and old:
+        provider, _ = parse_model(old)
+        selected = provider + ":" + selected
+    provider, _ = parse_model(selected)
+    if provider in KEYS and not read_credential(provider):
+        # Allow legacy Unix credentials as well as the OS keyring.
+        legacy = config_path(state).parent / (KEYS[provider] + ".secret")
+        if not legacy.exists():
+            raise Blocked("Configure credentials with amazonia setup first")
+    write_json(config_path(state), {"model": selected})
+    print(f"Selected model: {selected} (new chat sessions use this default)")
     return 0
 
 def check(state, model=None):
     selected = load_home(state, model)
     failures = []
-    for name in ("deepagents", "langgraph.checkpoint.sqlite", "langchain_openai", "langchain_anthropic"):
+    for name in ("deepagents", "langgraph.checkpoint.sqlite"):
         try:
             importlib.import_module(name)
             print(f"PASS  {name}")
-        except Exception:
+        except ImportError:
             failures.append(name)
             print(f"FAIL  {name}")
-    key = KEYS.get((selected or "").split(":", 1)[0])
-    if not selected or not key or not os.environ.get(key):
-        failures.append("model credentials")
-        print("FAIL  Supported model and credential not configured; run amazonia setup")
-    else:
-        print("PASS  Model and credential present (not authenticated)")
+    try:
+        provider, _ = parse_model(selected)
+    except Blocked:
+        provider = None
+        failures.append("model")
+        print("FAIL  Choose a model with amazonia setup")
+    if provider:
+        module = "langchain_anthropic" if provider == "anthropic" else "langchain_openai"
+        try:
+            importlib.import_module(module)
+            print(f"PASS  {module}")
+        except ImportError:
+            failures.append(module)
+            print(f"FAIL  {module}")
+        key = KEYS.get(provider)
+        if provider == "ollama-local":
+            print("PASS  Local Ollama does not require an API key (server not contacted)")
+        elif key and (read_credential(provider) or (config_path(state).parent / (key + ".secret")).exists()):
+            print(f"PASS  {key} configured (not authenticated)")
+        else:
+            failures.append("model credentials")
+            print("FAIL  Model API key missing; run amazonia setup")
     for exe in ("git", "ssh"):
         if not shutil.which(exe):
             failures.append(exe)
             print(f"FAIL  {exe}")
         else:
             print(f"PASS  {exe}")
-    for exe in ("pi", "conda", "mamba", "apptainer", "singularity", "docker"):
+    for exe in ("pi", "conda", "mamba", "apptainer", "singularity", "docker", "ollama"):
         print(f"INFO  {exe}: {'available' if shutil.which(exe) else 'not on PATH'}")
     for name in ("AMAZONIA_PI_SANDBOX", "AMAZONIA_EVOLUTION_SANDBOX"):
         print(f"INFO  {name}: {'configured, not certified' if os.environ.get(name) else 'not configured'}")
     try:
-        result = subprocess.run([sys.executable, "-m", "pip", "check"], capture_output=True,
-                                text=True, timeout=60)
+        result = subprocess.run([sys.executable, "-m", "pip", "check"],
+                                capture_output=True, text=True, timeout=60)
         pip_ok = result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         pip_ok = False
     if not pip_ok:
         failures.append("pip check")
     print("PASS  pip check" if pip_ok else "FAIL  pip check")
-    print("Offline checks only; HPC, provider authentication and sandbox validation are separate.")
+    print("Offline only; cloud credentials, local server, tool support, and HPC unverified.")
     return int(bool(failures))
