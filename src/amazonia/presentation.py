@@ -108,7 +108,7 @@ def describe(record: dict) -> str:
                  f"Max execution: {payload.get('timeout', 600)} seconds",
                  f"Sandbox test reserve: {payload.get('preflight_timeout', 180)} seconds" if payload.get("preflight_tests") else "No automatic preflight tests specified",
                  "Approved preflight tests: " + json.dumps(payload.get("preflight_tests", []))[:1500],
-                 f"Max automatic sandbox repairs: {payload.get(\u0027max_preflight_repairs\u0027, 1)}",
+                 "Max automatic sandbox repairs: {}".format(payload.get("max_preflight_repairs", 1)),
                  "Entire session capture: " +
                  ("EXPLICITLY ENABLED — may create stored development transcripts"
                   if payload.get("capture_entire", False) else "OFF (default)")]
