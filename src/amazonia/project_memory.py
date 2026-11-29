@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from .storage import Blocked, Store, atomic_bytes, checksum, contained, digest, ident
+from .storage import Blocked, Store, atomic_bytes, checksum, contained, digest, ident, read_json
 
 RECENT_LIMIT = 12
 INCIDENT_LIMIT = 24
@@ -159,7 +159,7 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
             if outcome in {"registered", "submitted", "accepted", "verified", "completed"}:
                 record["status"] = outcome
             incidents = record["incidents"]
-            if outcome == "failed":
+            if outcome == "failed" and (scope in incidents or len(incidents) < INCIDENT_LIMIT):
                 incident = incidents.setdefault(scope, {"count": 0, "evidence": [],
                                                        "resolved": False, "kind": kind})
                 if incident["kind"] == kind:
@@ -219,7 +219,10 @@ def track_action(home, proposal: dict) -> dict | None:
     kind, outcome = mapping[action]
     verified, reference = False, ""
     if action == "test_worktree" and isinstance(result, dict):
-        outcome = "verified" if result.get("passed") is True and result.get("evidence") else "failed"
+        if not result.get("evidence"):
+            outcome = "unconfirmed"
+        else:
+            outcome = "verified" if result.get("passed") is True else "failed"
         verified = outcome == "verified"
         reference = "test:" + ident(params["key"]) if verified else ""
     elif action == "code_task" and isinstance(result, dict):
@@ -237,6 +240,22 @@ def track_action(home, proposal: dict) -> dict | None:
                    outcome, independently_verified=verified, evidence=reference)
 
 
+def _independent_preflight_failure(store: Store, project: str, task_id: str) -> bool:
+    """A textual exception alone is not evidence of a failed independent test."""
+    key = "w-" + digest([ident(project), ident(task_id)])[:40]
+    work = store.get("worktrees", key)
+    if not work or work.get("project") != project:
+        return False
+    root = contained(store.root, Path("code_runs") / key)
+    for path in sorted(root.glob("preflight-*.json"))[-16:]:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
+            continue
+        row = read_json(path, {})
+        if row.get("passed") is False and isinstance(row.get("checks"), list) and row["checks"]:
+            return True
+    return False
+
+
 def track_failure(home, proposal: dict, exc: Exception) -> dict | None:
     """Classify only *known* technical failures; network ambiguity is not failure."""
     stored = home.store.get("proposals", ident(proposal["id"]))
@@ -251,7 +270,9 @@ def track_failure(home, proposal: dict, exc: Exception) -> dict | None:
     # SSH errors / unknown exceptions can follow a successful external action
     # and must remain unconfirmed rather than being labeled a failure.
     confirmed = (action == "code_task" and isinstance(exc, Blocked)
-                 and str(exc).startswith("Sandbox preflight failed"))
+                 and str(exc).startswith("Sandbox preflight failed")
+                 and _independent_preflight_failure(home.store, project,
+                                                    stored["parameters"]["task_id"]))
     return observe(home.vault, project, "proposal:" + stored["id"],
                    "code" if action == "code_task" else "campaign" if action.endswith("campaign") else "project",
                    scope, "failed" if confirmed else "unconfirmed")
