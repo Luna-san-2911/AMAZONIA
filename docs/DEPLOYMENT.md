@@ -279,3 +279,15 @@ feedback, corrects the same worktree, and AMAZONIA reruns the tests without
 extending the task timeout or demanding a new approval. Every test round and
 Pi repair trace is retained. If corrections or time are exhausted, completion
 is blocked and evidence is preserved.
+
+## Verify the operator-installed coding sandbox
+
+Use `amazonia sandbox-check` after setting `AMAZONIA_PI_SANDBOX` to an
+absolute executable wrapper. It invokes that wrapper with an ephemeral work
+folder, verifies writing inside the folder, then tests whether code can read
+or modify a private canary outside the folder. A transparent pass-through
+shell fails this check. A passing report records the wrapper SHA256 and the
+limited filesystem probe results. It explicitly does **not** verify API
+network egress, credential mounts or CPU/memory limits. Those remain separate
+site/operator validations. The runtime never silently falls back to running
+Pi directly if a wrapper is missing.
