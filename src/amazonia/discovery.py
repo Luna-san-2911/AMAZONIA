@@ -23,7 +23,10 @@ def inventory(roots: list[str], *, scheduler: Slurm | None = None,
               "executables": {x: shutil.which(x) for x in (
                   "python", "python3", "R", "conda", "mamba", "micromamba",
                   "uv", "git", "gh", "pi", "apptainer", "singularity",
-                  "docker", "sbatch", "sacct", "nvidia-smi")},
+                  "docker", "sbatch", "sacct", "nvidia-smi", "samtools", "bcftools",
+                  "bedtools", "minimap2", "bwa", "bwa-mem2", "hifiasm", "flye",
+                  "fastp", "fastqc", "seqkit", "bgzip", "tabix", "busco",
+                  "mosdepth", "mummer", "nucmer", "vg", "pggb", "snakemake", "nextflow")},
               "storage": [], "environment_inventory": {}}
     for p in roots:
         root = Path(p).resolve(strict=True)
@@ -32,9 +35,11 @@ def inventory(roots: list[str], *, scheduler: Slurm | None = None,
         usage = shutil.disk_usage(root)
         # Only immediate names; never sweep a large tree here.
         children = []
+        inspected = 0
         with os.scandir(root) as entries:
             for ent in entries:
-                if len(children) >= 200:
+                inspected += 1
+                if inspected > 200:
                     break
                 if ent.is_dir(follow_symlinks=False):
                     children.append(ent.name)
