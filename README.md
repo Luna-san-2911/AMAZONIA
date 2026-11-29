@@ -50,42 +50,14 @@ Install **Git for Windows** and **Python 3.11**. If the Python launcher
 exists but reports "No runtime installed that matches 3.11", Python itself
 has not been installed. Install it first, then create the virtual environment.
 
-In PowerShell:
-
-```powershell
-py install 3.11
-py -3.11 --version
-```
-
-If the first command is not supported by your Python launcher, use
-`winget install -e --id Python.Python.3.11` instead, reopen PowerShell
-and verify `py -3.11 --version`. You can inspect installed interpreters
-using `py list` (Python Install Manager) or `py -0p` (older launcher).
-
-With Git installed, clone the repository **once** (skip these first two
-commands if already inside the AMAZONIA repository):
+With Git installed, clone the repository:
 
 ```powershell
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
-py -3.11 -m venv .venv
-Test-Path .\.venv\Scripts\Activate.ps1
-```
-
-The final command must print `True`. If it prints `False`, **do not**
-run the activation command. Fix the failed Python/venv creation first.
-
-```powershell
+python3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[agents]"
-```
-
-If PowerShell blocks script execution, you can **skip activation entirely**,
-without changing the execution policy:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[agents]"
-.\.venv\Scripts\amazonia.exe --version
 ```
 
 Windows setup currently expects the model API key in an environment variable
