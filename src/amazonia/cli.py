@@ -15,10 +15,10 @@ def parse():
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "setup", "sandbox-check"):
-        help_text = {"check": "Check Home installation", "setup": "Configure model and credentials", "sandbox-check": "Probe the operator-installed Pi sandbox"}
+        help_text = {"check": "Check Home installation", "setup": "Configure model and connected accounts", "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    sub.choices["setup"].add_argument("component", nargs="?", choices=("ssh", "vault", "sandbox"), default=None)
+    sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "ssh", "vault", "sandbox"), default=None)
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models = sub.add_parser("models", help="List Ollama models available to select")
@@ -83,7 +83,22 @@ def main():
                 if args.component == "vault":
                     from .installation import setup_vault
                     return setup_vault(args.state)
-                return setup(args.state)
+                from .account_setup import all_accounts, obsidian, github, entire, summary
+                if args.component == "model":
+                    return setup(args.state)
+                if args.component == "obsidian":
+                    obsidian(args.state)
+                    return 0
+                if args.component == "github":
+                    github(args.state)
+                    return 0
+                if args.component == "entire":
+                    entire(args.state)
+                    return 0
+                if args.component == "status":
+                    summary(args.state)
+                    return 0
+                return all_accounts(args.state)
             if args.command == "models":
                 from .onboarding import model_list
                 return model_list(args.state, args.provider)
