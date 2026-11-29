@@ -66,3 +66,25 @@ on-host resolved manifest or SIF hash is reverified. Each step may use a
 different environment; the command and scientific outputs remain unchanged.
 No user-wide Python or scientific baseline is changed. Missing, altered and
 unregistered environments are blocked rather than silently substituted.
+
+## Home interpreter selection versus scientific Python versions
+
+Home is not installed into whichever Python happens to be active in the shell.
+From a repository checkout run `python scripts/bootstrap.py`, even if the
+shell's `python` is 3.15. The dependency-free bootstrap detects installed
+versions and prefers a compatible Home runtime (3.12, then 3.11; 3.13/3.14
+are eligible only after a binary-wheel preflight). It creates a dedicated
+`.amazonia-home` environment, never alters the existing `.venv`, and
+prints the direct CLI executable path. If no suitable interpreter is present,
+on Windows use `python scripts/bootstrap.py --install-python` to install
+3.12 via the Python Install Manager; it never invokes admin escalation or
+silently installs runtimes without that flag. Explicit `--python 3.11`
+forces a version and will not switch after a failed preflight.
+
+Pip resolution uses `--only-binary=:all:` for third-party dependencies,
+followed by `pip check` and core import tests. This prevents implicit MSVC
+source compilation for packages such as zstandard on Windows/Python 3.15.
+Failure does not imply every Python version is incompatible; it might also
+mean network/package-index failure and requires diagnosis. The Home process
+uses its own interpreter for orchestration while command steps continue to
+select separate, validated Python/Conda/Apptainer environments.
