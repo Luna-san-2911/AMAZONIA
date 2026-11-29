@@ -268,6 +268,12 @@ def component_status(state):
         result["ShinkaEvolve"] = "missing or failed; run amazonia install"
     vault = vault_path(state)
     result["Obsidian vault"] = str(vault) if vault.is_dir() else "missing; run amazonia install"
+    from .managed_clients import client_command
+    for label, binary in (("Obsidian Headless", "ob"), ("GitHub CLI", "gh"),
+                          ("Entire CLI", "entire")):
+        result[label] = ("installed (account status not verified)"
+                         if client_command(state, binary) else
+                         "optional; run amazonia setup to install")
     result["SSH profiles"] = str(len(store.items("ssh_profiles")))
     result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "managed code tools (no host shell)"
     from .managed_code import docker_available
