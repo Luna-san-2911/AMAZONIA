@@ -156,6 +156,50 @@ def install(store: Store, recipe: dict, *, runner=run, which=shutil.which) -> di
                       "status": "needs_reconciliation", "directory": str(root)})
             raise
 
+
+def validated_invocation(store: Store, key: str, *, runner=run) -> list[str]:
+    """Revalidate a registered environment before binding a command step.
+
+    The launcher is reconstructed; a mutable, user-provided invocation is
+    never trusted as proof of a validated environment.
+    """
+    if not re.fullmatch(r"env-[0-9a-f]{40}", key):
+        raise Blocked("Invalid managed environment identifier")
+    rec = store.get("software_environments", key)
+    if (not rec or rec.get("status") != "validated"
+            or recipe_id(rec.get("recipe", {})) != key):
+        raise Blocked("Software environment is missing or not validated")
+    root = store.root / "software" / key
+    if rec.get("directory") != str(root) or not root.is_dir() or root.is_symlink():
+        raise Blocked("Managed environment directory has changed")
+    spec = normalize(rec["recipe"])
+    if spec["backend"] == "conda":
+        prefix = root / "prefix"
+        lockfile = root / "packages.lock"
+        if (prefix.is_symlink() or not prefix.is_dir() or lockfile.is_symlink()
+                or not lockfile.is_file()):
+            raise Blocked("Managed Conda prefix or resolved lockfile is missing")
+        manager = rec.get("invocation", [None])[0]
+        if (not isinstance(manager, str) or not Path(manager).is_absolute()
+                or not Path(manager).is_file()):
+            raise Blocked("Pinned Conda manager executable is unavailable")
+        result = runner([manager, "list", "--prefix", str(prefix), "--explicit"],
+                        cwd=root, timeout=60, limit=2_000_000)
+        if (result.code or result.stdout.encode("utf-8") != lockfile.read_bytes()
+                or digest(result.stdout) != rec["resolved_fingerprint"]):
+            raise Blocked("Resolved Conda environment differs from validated manifest")
+        return [manager, "run", "--prefix", str(prefix)]
+    image = root / "image.sif"
+    if image.is_symlink() or not image.is_file():
+        raise Blocked("Managed SIF image is missing")
+    if checksum(image) != rec.get("resolved_fingerprint"):
+        raise Blocked("Managed SIF image differs from validated digest")
+    manager = rec.get("invocation", [None])[0]
+    if (not isinstance(manager, str) or not Path(manager).is_absolute()
+            or not Path(manager).is_file()):
+        raise Blocked("Pinned container runtime executable is unavailable")
+    return [manager, "exec", "--cleanenv", str(image)]
+
 def remote_argv(host, recipe: dict) -> list[str]:
     return [host.python, "-m", "amazonia.software", "--state", host.state,
             "--recipe", json.dumps(normalize(recipe), sort_keys=True)]
