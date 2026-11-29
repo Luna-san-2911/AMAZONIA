@@ -8,6 +8,44 @@ AMAZONIA deliberately keeps three types of memory separate.
 | Development | GitHub and optional Entire | coding sessions, change intent, reviewer findings, history | Off by default |
 | Behavioral | Host-local telemetry ledger | numeric status, failures and performance evidence | No |
 
+## Persistent project continuity (local-first)
+
+Home keeps three separate memory domains: scientific/project knowledge in a
+local Obsidian-compatible Markdown vault, coding evidence in Git/optional Entire,
+and operational metrics in a local, tamper-evident ledger.
+
+AMAZONIA maintains an **evidence-linked project index** after an approved action
+has completed and its outcome has been durably recorded. The companion view
+`Projects/<project>/_AMAZONIA/Status.md` contains bounded status, event references
+and validated recovery candidates. This is a *derived status view*, not the
+authority for live HPC jobs or scientific QC. Changes to human-owned notes are
+never overwritten. A manually modified generated view is protected and
+requires reconciliation; indexing errors never trigger repetition of an
+already-completed external operation.
+
+When a chat question identifies a known project or asks to resume it,
+AMAZONIA injects at most **1,400 characters** of local project context;
+otherwise no project vault text is loaded into the model. Repeated context
+is not reinjected until the underlying digest changes, and that acknowledgement
+is saved only after successful model invocation. A portfolio question gets a
+small multi-project overview. The explicit `project_brief` tool provides a
+bounded status summary; detailed Obsidian searches are on demand.
+
+A failed action is not automatically proof of an error. Unknown SSH outcomes
+are marked **unconfirmed**. A reusable recovery candidate requires at least
+two separately recorded failures in the same scoped task and a later
+independently verified successful test. Even then, no scientific diagnosis
+or generalizable root cause is assumed.
+
+For remote HPC work, the only shared context is a **project-specific snapshot**
+of at most **900 characters** included in the human-reviewed, fingerprinted
+campaign contract. No Obsidian vault is copied to a cluster. Remote workers
+publish bounded, scoped observations. The approved `sync_memory` action
+fetches only named projects (at most 24 updates per batch), stores local notes,
+and acknowledges each update; interrupted imports are replay-safe. Sync can be
+called again to fetch another batch. No automatic external uploads or
+third-party memory service are enabled.
+
 **Obsidian**: the seven official skills from obsidianmd/obsidian-skills are pinned
 to upstream commit `9c9560a870fd490b0e1a847f2c8401a50e2d931d` and vendored
 under their MIT license, with supporting references. Reading a skill does not
