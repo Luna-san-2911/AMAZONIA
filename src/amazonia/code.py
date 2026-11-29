@@ -62,11 +62,39 @@ def prepare_worktree(store: Store, project: str, task_id: str):
         return record
 
 
+def validate_preflight(tests):
+    """Normalize bounded, explicitly approved argv-only sandbox tests."""
+    if tests is None:
+        return []
+    if not isinstance(tests, list) or len(tests) > 12:
+        raise ValueError("Provide at most twelve preflight test commands")
+    result = []
+    for argv in tests:
+        if (not isinstance(argv, list) or not 1 <= len(argv) <= 32
+                or any(not isinstance(part, str) or not part or "\0" in part
+                       or len(part) > 4096 for part in argv)):
+            raise ValueError("Each preflight test must be nonempty bounded argv")
+        result.append(list(argv))
+    return result
+
+
 def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
               write: bool = False, model: str = "", timeout: int = 600,
-              capture_entire: bool = False):
-    if not objective.strip() or len(objective) > 40000 or not 1 <= timeout <= 3600:
+              capture_entire: bool = False, preflight_tests=None,
+              preflight_timeout: int = 180):
+    """Develop in an isolated worktree and independently gate completion.
+
+    Optional tests run inside the operator's verified Pi sandbox under the
+    *same total* approved walltime as the coding task, not after a new budget.
+    These tests do not substitute for host/HPC or scientific validation.
+    """
+    if not objective.strip() or len(objective) > 40000 or type(timeout) is not int or not 1 <= timeout <= 3600:
         raise ValueError("Invalid bounded coding task")
+    tests = validate_preflight(preflight_tests)
+    if type(preflight_timeout) is not int or not 1 <= preflight_timeout <= 1200:
+        raise ValueError("Invalid bounded preflight timeout")
+    if tests and (timeout - preflight_timeout < 30):
+        raise ValueError("Reserve at least 30 seconds for coding before preflight")
     work = prepare_worktree(store, project, task_id)
     root = Path(work["path"])
     wrapper = os.environ.get("AMAZONIA_PI_SANDBOX")
@@ -75,8 +103,6 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     pi = shutil.which("pi")
     if not pi:
         raise Blocked("Pi CLI is not installed")
-    # No extensions, project-discovered context, or arbitrary tools. Skills
-    # are selected by AMAZONIA and incorporated in the approved task.
     tools = "read,grep,find,ls,bash,edit,write" if write else "read,grep,find,ls,bash"
     from .entire import capture_settings
     capture = capture_settings(store, work, enabled=capture_entire)
@@ -84,35 +110,44 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
             "--no-skills", "--no-prompt-templates", "--no-themes",
             "--no-context-files", "--tools", tools]
     if capture_entire:
-        # Explicit extension loading is allowed even with --no-extensions.
         argv += capture["argv"]
     else:
         argv.append("--no-session")
     if model:
         argv += ["--model", model]
+    if tests:
+        # Pi may iteratively fix these checks inside the OS sandbox. The
+        # independent postflight prevents unsupported claims of passing tests.
+        import shlex
+        checks = "\n".join("  " + shlex.join(test) for test in tests)
+        objective += (
+            "\n\nApproved pre-submission sandbox checks (argv, no shell evaluation):\n"
+            + checks
+            + "\nRun the appropriate tests in the sandbox, inspect failures, "
+              "repair code and rerun them within the approved task budget. "
+              "Do not claim success without passing evidence. Do not submit "
+              "any batch jobs or run tests against production input data.")
     argv += ["--", objective]
-    # Wrapper is an explicit trusted deployment prerequisite; it is not
-    # generated/edited by the model. In particular, git metadata outside
-    # the worktree may be mounted read-only by the wrapper.
     from .telemetry import report_event
-    started = __import__("time").monotonic()
+    import time
+    from uuid import uuid4
+    started = time.monotonic()
+    run_limit = timeout - preflight_timeout if tests else timeout
     try:
-        result = run([wrapper, str(root), *argv], cwd=root, timeout=timeout,
+        result = run([wrapper, str(root), *argv], cwd=root, timeout=run_limit,
                      limit=8_000_000)
     except (Blocked, OSError):
         report_event(store, "code_task", work["id"], status="execution_error",
-                     metrics={"elapsed_seconds":
-                              round(__import__("time").monotonic() - started, 4)})
+                     metrics={"elapsed_seconds": round(time.monotonic() - started, 4)})
         raise
     trace = store.root / "code_runs" / work["id"] / "events.jsonl"
     atomic_bytes(trace, result.stdout.encode("utf-8"))
     if result.code:
         report_event(store, "code_task", work["id"], status="failed",
                      metrics={"exit_code": result.code,
-                              "elapsed_seconds": round(__import__("time").monotonic() - started, 4)})
+                              "elapsed_seconds": round(time.monotonic() - started, 4)})
         raise Blocked("Pi failed; worktree and trace preserved")
-    final = []
-    errors = []
+    final, errors = [], []
     for line in result.stdout.splitlines():
         try:
             ev = json.loads(line)
@@ -127,16 +162,54 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
                              if x.get("type") == "text")
     if errors or not final:
         report_event(store, "code_task", work["id"], status="invalid_response",
-                     metrics={"elapsed_seconds": round(__import__("time").monotonic() - started, 4)})
+                     metrics={"elapsed_seconds": round(time.monotonic() - started, 4)})
         raise Blocked("Pi did not return a confirmed assistant result; inspect saved trace")
+    preflight = None
+    if tests:
+        from .storage import write_json
+        receipt_path = store.root / "code_runs" / work["id"] / (
+            "preflight-" + uuid4().hex + ".json")
+        deadline = started + timeout
+        test_deadline = min(deadline, time.monotonic() + preflight_timeout)
+        checks = []
+        for test in tests:
+            remaining = int(test_deadline - time.monotonic())
+            if remaining < 1:
+                checks.append({"argv": test, "passed": False, "error": "preflight time budget exhausted"})
+                break
+            try:
+                outcome = run([wrapper, str(root), *test], cwd=root,
+                              timeout=remaining, limit=1_000_000)
+                checks.append({"argv": test, "passed": outcome.code == 0,
+                               "exit_code": outcome.code,
+                               "stdout": outcome.stdout[-3000:],
+                               "stderr": outcome.stderr[-3000:]})
+            except (Blocked, OSError) as exc:
+                checks.append({"argv": test, "passed": False, "error": str(exc)[:1000]})
+            if not checks[-1]["passed"]:
+                break
+        passed = len(checks) == len(tests) and all(c["passed"] for c in checks)
+        preflight = {"passed": passed, "checks": checks,
+                     "git_head": git(root, "rev-parse", "HEAD"),
+                     "git_status": git(root, "status", "--porcelain"),
+                     "note": "Local OS sandbox tests only; not a production or scientific QC receipt"}
+        write_json(receipt_path, preflight)
+        preflight["evidence"] = str(receipt_path)
+        report_event(store, "code_preflight", work["id"],
+                     status="passed" if passed else "failed",
+                     metrics={"checks_run": len(checks),
+                              "elapsed_seconds": round(time.monotonic() - started, 4)})
+        if not passed:
+            raise Blocked("Sandbox preflight failed; worktree and test receipt preserved for correction")
     report_event(store, "code_task", work["id"], status="completed",
-                 metrics={"elapsed_seconds": round(__import__("time").monotonic() - started, 4),
+                 metrics={"elapsed_seconds": round(time.monotonic() - started, 4),
                           "event_bytes": len(result.stdout.encode("utf-8")),
                           "captured_entire": int(capture_entire)})
     return {"worktree": work, "summary": "\n".join(final)[-12000:],
             "status": git(root, "status", "--short"),
             "diff_stat": git(root, "diff", "--stat"),
             "trace": str(trace), "scientifically_validated": False,
+            "preflight": preflight,
             "development_capture": capture["status"]}
 
 
