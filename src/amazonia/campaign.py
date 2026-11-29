@@ -114,6 +114,10 @@ class Runner:
     def spend(self):
         cpu = sum(a["resources"]["cpus"] * a["resources"]["minutes"] for a in self.attempts())
         gpu = sum(a["resources"]["gpus"] * a["resources"]["minutes"] for a in self.attempts())
+        for record in self.state["steps"].values():
+            for check in record.get("preflights", []):
+                cpu += check["resources"]["cpus"] * check["resources"]["minutes"]
+                gpu += check["resources"]["gpus"] * check["resources"]["minutes"]
         # Include registered controller and independent QC allocations.
         # The separately reserved (but unsent) QC allocation is accounted in
         # admission logic, not double-charged here.
@@ -150,6 +154,11 @@ class Runner:
             return self._submit_admitted(step, rec, resources)
 
     def _submit_admitted(self, step: Step, rec: dict, resources: Resources):
+        if step.preflight_tests:
+            from .preflight import receipt_matches
+            preflight = (rec.get("preflights") or [None])[-1]
+            if not preflight or not receipt_matches(self.c, step, rec, preflight, rec.get("verified_preflight")):
+                raise Blocked("Production submission requires a verified compute preflight")
         cpu, gpu = self.spend()
         qc_cpu, qc_gpu = self.qc_reserved()
         if (cpu + resources.cpus*resources.minutes + qc_cpu > self.c.max_cpu_minutes
@@ -284,6 +293,7 @@ class Runner:
                     rec["next_dependency_recovery"] = alternative
                     a["recovery_reason"] = "explicit missing dependency"
         if next_resources and len(rec["attempts"]) < step.max_attempts:
+            rec.pop("verified_preflight", None)
             rec["status"] = "retry"
             rec["next_resources"] = asdict(next_resources)
         else:
