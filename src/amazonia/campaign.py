@@ -229,8 +229,29 @@ class Runner:
             rec["verified_preflight"] = receipt
             rec["status"] = "pending" if not rec.get("attempts") else "retry"
         else:
-            rec["status"] = "failed"
-            rec["reason"] = "Compute preflight failed or receipt invalid; production not submitted"
+            # Retry only explicit, preapproved missing-dependency alternatives.
+            # A successfully completed scheduler job with a malformed receipt is
+            # NOT an opportunity to install new software.
+            alternative = None
+            if status.state == "FAILED" and step.software_recovery:
+                from .dependency_recovery import choose
+                alternative = choose(step.software_recovery,
+                                     Path(check["work"]) / ".amazonia-preflight.log",
+                                     rec.get("preflights", []))
+            if alternative is not None and len(rec["preflights"]) < step.max_attempts:
+                rule = step.software_recovery[alternative]
+                install_minutes = ((rule["recipe"]["timeout"] + 59) // 60 + 1
+                                   if "recipe" in rule else 0)
+                if install_minutes + 1 <= step.preflight_resources.minutes:
+                    check["recovery_reason"] = "approved missing dependency"
+                    rec["next_dependency_recovery"] = alternative
+                    rec["status"] = "retry" if rec.get("attempts") else "pending"
+                else:
+                    rec["status"] = "failed"
+                    rec["reason"] = "Approved installation exceeds preflight allocation"
+            else:
+                rec["status"] = "failed"
+                rec["reason"] = "Compute preflight failed or receipt invalid; production not submitted"
         self.save()
 
     def _submit_admitted(self, step: Step, rec: dict, resources: Resources):
