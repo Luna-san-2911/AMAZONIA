@@ -322,8 +322,10 @@ def chat(home, *, model, session):
     actions = Actions(home)
     from .presentation import describe, exact_parameters, trusted_qc_review
     # This database belongs on Home's local filesystem, not a shared cluster FS.
+    from .providers import make_model
+    resolved_model = make_model(model)
     with SqliteSaver.from_conn_string(str(home.store.root / "chat.sqlite")) as cp:
-        graph = create_supervisor(model, home, session, cp)
+        graph = create_supervisor(resolved_model, home, session, cp)
         config = {"configurable": {"thread_id": session}, "recursion_limit": 30}
         print(banner())
         print("AMAZONIA Home. Type exit to close; remote campaigns keep their own state.")
