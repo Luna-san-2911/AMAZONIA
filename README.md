@@ -52,6 +52,24 @@ then pinned Apptainer/Singularity images or isolated Conda environments.
 Docker is optional on permitted workstations. Discover and validate versions
 before work; approve missing-tool installation as a bounded campaign.
 
+## Scientific tools and environments
+
+Optional starter environments (from the repository root):
+
+```bash
+conda env create -f environments/genomics.yml
+conda env create -f environments/plotting.yml
+```
+
+Or ask in chat: "Install the basic genomics toolkit on my workstation" or
+"Find and install the software required for this analysis on my cluster."
+AMAZONIA can propose a version-constrained Conda recipe or digest-pinned
+Apptainer/Singularity image, verify technical tests and record a reusable
+installation receipt. Existing modules are preferred when suitable. For Python
+conflicts or custom container recipes, Code uses the
+**Software Installation and Management** skill. Installation does not change
+Home's Python environment. See [software management](docs/SOFTWARE.md).
+
 ## Scientific safeguards
 
 Technical completion is not scientific acceptance. Immutable inputs,
