@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from .storage import Blocked
+from .managed_clients import client_command, install_client
 
 
 def _interactive():
@@ -36,6 +37,33 @@ def _available(binary):
     return shutil.which(binary)
 
 
+def _command(state, binary):
+    existing = _available(binary)
+    return [existing] if existing else client_command(state, binary)
+
+
+def _ensure_client(state, name, *, interactive=True):
+    found = _command(state, name)
+    if found:
+        return found
+    if not interactive:
+        return None
+    description = {"ob": "Obsidian Headless", "gh": "GitHub CLI",
+                   "entire": "Entire CLI"}[name]
+    print(description + " is not installed.")
+    if not _yes("Install " + description + " for your user account?"):
+        print(description + ": installation skipped. Local configuration is unchanged.")
+        return None
+    print("Downloading and verifying " + description + " before enabling its login flow.")
+    try:
+        executable = install_client(state, name)
+        print(description + " installed and verified.")
+        return executable
+    except (Blocked, OSError, subprocess.SubprocessError) as exc:
+        print(description + ": installation unsuccessful: " + str(exc))
+        return None
+
+
 def _run(argv, *, timeout=600, quiet=False):
     """Trusted fixed argv only, no shell, no password/token forwarding."""
     try:
@@ -53,20 +81,19 @@ def _run(argv, *, timeout=600, quiet=False):
 def github(state, *, interactive=True):
     if interactive:
         _interactive()
-    gh = _available("gh")
+    gh = _ensure_client(state, "gh", interactive=interactive)
     if not gh:
-        print("GitHub: GitHub CLI (gh) not found. Install it from https://cli.github.com/")
-        print("Then run: amazonia setup github")
+        print("GitHub: CLI not available; retry with amazonia setup github.")
         return "pending: gh not installed"
-    if _run([gh, "auth", "status"], quiet=True):
+    if _run([*gh, "auth", "status"], quiet=True):
         print("GitHub: authentication verified through GitHub CLI.")
         return "connected"
     if not interactive or not _yes("Sign in to GitHub through the official CLI/browser?"):
         print("GitHub: not connected.")
         return "not connected"
     print("GitHub CLI will handle browser login and credentials.")
-    if _run([gh, "auth", "login", "--web"], timeout=600) and _run(
-            [gh, "auth", "status"], quiet=True):
+    if _run([*gh, "auth", "login", "--web"], timeout=600) and _run(
+            [*gh, "auth", "status"], quiet=True):
         print("GitHub: authentication verified.")
         return "connected"
     print("GitHub: authentication not verified. Retry with: gh auth login --web")
@@ -87,17 +114,15 @@ def obsidian(state, *, interactive=True):
     if not interactive or not _yes("Connect an Obsidian account for optional Sync?"):
         print("Obsidian: local-only mode (no account required).")
         return "local-only"
-    ob = _available("ob")
+    ob = _ensure_client(state, "ob", interactive=interactive)
     if not ob:
-        print("Obsidian Headless (ob) is not installed. Requires Node.js 22+.")
-        print("Install with: npm install -g obsidian-headless")
-        print("Then run: amazonia setup obsidian")
+        print("Obsidian: Headless CLI unavailable. Local notes remain operational.")
         return "pending: ob not installed"
     print("Obsidian Headless will request account credentials directly.")
-    if not _run([ob, "login"], timeout=600):
+    if not _run([*ob, "login"], timeout=600):
         print("Obsidian: login not confirmed; local notes remain available.")
         return "pending: authentication"
-    if not _run([ob, "sync-list-remote"], quiet=True):
+    if not _run([*ob, "sync-list-remote"], quiet=True):
         print("Obsidian: account login completed; Sync access not verified.")
         return "pending: sync access"
     print("Obsidian: account access verified. No vault synchronization was enabled.")
@@ -109,16 +134,15 @@ def obsidian(state, *, interactive=True):
 def entire(state, *, interactive=True):
     if interactive:
         _interactive()
-    executable = _available("entire")
+    executable = _ensure_client(state, "entire", interactive=interactive)
     if not executable:
-        print("Entire: CLI not found. Install from https://docs.entire.com/")
-        print("Then run: amazonia setup entire")
+        print("Entire: CLI not available; retry with amazonia setup entire.")
         return "pending: entire not installed"
     if not interactive or not _yes("Connect your Entire account using its official CLI?"):
         print("Entire: not changed. Account login is optional for local capture.")
         return "skipped"
     print("Entire CLI will handle account login. No repository hooks will be enabled.")
-    if not _run([executable, "login"], timeout=600):
+    if not _run([*executable, "login"], timeout=600):
         print("Entire: login was not confirmed.")
         return "pending: authentication"
     print("Entire: login completed. Repository mirroring and session capture")
@@ -133,10 +157,10 @@ def summary(state):
     installed = {
         "AI model": "not configured",
         "Obsidian local vault": "ready" if vault.is_dir() else "not initialized",
-        "GitHub CLI": "connected" if _available("gh") and _run(
-            [_available("gh"), "auth", "status"], quiet=True) else "not verified",
-        "Obsidian Headless": "available" if _available("ob") else "not installed",
-        "Entire CLI": "available" if _available("entire") else "not installed",
+        "GitHub CLI": "connected" if _command(state, "gh") and _run(
+            [*_command(state, "gh"), "auth", "status"], quiet=True) else "not verified",
+        "Obsidian Headless": "available" if _command(state, "ob") else "not installed",
+        "Entire CLI": "available" if _command(state, "entire") else "not installed",
     }
     from .onboarding import load_home
     installed["AI model"] = load_home(state) or "not configured"
