@@ -93,8 +93,9 @@ def test_obsidian_local_mode_without_account(tmp_path, monkeypatch, terminal):
 
 
 def test_obsidian_login_does_not_enable_sync(tmp_path, monkeypatch, terminal):
-    from amazonia.installation import vault_path
-    vault_path(tmp_path).mkdir(parents=True)
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     choices = iter([False, True])
     monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: next(choices))
     monkeypatch.setattr(account_setup, "_available", lambda name: "/usr/bin/ob")
