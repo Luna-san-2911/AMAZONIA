@@ -112,8 +112,11 @@ class Remote:
         relative = staged_relative_path(bundle)
         if bundle["revision"] != self.host.revision:
             raise Blocked("Home installer wheel differs from the selected cluster revision")
-        path = Path(bundle["path"]).expanduser().resolve(strict=True)
-        if (path.is_symlink() or not path.is_file() or path.name != bundle["name"]
+        supplied = Path(bundle["path"]).expanduser()
+        if supplied.is_symlink():
+            raise Blocked("Refuse symlinked local installer wheel")
+        path = supplied.resolve(strict=True)
+        if (not path.is_file() or path.name != bundle["name"]
                 or path.stat().st_size != bundle["size_bytes"]
                 or checksum(path) != bundle["sha256"]):
             raise Blocked("Home wheel no longer matches its approved installation receipt")
