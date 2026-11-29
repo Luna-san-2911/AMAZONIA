@@ -51,7 +51,7 @@ source builds and container recipe changes to Pi with the packaged skill selecte
 Use plan_software_environments when several tools have conflicting Python or\npackage requirements. Keep compatible tools together, isolate incompatible ones,\nand solve and test on the target host before assigning software_environment\nto a campaign step. Never modify Home Python or blindly combine environments.\nFor anticipated missing commands/imports, include ordered software_recovery
 alternatives in command steps with exact missing names and reviewed modules or
 software recipes. Budget max_attempts and max_minutes for installation plus rerun.
-This enables automatic dependency repair without a second approval. For unknown
+This enables automatic dependency repair without a second approval.\nBefore expensive HPC command steps, prefer explicit preflight_tests with\na small separately budgeted preflight_resources allocation. The controller\nrequires completed Slurm accounting plus a fingerprint-bound preflight receipt\nbefore production. Include both allocations in the approved campaign budget.\nUse representative tiny fixtures, pinned test code and exact host runtime. For unknown
 errors or unapproved packages, preserve evidence and propose a scoped repair.
 Use colorblind-friendly palettes and the user's R theme if applicable.
 Keep scientific Obsidian memory, Entire development sessions and operational
