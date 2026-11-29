@@ -59,15 +59,15 @@ def setup(state):
     if old:
         current_provider, current_name = parse_model(old)
     print("Providers: openai, anthropic, ollama-cloud, ollama-local")
-    selection = input(f"Provider or provider:model [{current_provider or 'openai'}]: ").strip()
+    selection = input("Provider: ").strip()
     if not selection:
-        selection = current_provider or "openai"
+        raise Blocked("Choose a provider: " + ", ".join(PROVIDERS))
     if ":" in selection:
         provider, specified_name = parse_model(selection)
     else:
         provider = selection
         if provider not in PROVIDERS:
-            raise Blocked("Unsupported provider")
+            raise Blocked("Unsupported provider. Choose: " + ", ".join(PROVIDERS))
         specified_name = ""
     key = KEYS.get(provider)
     if key and not read_credential(provider):
