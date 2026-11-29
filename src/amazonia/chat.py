@@ -43,6 +43,11 @@ observed evidence and unknowns. Do not ask the researcher to manipulate
 internal JSON, shell commands or scheduler modes; assemble proposals from
 natural conversation, ask for material missing details and show clear plans.
 Do not include secrets in proposals, traces or research queries.\nBefore proposing genomics work, inspect the host profile and required tool versions.\nPrefer verified existing binaries or site modules, then approved pinned SIF images\n(Apptainer/Singularity), then isolated Conda environments; Docker only where allowed.\nPATH presence is not version or functional validation. If a tool is missing, propose\na bounded installation and smoke-test campaign, never install silently.
+For missing tools or dependency conflicts use software-installation-and-management,
+software_inventory and software_plan. Use install_software only for local approved
+recipes; remote installations use the exact generated command in submit_campaign,
+with software-receipt.json as its output and adequate walltime. Delegate unusual
+source builds and container recipe changes to Pi with the packaged skill selected.
 Use colorblind-friendly palettes and the user's R theme if applicable.
 Keep scientific Obsidian memory, Entire development sessions and operational
 telemetry separate. Entire is for developer review, not the optimizer.
@@ -62,6 +67,25 @@ def create_tools(home, actions, session):
     def host_profile(host: str) -> dict:
         """Read a registered host's last discovered infrastructure profile."""
         return home.remote_factory(home.host(host)).request("profile")
+
+    def software_inventory(host: str = "") -> dict:
+        """List managed recipes and optional starter toolkits on Home or a registered Remote."""
+        from .software import inventory, starter_recipes
+        rows = (home.remote_factory(home.host(host)).request("software_inventory")
+                if host else inventory(home.store))
+        return {"managed": rows, "starters": starter_recipes(),
+                "note": "Recorded technical evidence; revalidate before reuse."}
+
+    def software_plan(recipe: dict, host: str = "") -> dict:
+        """Validate a pinned software recipe without installing; return exact Remote worker argv."""
+        from .software import normalize, recipe_id, remote_argv
+        spec = normalize(recipe)
+        result = {"recipe": spec, "id": recipe_id(spec), "status": "planned_only"}
+        if host:
+            result.update(argv=remote_argv(home.host(host), spec),
+                          outputs=["software-receipt.json"],
+                          minimum_walltime_minutes=(spec["timeout"] + 59) // 60 + 2)
+        return result
 
     def input_status(host: str, key: str) -> dict:
         """Get a source-data registration job and immutable hash receipt."""
@@ -171,6 +195,7 @@ def create_tools(home, actions, session):
         def fieldnames(cls):
             return [f.name for f in fields(cls)]
         return {
+            "install_software": {"recipe": "normalized software_plan recipe; Home only"},
             "register_host": {"host": fieldnames(Host), "resources": fieldnames(Resources),
                               "roots": ["absolute remote paths"], "policy": {
                                   "partitions": {"partition-name": {"cpus": "int",
@@ -230,7 +255,7 @@ def create_tools(home, actions, session):
                                         "enabled": "true for read-only Trail review; false to revoke"},
             "allowed": sorted(ACTIONS),
         }
-    return [status, host_profile, input_status, scientific_qc_status, campaign_details, project_memory,
+    return [status, host_profile, software_inventory, software_plan, input_status, scientific_qc_status, campaign_details, project_memory,
             research_dossiers, known_projects, plotting_preferences, read_skill,
             skill_reference, list_skills, memory_domains, trail_review,
             improvement_method, task_route, agent_activity, evolution_status, propose,
