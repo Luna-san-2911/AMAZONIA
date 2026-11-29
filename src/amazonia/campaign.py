@@ -153,6 +153,83 @@ class Runner:
                 raise
             return self._submit_admitted(step, rec, resources)
 
+    def submit_preflight(self, step: Step, rec: dict):
+        """Reserve and submit a small, explicitly budgeted compatibility check."""
+        from .preflight import runtime_key
+        resources = step.preflight_resources
+        with self.store.transaction("host-job-capacity"):
+            from .capacity import assert_capacity
+            try:
+                assert_capacity(self.store, self.config, self.scheduler)
+            except Blocked as exc:
+                if "capacity is exhausted" in str(exc):
+                    return
+                raise
+            cpu, gpu = self.spend()
+            qc_cpu, qc_gpu = self.qc_reserved()
+            if (cpu + qc_cpu + resources.cpus * resources.minutes > self.c.max_cpu_minutes
+                    or gpu + qc_gpu + resources.gpus * resources.minutes > self.c.max_gpu_minutes):
+                rec["status"] = "failed"
+                rec["reason"] = "Insufficient campaign budget for compute preflight"
+                self.save()
+                return
+            self.scheduler.validate(resources, self.profile(), self.config["policy"])
+            number = len(rec.get("preflights", [])) + 1
+            work = contained(Path(self.c.workspace), Path("preflights") / step.id / f"check-{number:03d}")
+            if work.exists():
+                raise Blocked("Existing preflight attempt requires reconciliation")
+            work.mkdir(parents=True)
+            script = work / ".amazonia-preflight.sh"
+            command = [self.config["python"], "-m", "amazonia.cli", "_preflight",
+                       "--state", str(self.store.root), "--campaign", self.c.id,
+                       "--step", step.id]
+            write_script(script, command)
+            name = "azp-" + digest([self.c.fingerprint, step.id, number])[:28]
+            check = {"number": number, "name": name, "started_at": time.time(),
+                     "resources": asdict(resources), "work": str(work),
+                     "runtime": runtime_key(step, rec), "status": "submitting", "job_id": None}
+            rec.setdefault("preflights", []).append(check)
+            rec["status"] = "preflight_active"
+            self.save("running")
+            check["job_id"] = self.scheduler.submit(
+                name=name, resources=resources, cwd=work, script=script,
+                log=work / ".amazonia-preflight.log", profile=self.profile(),
+                policy=self.config["policy"])
+            check["status"] = "submitted"
+            self.save()
+
+    def poll_preflight(self, step: Step, rec: dict):
+        """Accept only successful scheduler accounting and matching checks."""
+        from .preflight import receipt_matches
+        from .storage import read_json
+        check = rec["preflights"][-1]
+        if not check.get("job_id"):
+            found = self.scheduler.find_submission(check["name"], check["started_at"])
+            if not found:
+                raise Blocked("Uncertain preflight submission; reconcile first")
+            check["job_id"] = found
+            self.save()
+        status = self.scheduler.status(check["job_id"])
+        check["scheduler_state"] = status.state
+        check["exit_code"] = status.exit_code
+        check["source"] = status.source
+        unresolved = not status.terminal and status.state not in ACTIVE
+        check["unknown_streak"] = check.get("unknown_streak", 0) + 1 if unresolved else 0
+        self.save()
+        if check["unknown_streak"] >= 3:
+            raise Blocked("Preflight accounting unresolved; production remains blocked")
+        if not status.terminal:
+            return
+        check["status"] = "terminal"
+        receipt = read_json(Path(check["work"]) / "preflight-receipt.json", {})
+        if status.success and receipt_matches(self.c, step, rec, check, receipt):
+            rec["verified_preflight"] = receipt
+            rec["status"] = "pending" if not rec.get("attempts") else "retry"
+        else:
+            rec["status"] = "failed"
+            rec["reason"] = "Compute preflight failed or receipt invalid; production not submitted"
+        self.save()
+
     def _submit_admitted(self, step: Step, rec: dict, resources: Resources):
         if step.preflight_tests:
             from .preflight import receipt_matches
