@@ -162,12 +162,25 @@ class Home:
     def sync(self, host_id: str, *, allowed_projects: set[str]):
         remote = self.remote_factory(self.host(host_id))
         imported = []
-        for update in remote.request("knowledge"):
-            if update["project"] not in allowed_projects:
-                continue
+        allowed = {ident(project) for project in allowed_projects}
+        # Remote returns only authorized projects and a bounded batch.
+        # No raw vault bytes are ever sent from Home to Remote.
+        for update in remote.request("knowledge", projects=sorted(allowed), limit=24):
+            if ident(update["project"]) not in allowed:
+                raise Blocked("Remote supplied knowledge outside the approved project scope")
             receipt = self.vault.import_update(update)
             remote.request("ack", receipt=receipt)
             imported.append(receipt)
+            try:
+                from .project_memory import track_remote_import
+                track_remote_import(self, update, receipt)
+            except Exception as exc:
+                # Remote acknowledgement succeeded; never repeat it because
+                # a secondary local project index could not be refreshed.
+                self.store.put("project_memory_warnings", "remote-" + ident(update["id"]),
+                               {"source": ident(update["id"]),
+                                "status": "projection_needs_reconciliation",
+                                "error_type": type(exc).__name__})
         from .telemetry import report_event
         report_event(self.store, "memory_sync", host_id, status="completed",
                      metrics={"knowledge_receipts": len(imported)})
