@@ -98,6 +98,13 @@ class Actions:
         elif action == "save_evolution_policy":
             from .evolution import EvolutionPolicy
             EvolutionPolicy(**parameters["policy"])
+        if action in {"code_task", "start_evolution", "schedule_evolution"}:
+            from .onboarding import load_home
+            selected = parameters.get("model") or getattr(self.home, "active_model", None) or load_home(self.store.root)
+            if selected:
+                from .providers import parse_model
+                parse_model(selected)
+                parameters = {**parameters, "model": selected}
         key = "p-" + uuid.uuid4().hex
         body = {"action": action, "parameters": parameters, "session": session}
         rec = {"id": key, **body, "fingerprint": digest(body),

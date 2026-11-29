@@ -220,6 +220,9 @@ def install(state, *, repository=None):
         store.put("runtime", "installation", {"pi": [str(node), str(cli)],
                   "pi_version": PI_VERSION, "evolution_python": str(python),
                   "home_python": sys.executable, "vault": str(vault)})
+    from .managed_code import provision_tests
+    if not provision_tests(store):
+        print("Docker not running: managed editing is available; offline tests need amazonia setup sandbox.")
     print("Home, Pi, ShinkaEvolve and local Obsidian-compatible memory installed.")
     print("Run amazonia setup for model credentials; amazonia check reports execution readiness.")
     return 0
@@ -243,6 +246,8 @@ def component_status(state):
         result["ShinkaEvolve"] = "missing or failed; run amazonia install"
     result["Obsidian vault"] = str(vault_path(state))
     result["SSH profiles"] = str(len(store.items("ssh_profiles")))
-    result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "not configured"
+    result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "managed code tools (no host shell)"
+    from .managed_code import docker_available
+    result["Offline tests"] = "available" if store.get("runtime", "test_image") and docker_available() else "needs Docker / setup sandbox"
     result["Evolution sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_EVOLUTION_SANDBOX") else "not configured"
     return result

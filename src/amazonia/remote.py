@@ -150,7 +150,7 @@ class Remote:
                 or checksum(path) != bundle["sha256"]):
             raise Blocked("Home wheel no longer matches its approved installation receipt")
         payload = base64.b64encode(path.read_bytes()).decode("ascii")
-        args = ["python3", "-c", RECEIVE_CODE, self.host.root, relative,
+        args = [self.host.bootstrap_python, "-c", RECEIVE_CODE, self.host.root, relative,
                 bundle["sha256"], str(bundle["size_bytes"])]
         reply = self._ssh(args, payload, timeout=180)
         if reply.code:
@@ -187,6 +187,8 @@ class Remote:
         config = {"id": self.host.id, "roots": [absolute_posix(x) for x in roots],
                   "policy": policy, "revision": self.host.revision,
                   "python": self.host.python}
+        if self.host.headquarters_id:
+            config["headquarters_id"] = self.host.headquarters_id
         if not roots:
             raise ValueError("Authorized project roots required")
         from .bootstrap_package import staged_relative_path

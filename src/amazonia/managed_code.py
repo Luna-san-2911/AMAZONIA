@@ -245,5 +245,96 @@ def helper():
     return 0
 
 
+
+
+def managed_pi(store, work, pi, *, objective, write, model, tests, timeout,
+               preflight_timeout, repairs):
+    """Pi has only narrow file tools; generated tests execute off-host."""
+    import time
+    from .worker_models import approved_default, pi_model
+    from .code import git
+    from .storage import write_json, digest
+    root = Path(work["path"])
+    if tests and not (store.get("runtime", "test_image") and docker_available()):
+        raise Blocked("Approved tests require Docker; run amazonia setup sandbox")
+    selection = approved_default(store.root, model or None)
+    evidence = store.root / "code_runs" / work["id"]
+    evidence.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + timeout
+    with store.transaction("worktree-" + digest(work["id"])[:24]):
+        with tempfile.TemporaryDirectory(prefix="amazonia-pi-") as tmp:
+            agent = Path(tmp)
+            config = agent / "tools.json"
+            # The extension exposes only file operations. Independent test
+            # rounds are controlled here, not by the model's shell.
+            write_json(config, {"workspace": str(root), "state": str(store.root),
+                                "agent_dir": str(agent), "write": write, "tests": [],
+                                "test_timeout": 1})
+            flags, secrets = pi_model(selection, agent)
+            env = clean_environment()
+            env.update(secrets)
+            env.update(AMAZONIA_TOOL_CONFIG=str(config), AMAZONIA_TOOL_PYTHON=sys.executable,
+                       PI_CODING_AGENT_DIR=str(agent))
+            argv = [*pi, "--mode", "json", "--no-extensions", "--no-mcp",
+                    "--no-skills", "--no-prompt-templates", "--no-themes",
+                    "--no-context-files", "--no-session", "--no-approve",
+                    "--extension", str(Path(__file__).with_name("pi_managed.mjs")),
+                    "--tools", "list_code,read_code" + (",write_code" if write else ""), *flags]
+            prompt = objective + "\nUse the managed workspace tools only. Never claim tests passed."
+            final = ""
+            for index in range(repairs + 1 if tests else 1):
+                remaining = int(deadline - time.monotonic())
+                reserve = preflight_timeout if tests and index == 0 else 0
+                coding = remaining - reserve
+                if coding < 1:
+                    raise Blocked("Managed coding time exhausted")
+                response = run([*argv, "--", prompt], cwd=agent, env=env,
+                               timeout=min(coding, 90 if index else coding), limit=8_000_000)
+                trace = evidence / ("managed-" + uuid.uuid4().hex + ".jsonl")
+                atomic_bytes(trace, response.stdout.encode("utf-8"))
+                messages = []
+                for line in response.stdout.splitlines():
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    msg = event.get("message", {})
+                    if event.get("type") == "message_end" and msg.get("role") == "assistant":
+                        if msg.get("stopReason") in {"error", "aborted"}:
+                            raise Blocked("Pi model failed; evidence preserved")
+                        messages.extend(x.get("text", "") for x in msg.get("content", []) if x.get("type") == "text")
+                if response.code or not messages:
+                    raise Blocked("Pi did not return a confirmed result")
+                final = "\n".join(messages)[-12000:]
+                checks = []
+                if tests:
+                    end = min(deadline, time.monotonic() + preflight_timeout / (repairs + 1))
+                    for test in tests:
+                        left = int(end - time.monotonic())
+                        if left < 1:
+                            checks.append({"argv": test, "passed": False, "stderr": "Test time exhausted"})
+                            break
+                        result = offline_test(store, root, test, timeout=left)
+                        checks.append({"argv": test, "passed": result.code == 0,
+                                       "exit_code": result.code, "stdout": result.stdout[-3000:],
+                                       "stderr": result.stderr[-3000:]})
+                        if result.code:
+                            break
+                passed = len(checks) == len(tests) and all(x["passed"] for x in checks)
+                receipt = {"passed": passed, "checks": checks, "repair_round": index,
+                           "git_head": git(root, "rev-parse", "HEAD")}
+                path = evidence / ("preflight-" + uuid.uuid4().hex + ".json")
+                write_json(path, receipt)
+                receipt["evidence"] = str(path)
+                if passed:
+                    return {"worktree": work, "summary": final, "trace": str(trace),
+                            "status": git(root, "status", "--short"),
+                            "diff_stat": git(root, "diff", "--stat"),
+                            "preflight": receipt if tests else None,
+                            "scientifically_validated": False, "development_capture": "disabled"}
+                prompt = objective + "\nRepair the approved tests' failures:\n" + json.dumps(checks)[-12000:]
+    raise Blocked("Managed preflight failed after bounded repair rounds; evidence preserved")
+
+
 if __name__ == "__main__":
     raise SystemExit(helper())

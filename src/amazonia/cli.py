@@ -18,7 +18,7 @@ def parse():
         help_text = {"check": "Check Home installation", "setup": "Configure model and credentials", "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    sub.choices["setup"].add_argument("component", nargs="?", choices=("ssh", "vault"), default=None)
+    sub.choices["setup"].add_argument("component", nargs="?", choices=("ssh", "vault", "sandbox"), default=None)
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models = sub.add_parser("models", help="List Ollama models available to select")
@@ -74,6 +74,12 @@ def main():
                 if args.component == "ssh":
                     from .ssh_sessions import setup_ssh
                     return setup_ssh(Store(args.state))
+                if args.component == "sandbox":
+                    from .managed_code import provision_tests
+                    if not provision_tests(Store(args.state)):
+                        raise Blocked("Start a Linux Docker engine (Docker Desktop on Windows), then retry")
+                    print("Offline test sandbox prepared")
+                    return 0
                 if args.component == "vault":
                     from .installation import setup_vault
                     return setup_vault(args.state)
@@ -154,7 +160,7 @@ def main():
             state = run_controller(store, args.campaign)
             print(state)
             return 0 if state in {"technical_complete", "paused"} else 1
-    except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
+    except (Blocked, ValueError, KeyError, TypeError, OSError, __import__("subprocess").SubprocessError) as exc:
         print(f"AMAZONIA: {exc}", file=sys.stderr)
         return 1
 

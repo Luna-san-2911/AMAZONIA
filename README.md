@@ -8,7 +8,7 @@
 
 </div>
 
-> **Preproduction alpha.** Simulated SLURM tests are not real-cluster certification. Pi and evolution require independently validated sandbox wrappers.
+> **Preproduction alpha.** Simulated SLURM tests are not real-cluster certification. Managed Pi restricts code tools; offline tests need Docker. Paid evolution requires a verified budget-enforcing wrapper.
 
 ## What can AMAZONIA do?
 
@@ -112,7 +112,9 @@ campaign, the production job is blocked until a matching preflight receipt
 and successful Slurm accounting are verified. Exact approved missing-tool
 alternatives may be tried before production within budget and retry limits.
 
-Pi needs a separately configured, operator-validated `AMAZONIA_PI_SANDBOX`.
+Managed Pi can edit approved code without a host shell. Start Docker and run
+`amazonia setup sandbox` for isolated Python tests if Docker was unavailable at install.
+Full shell-based Pi and paid evolution still require independently validated wrappers.
 A Git worktree is not a security boundary. Cluster deployment is not certified
 by GitHub CI alone. See [deployment](docs/DEPLOYMENT.md).
 
@@ -121,7 +123,7 @@ by GitHub CI alone. See [deployment](docs/DEPLOYMENT.md).
 Technical completion is not scientific acceptance. Immutable inputs,
 resource contracts, independent QC and explicit researcher approval protect
 scientific results. See [Deployment](docs/DEPLOYMENT.md) before live HPC use.
-The Pi OS sandbox is not supplied by this repository.
+A managed offline test container is provided; this is not a universal HPC or paid-evolution sandbox.
 
 ## Built with and inspired by
 

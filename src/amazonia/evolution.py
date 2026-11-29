@@ -113,6 +113,7 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
         evo_config=EvolutionConfig(init_program_path=str(seed), results_dir=str(results),
                                    num_generations=min(policy.max_generations, policy.max_evaluations),
                                    llm_models=[model], max_api_costs=policy.max_api_cost,
+                                   embedding_model=None, meta_rec_interval=None,
                                    task_sys_msg=policy.objective,
                                    enable_controlled_oversubscription=False),
         job_config=LocalJobConfig(eval_program_path=str(evaluator)),
@@ -137,7 +138,6 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
     """
     import json
     import os
-    import sys
     import uuid
     from .process import run
     from .storage import checksum, digest
@@ -170,12 +170,20 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
     with store.transaction("evolution"):
         store.put("evolution_runs", job_id, intent)
     from .installation import evolution_python
+    worker_model = model
+    env = None
+    if model.startswith(("ollama-cloud:", "ollama-local:", "openai:", "anthropic:")):
+        from .worker_models import shinka_model
+        from .managed_code import clean_environment
+        worker_model, credentials = shinka_model(model)
+        env = clean_environment()
+        env.update(credentials)
     argv = [wrapper, str(root), evolution_python(store), "-m", "amazonia.cli", "_evolve",
             "--state", str(store.root), "--policy", policy_id,
-            "--task-root", str(root), "--model", model,
+            "--task-root", str(root), "--model", worker_model,
             "--seed", expected_seed_hash, "--evaluator", expected_evaluator_hash]
     try:
-        result = run(argv, cwd=root, timeout=timeout, limit=4_000_000)
+        result = run(argv, cwd=root, timeout=timeout, limit=4_000_000, env=env)
         if result.code:
             raise Blocked("Evolution worker exited nonzero; inspect isolated logs")
         # ShinkaEvolve may print progress; the final receipt is a JSON line.
