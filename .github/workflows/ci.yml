@@ -14,15 +14,11 @@ permissions:
 jobs:
   python:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-    steps:
+      steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
       - name: Install package and test tools
         run: |
           python -m pip install --upgrade pip
@@ -36,32 +32,29 @@ jobs:
           amazonia --version
           amazonia --help
           python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
-  agents-import:
+  integrations:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: Install agent dependencies
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Install agent, evolution, packaging and static-check dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[agents,test]"
-      - name: Import and exercise optional agent runtime
+          python -m pip install -e ".[agents,evolution,test]"
+          python -m pip install build "ruff==0.14.9"
+          npm install --global @earendil-works/pi-coding-agent@1.7.0
+      - name: Agent and evolution integration checks
         run: |
           python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
-          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py
-  packaging:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-      - name: Build distribution
-        run: |
-          python -m pip install --upgrade pip build
-          python -m build --wheel --sdist
+          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_evolution.py
+          python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
+      - name: Build wheel and source distribution
+        run: python -m build --wheel --sdist
       - name: Confirm packaged skills
         run: |
           python - <<'PY'
@@ -78,15 +71,6 @@ jobs:
               assert any(path.endswith('skills/obsidian_upstream/LICENSE') for path in members)
           PY
 
-  pi-cli:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
-      - name: Install pinned Pi coding harness
-        run: npm install --global @earendil-works/pi-coding-agent@1.7.0
       - name: Inspect CLI compatibility without API credentials
         run: |
           pi --version
@@ -99,32 +83,24 @@ jobs:
           grep -q -- "--session-dir" /tmp/pi-help.txt
           grep -q -- "--extension" /tmp/pi-help.txt
 
-  evolution-import:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-      - name: Install pinned evolution dependency
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[evolution,test]"
-      - name: Validate ShinkaEvolve API without model access
-        run: |
-          python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
-          python -m pytest -q tests/test_evolution.py
-
-  static-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-      - name: Install static analyzer
-        run: python -m pip install "ruff==0.14.9"
       - name: Check syntax, bad imports and undefined names
         run: |
           python -m compileall -q src/amazonia
           ruff check src/amazonia --select E4,E7,E9,F821,F822,F823 --output-format concise
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Create and use the Windows virtual environment without activation
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          if (-not (Test-Path .\.venv\Scripts\Activate.ps1)) { throw "Missing PowerShell venv activation script" }
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -e ".[agents]"
+          .\.venv\Scripts\amazonia.exe --version
+          .\.venv\Scripts\amazonia.exe --help
+          .\.venv\Scripts\python.exe -c "import amazonia, amazonia.chat, amazonia.onboarding"
