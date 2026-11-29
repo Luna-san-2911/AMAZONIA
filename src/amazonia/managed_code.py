@@ -35,7 +35,9 @@ def allowed_name(name):
     n = name.lower()
     return (n not in BLOCKED_NAMES and not n.startswith((".env", ".amazonia", "id_rsa", "id_ed25519"))
             and not n.endswith(SENSITIVE_SUFFIXES)
-            and ":" not in name and not name.endswith((" ", ".")))
+            and ":" not in name and not name.endswith((" ", "."))
+            and not any(ord(c) < 32 for c in name)
+            and not re.fullmatch(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?", n))
 
 
 def _ordinary(path):
@@ -52,6 +54,8 @@ def workspace_path(root, relative, *, create=False):
     if not isinstance(relative, str) or len(relative) > 1000 or "\\" in relative or "\0" in relative:
         raise Blocked("Use a bounded, relative forward-slash path")
     if relative == ".":
+        if create:
+            raise Blocked("Cannot replace workspace root")
         return root
     parts = relative.split("/")
     if any(p in {"", ".", ".."} or not allowed_name(p) for p in parts):
@@ -319,7 +323,14 @@ def managed_pi(store, work, pi, *, objective, write, model, tests, timeout,
                         if left < 1:
                             checks.append({"argv": test, "passed": False, "stderr": "Test time exhausted"})
                             break
-                        result = offline_test(store, root, test, timeout=left)
+                        try:
+                            result = offline_test(store, root, test, timeout=left)
+                        except (Blocked, OSError) as exc:
+                            checks.append({"argv": test, "passed": False, "error": str(exc)[:1000]})
+                            path = evidence / ("preflight-" + uuid.uuid4().hex + ".json")
+                            write_json(path, {"passed": False, "checks": checks,
+                                              "repair_round": index, "infrastructure_failure": True})
+                            raise Blocked("Managed test infrastructure failed; evidence preserved") from exc
                         checks.append({"argv": test, "passed": result.code == 0,
                                        "exit_code": result.code, "stdout": result.stdout[-3000:],
                                        "stderr": result.stderr[-3000:]})

@@ -1,9 +1,9 @@
 """Bounded Pi one-shot worker and Git worktree operations.
 
-Pi's tool selection is not an OS sandbox. Write-capable executions require
-an operator-installed isolation wrapper, configured outside the agent. The
-wrapper receives workspace path followed by the command argv and must enforce
-filesystem, network, credential and process limits. No fallback to raw Pi.
+Managed Pi edits ordinary files in a registered worktree using narrow tools.
+Independent tests run in disposable offline containers. A separately vetted
+operator wrapper may expose the full Pi shell; tool selection by itself is
+not an OS sandbox. There is no fallback to unrestricted host execution.
 """
 from __future__ import annotations
 

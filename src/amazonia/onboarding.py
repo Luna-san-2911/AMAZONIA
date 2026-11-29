@@ -165,6 +165,9 @@ def check(state, model=None):
     print("PASS  pip check" if pip_ok else "FAIL  pip check")
     from .installation import component_status
     for component, status in component_status(state).items():
-        print(f"INFO  {component}: {status}")
+        missing = status.startswith("missing") and component in {"Pi", "ShinkaEvolve", "Obsidian vault"}
+        if missing:
+            failures.append(component)
+        print(f"{'FAIL' if missing else 'INFO'}  {component}: {status}")
     print("Offline only; cloud credentials, local server, tool support, and HPC unverified.")
     return int(bool(failures))

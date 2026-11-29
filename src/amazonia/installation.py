@@ -244,7 +244,8 @@ def component_status(state):
         result["ShinkaEvolve"] = "installed"
     except (Blocked, OSError, subprocess.SubprocessError):
         result["ShinkaEvolve"] = "missing or failed; run amazonia install"
-    result["Obsidian vault"] = str(vault_path(state))
+    vault = vault_path(state)
+    result["Obsidian vault"] = str(vault) if vault.is_dir() else "missing; run amazonia install"
     result["SSH profiles"] = str(len(store.items("ssh_profiles")))
     result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "managed code tools (no host shell)"
     from .managed_code import docker_available

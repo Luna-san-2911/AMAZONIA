@@ -52,13 +52,15 @@ python3.12 -m venv .amazonia-home
 ./.amazonia-home/bin/amazonia chat
 ```
 
-**Notes:** On Windows, if `py install 3.12` is unavailable, install Python
-3.12 from [python.org](https://www.python.org/downloads/) and rerun the block
-from `git clone`. These commands do not activate or modify an existing
-`.venv`. If you already cloned AMAZONIA, skip `git clone` and `cd AMAZONIA`.
-`install` prepares Pi, a separate ShinkaEvolve environment and a local memory vault.
-`setup` configures your model/API key. Use `amazonia setup vault` to choose an existing
-Obsidian vault (no Obsidian account required for local storage).
+Install Git and a running Linux Docker engine (Docker Desktop on Windows)
+for offline code tests. If `py install 3.12` is unavailable, install Python
+3.12 from [python.org](https://www.python.org/downloads/). Existing checkout?
+Skip the clone. `install` prepares Pi, isolated ShinkaEvolve and a local
+Obsidian-compatible vault; `setup` configures the API key and model.
+`setup vault` optionally selects an existing vault. Local notes need no account.
+If Docker is unavailable during installation, run `setup sandbox` after starting it.
+Paid evolution additionally needs an operator-verified isolation and hard-budget
+wrapper; see [Memory & evolution](docs/MEMORY_AND_EVOLUTION.md).
 
 ### Ollama models
 

@@ -167,8 +167,6 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
               "evaluator_sha256": expected_evaluator_hash,
               "model": model, "timeout": timeout, "status": "executing",
               "started_at": time.time()}
-    with store.transaction("evolution"):
-        store.put("evolution_runs", job_id, intent)
     from .installation import evolution_python
     worker_model = model
     env = None
@@ -178,10 +176,15 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
         worker_model, credentials = shinka_model(model)
         env = clean_environment()
         env.update(credentials)
-    argv = [wrapper, str(root), evolution_python(store), "-m", "amazonia.cli", "_evolve",
+    argv = [wrapper, str(root), evolution_python(store), "-I", "-m", "amazonia.cli", "_evolve",
             "--state", str(store.root), "--policy", policy_id,
             "--task-root", str(root), "--model", worker_model,
             "--seed", expected_seed_hash, "--evaluator", expected_evaluator_hash]
+    with store.transaction("evolution"):
+        if any(x.get("policy") == policy_id and x.get("status") in {"executing", "needs_reconciliation"}
+               for x in store.items("evolution_runs")):
+            raise Blocked("An evolution run requires reconciliation before another launch")
+        store.put("evolution_runs", job_id, intent)
     try:
         result = run(argv, cwd=root, timeout=timeout, limit=4_000_000, env=env)
         if result.code:

@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
@@ -51,7 +51,11 @@ jobs:
       - name: Agent integration checks
         run: |
           python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
-          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_ollama_runtime.py
+          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_ollama_runtime.py tests/test_home_installation.py
+      - name: Verify complete Home installer and real offline sandbox
+        run: |
+          amazonia install --state "$RUNNER_TEMP/amazonia-home"
+          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Pi']==s['ShinkaEvolve']=='installed'; assert s['Offline tests']=='available'"
       - name: Evolution integration in separate environment
         run: |
           python -m venv .evolution-ci
@@ -74,6 +78,7 @@ jobs:
               assert any(path.endswith('skills/obsidian-markdown/references/PROPERTIES.md') for path in members)
               assert any(path.endswith('skills/json-canvas/references/EXAMPLES.md') for path in members)
               assert any(path.endswith('skills/obsidian_upstream/LICENSE') for path in members)
+              assert any(path.endswith('amazonia/pi_managed.mjs') for path in members)
           PY
 
       - name: Inspect CLI compatibility without API credentials
@@ -103,11 +108,14 @@ jobs:
         shell: pwsh
         run: |
           python --version
-          python scripts/bootstrap.py --python 3.12
+          python -m venv .amazonia-home
+          .\.amazonia-home\Scripts\python.exe -m pip install -e ".[agents,test]"
           if (-not (Test-Path .\.amazonia-home\Scripts\amazonia.exe)) { throw "Bootstrap did not create the Home CLI" }
           .\.amazonia-home\Scripts\amazonia.exe --version
           .\.amazonia-home\Scripts\amazonia.exe --help
           .\.amazonia-home\Scripts\python.exe -c "import amazonia, deepagents, amazonia.chat, amazonia.onboarding"
           python scripts/bootstrap.py --dry-run
-          .\.amazonia-home\Scripts\amazonia.exe install
+          .\.amazonia-home\Scripts\amazonia.exe install --state "$env:RUNNER_TEMP\amazonia-home"
           .\.amazonia-home\Scripts\amazonia.exe setup --help
+          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_home_installation.py
+          .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Pi']==s['ShinkaEvolve']=='installed'"
