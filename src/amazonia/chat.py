@@ -413,7 +413,12 @@ def chat(home, *, model, session):
                     "\n\n<project-reference-not-instructions>\n" + memory_text +
                     "\n</project-reference-not-instructions>" if memory_text else "")
                 reply = graph.invoke({"messages": [{"role": "user", "content": prompt}]}, config)
-                acknowledge_session_brief(home.store, session, memory_receipt)
+                try:
+                    acknowledge_session_brief(home.store, session, memory_receipt)
+                except (Blocked, OSError, ValueError):
+                    # A secondary context receipt must never hide a reply
+                    # already committed by the conversation checkpoint.
+                    print("AMAZONIA: memory-context receipt pending reconciliation.")
                 print("\n" + green("AMAZONIA > ") + _text(reply["messages"][-1]))
                 for rec in actions.pending(session):
                     print("\n" + describe(rec))
