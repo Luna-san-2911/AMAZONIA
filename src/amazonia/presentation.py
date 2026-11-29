@@ -37,6 +37,8 @@ def describe(record: dict) -> str:
                 rows.append("    Recovery ceilings: "
                             + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
                             + str(s["max_minutes"] or res["minutes"]) + " min")
+            if s.get("software_environment"):
+                rows.append("    Validated software environment: " + s["software_environment"])
             for rule in s.get("software_recovery", []):
                 rows.append("    Approved dependency recovery: " + json.dumps(rule, sort_keys=True))
             rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
