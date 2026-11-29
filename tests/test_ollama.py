@@ -13,9 +13,7 @@ def test_provider_model_validation():
     assert providers.parse_model("ollama-cloud:gemma4:31b") == ("ollama-cloud", "gemma4:31b")
     assert providers.parse_model("ollama-local:llama3.2") == ("ollama-local", "llama3.2")
     for bad in ("ollama-cloud:", "ollama-cloud:http://evil", "ollama-local: bad",
-                "ollama-cloud:../evil", "unknown:model", "ollama-cloud:model\nnext"):
-        if bad == "ollama-cloud:../evil":
-            continue  # model tags may contain registry-style path segments
+                "unknown:model", "ollama-cloud:model\nnext"):
         with pytest.raises(Blocked):
             providers.parse_model(bad)
 
@@ -25,10 +23,12 @@ def test_credential_read_prefers_environment(monkeypatch):
     assert providers.read_credential("ollama-local") is None
 
 def test_credential_stays_out_of_home_config(tmp_path, monkeypatch):
-    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", iter(["ollama-cloud", ""]).__next__)
+    class Interactive(io.StringIO):
+        def isatty(self): return True
+    monkeypatch.setattr("sys.stdin", Interactive())
     # No catalog available; manual input should select the model without network.
-    monkeypatch.setattr(providers, "available_models", lambda provider: [])
+    monkeypatch.setattr("amazonia.onboarding.available_models", lambda provider: [])
+    monkeypatch.setattr("amazonia.onboarding.read_credential", lambda provider: None)
     monkeypatch.setattr("getpass.getpass", lambda prompt: "secret-api-key")
     observed = []
     monkeypatch.setattr(providers, "save_credential", lambda p, value: observed.append((p, value)))
@@ -78,3 +78,38 @@ def test_missing_cloud_key_blocks_before_network(monkeypatch):
     monkeypatch.setattr(providers, "read_credential", lambda *_: None)
     with pytest.raises(Blocked, match="OLLAMA_API_KEY"):
         providers.make_model("ollama-cloud:gemma4:31b")
+
+
+def test_switch_cloud_model_keeps_provider_and_file_secret_free(tmp_path, monkeypatch):
+    from amazonia.onboarding import switch_model
+    from amazonia.storage import write_json
+    write_json(config_path(tmp_path), {"model": "ollama-cloud:gemma4:31b"})
+    monkeypatch.setenv("OLLAMA_API_KEY", "secret")
+    assert switch_model(tmp_path, "gpt-oss:120b") == 0
+    assert read_json(config_path(tmp_path)) == {"model": "ollama-cloud:gpt-oss:120b"}
+    assert "secret" not in config_path(tmp_path).read_text()
+
+def test_ollama_model_check_local_is_offline(tmp_path, monkeypatch, capsys):
+    from amazonia.storage import write_json
+    from amazonia.onboarding import check
+    write_json(config_path(tmp_path), {"model": "ollama-local:llama3.2"})
+    monkeypatch.setenv("OLLAMA_API_KEY", "")
+    monkeypatch.setattr("amazonia.onboarding.importlib.import_module", lambda name: object())
+    monkeypatch.setattr("amazonia.onboarding.shutil.which", lambda name: "/usr/bin/" + name)
+    class Result:
+        returncode = 0
+    monkeypatch.setattr("amazonia.onboarding.subprocess.run", lambda *args, **kw: Result())
+    assert check(tmp_path) == 0
+    assert "does not require an API key" in capsys.readouterr().out
+
+def test_existing_provider_adapter_uses_keyring_for_api_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(providers, "read_credential", lambda name: "credential" if name == "openai" else None)
+    with patch("langchain_openai.ChatOpenAI") as chat:
+        providers.make_model("openai:gpt-4o-mini")
+        assert chat.call_args.kwargs == {"model": "gpt-4o-mini", "api_key": "credential"}
+
+def test_unknown_provider_or_missing_local_models_fails_cleanly(tmp_path, monkeypatch):
+    from amazonia.onboarding import model_list
+    with pytest.raises(Blocked):
+        model_list(tmp_path, "evil")
