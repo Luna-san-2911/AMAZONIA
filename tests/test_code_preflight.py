@@ -48,7 +48,7 @@ def test_passed_preflight_is_independently_run(tmp_path, monkeypatch):
     result = pi_worker(store, project="repo", task_id="task", objective="Fix parser",
                        preflight_tests=[["python", "-m", "compileall", "-q", "."],
                                         ["python", "-m", "pytest", "-q"]],
-                       preflight_timeout=60, timeout=300)
+                       preflight_timeout=60, timeout=300, max_preflight_repairs=0)
     assert result["preflight"]["passed"] is True
     assert len(called) == 3
     assert called[0][0][0] == str(wrapper)
@@ -73,7 +73,7 @@ def test_preflight_cannot_exceed_approved_total(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Reserve"):
         pi_worker(store, project="repo", task_id="task", objective="Fix parser",
                   preflight_tests=[["python", "--version"]],
-                  preflight_timeout=180, timeout=180)
+                  preflight_timeout=180, timeout=180, max_preflight_repairs=0)
     assert not called
 
 
