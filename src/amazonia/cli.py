@@ -14,7 +14,7 @@ def parse():
     parser = argparse.ArgumentParser(prog="amazonia")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "setup"):
+    for name in ("check", "setup", "sandbox-check"):
         p = sub.add_parser(name, help="Check Home installation" if name == "check" else "Configure Home model and credentials")
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat = sub.add_parser("chat", help="Talk to AMAZONIA Home")
@@ -49,10 +49,14 @@ def read_request():
 def main():
     args = parse()
     try:
-        if args.command in {"check", "setup", "chat"}:
+        if args.command in {"check", "setup", "chat", "sandbox-check"}:
             from .onboarding import check, setup, load_home
             if args.command == "check":
                 return check(args.state)
+            if args.command == "sandbox-check":
+                from .sandbox import inspect
+                print(json.dumps(inspect()))
+                return 0
             if args.command == "setup":
                 return setup(args.state)
             args.model = load_home(args.state, args.model)
