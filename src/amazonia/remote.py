@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import base64
 import re
 import shlex
 import sys
@@ -93,7 +94,42 @@ class Remote:
             raise Blocked(response.get("error", "Remote request failed"))
         return response["result"]
 
-    def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict):
+    def stage_bundle(self, bundle: dict) -> dict:
+        """Home sends a small SHA256-pinned wheel over the configured SSH alias.
+
+        No Git credentials, interactive agent shell, or arbitrary upload path.
+        The receiver performs bounded atomic metadata staging only; compute
+        allocations perform environment creation and actual installation.
+        """
+        from .bootstrap_package import RECEIVE_CODE, staged_relative_path
+        from .storage import checksum
+        relative = staged_relative_path(bundle)
+        if bundle["revision"] != self.host.revision:
+            raise Blocked("Home installer wheel differs from the selected cluster revision")
+        path = Path(bundle["path"]).expanduser().resolve(strict=True)
+        if (path.is_symlink() or not path.is_file() or path.name != bundle["name"]
+                or path.stat().st_size != bundle["size_bytes"]
+                or checksum(path) != bundle["sha256"]):
+            raise Blocked("Home wheel no longer matches its approved installation receipt")
+        payload = base64.b64encode(path.read_bytes()).decode("ascii")
+        args = ["python3", "-c", RECEIVE_CODE, self.host.root, relative,
+                bundle["sha256"], str(bundle["size_bytes"])]
+        reply = ssh(self.host, args, payload, runner=self.runner, timeout=180)
+        if reply.code:
+            raise Blocked("Remote package transfer unconfirmed; inspect the staged package before retry")
+        try:
+            ack = json.loads(reply.stdout)
+        except (ValueError, TypeError) as exc:
+            raise Blocked("Invalid remote package receipt; reconcile transfer") from exc
+        target = str(PurePosixPath(self.host.root) / relative)
+        if (ack.get("path") != target or ack.get("sha256") != bundle["sha256"]
+                or ack.get("size_bytes") != bundle["size_bytes"]):
+            raise Blocked("Remote installation package receipt differs from approved bytes")
+        return ack
+
+    def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict,
+                  bundle: dict):
+
         # Bootstrap resource request is explicitly approved before this method.
         # No network or environment installation is done on the login node.
         if resources.gpus:
@@ -115,27 +151,37 @@ class Remote:
                   "python": self.host.python}
         if not roots:
             raise ValueError("Authorized project roots required")
+        from .bootstrap_package import staged_relative_path
+        relative = staged_relative_path(bundle)
+        if bundle["revision"] != self.host.revision:
+            raise Blocked("Bootstrap wheel revision differs from selected Remote base")
+        remote_wheel = str(PurePosixPath(self.host.root) / relative)
         root = shlex.quote(self.host.root)
-        rev = self.host.revision
-        checkout = shlex.quote(str(PurePosixPath(self.host.root) / "revisions" / rev))
-        # A user-owned checkout at an immutable Git revision; do not overwrite
-        # existing installations, and don't clone onto the shared login node.
+        revision = self.host.revision
+        checkout = shlex.quote(str(PurePosixPath(self.host.root) / "revisions" / revision))
+        package = shlex.quote(remote_wheel)
+        expected = shlex.quote(bundle["sha256"])
+        # All installation commands are executed by the approved CPU SLURM
+        # allocation. Login-node SSH only stages the small wheel and submits.
+        # A partial install is preserved for operator reconciliation, never
+        # automatically removed or overwritten.
         script = "\n".join([
             "#!/bin/bash", "set -euo pipefail", "umask 077",
-            f"root={root}", f"checkout={checkout}",
+            f"root={root}", f"checkout={checkout}", f"package={package}",
             'mkdir -p "$root/revisions" "$root/state"',
             'mkdir "$root/.bootstrap-lock"',
             'trap \'rmdir "$root/.bootstrap-lock"\' EXIT',
-            'if [ ! -d "$checkout/.git" ]; then',
-            f'  git clone --no-checkout {shlex.quote(REPOSITORY)} "$checkout"',
-            'fi', 'cd "$checkout"',
-            f'git fetch origin {rev}',
-            f'git checkout --detach {rev}',
-            f'test "$(git rev-parse HEAD)" = {rev}',
-            'test -z "$(git status --porcelain --untracked-files=no)"',
-            'python3 -m venv .venv',
-            '.venv/bin/python -m pip install .',
-            # Existing config may not be silently overwritten.
+            'test -f "$package" && test ! -L "$package"',
+            f'printf "%s  %s\\n" {expected} "$package" | sha256sum -c -',
+            'if [ -e "$checkout" ]; then',
+            '  echo "Preexisting Remote revision; reconcile before installing" >&2',
+            '  exit 2',
+            'fi',
+            'mkdir "$checkout"',
+            'python3 -m venv "$checkout/.venv"',
+            'export PIP_NO_INDEX=1 PYTHONNOUSERSITE=1',
+            '"$checkout/.venv/bin/python" -m pip install --no-index --no-deps "$package"',
+            # Existing configuration and scientific state cannot be rewritten.
             f'printf %s {shlex.quote(canonical(config).decode())} | '
             f'{shlex.quote(self.host.python)} -m amazonia.cli _configure --state {shlex.quote(self.host.state)}',
             f'{shlex.quote(self.host.python)} -m amazonia.cli _discover --state {shlex.quote(self.host.state)}',
