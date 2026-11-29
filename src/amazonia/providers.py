@@ -91,6 +91,10 @@ def make_model(selected: str):
         except ImportError as exc:
             raise Blocked("Install AMAZONIA agent extras: pip install -e '.[agents]'") from exc
         return ChatAnthropic(model=name, api_key=key)
+    if provider == "ollama-cloud" and not read_credential(provider):
+        raise Blocked("OLLAMA_API_KEY not configured; run amazonia setup")
+    if provider == "openai" and not read_credential(provider):
+        raise Blocked("OPENAI_API_KEY not configured; run amazonia setup")
     try:
         from langchain_openai import ChatOpenAI
     except ImportError as exc:
