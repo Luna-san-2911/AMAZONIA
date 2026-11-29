@@ -206,18 +206,17 @@ def test_remote_import_with_untrusted_outcome_cannot_claim_scientific_qc(tmp_pat
 def test_contract_snapshot_is_project_scoped_signed_and_short(tmp_path, campaign_factory):
     from amazonia.remote import Host
     home = _home(tmp_path)
-    observe(home.vault, "blueberry", "proposal:p-one", "project",
-            "project:blueberry", "registered")
-    observe(home.vault, "coffee", "proposal:p-two", "project",
-            "project:coffee", "registered")
     c = campaign_factory()
+    observe(home.vault, c.project, "proposal:p-one", "project",
+            "project:" + c.project, "registered")
+    observe(home.vault, "unrelated", "proposal:p-two", "project",
+            "project:unrelated", "registered")
     host = Host(c.host, c.host, "/authorized/path", "a" * 40)
     home.store.put("hosts", c.host, {"host": vars(host)})
     p = Actions(home).propose("submit_campaign", {"contract": c.record()}, "s")
     contract = p["parameters"]["contract"]
     from amazonia.models import Campaign
     assert Campaign.load(contract).fingerprint == p["parameters"]["fingerprint"]
-    if c.project == "blueberry":
-        assert "Project: blueberry" in contract["context"]
-        assert "Project: coffee" not in contract["context"]
+    assert "Project: " + c.project in contract["context"]
+    assert "Project: unrelated" not in contract["context"]
     assert len(contract["context"]) < 16_000 + REMOTE_BRIEF_CHARS + 150
