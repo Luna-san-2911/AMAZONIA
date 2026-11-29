@@ -117,5 +117,5 @@ jobs:
           python scripts/bootstrap.py --dry-run
           .\.amazonia-home\Scripts\amazonia.exe install --state "$env:RUNNER_TEMP\amazonia-home"
           .\.amazonia-home\Scripts\amazonia.exe setup --help
-          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_home_installation.py
+          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py
           .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Pi']==s['ShinkaEvolve']=='installed'"
