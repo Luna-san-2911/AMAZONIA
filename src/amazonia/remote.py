@@ -100,6 +100,26 @@ class Remote:
             raise Blocked(response.get("error", "Remote request failed"))
         return response["result"]
 
+    def bootstrap_status(self, jid: str) -> dict:
+        """Read one already-submitted installer job without Remote Python."""
+        from .slurm import job_id, normalized_state, FAILED, ACTIVE
+        jid = job_id(jid)
+        r = ssh(self.host, ["sacct", "-X", "-nP", "-j", jid,
+                            "-o", "JobIDRaw,State,ExitCode"],
+                runner=self.runner, timeout=60)
+        if r.code:
+            return {"job_id": jid, "state": "UNKNOWN", "source": "sacct_unavailable"}
+        rows = [line.split("|") for line in r.stdout.splitlines()]
+        exact = [parts for parts in rows if len(parts) >= 3 and parts[0] == jid]
+        if len(exact) != 1:
+            return {"job_id": jid, "state": "UNKNOWN", "source": "ambiguous_accounting"}
+        state, exit_code = normalized_state(exact[0][1]), exact[0][2]
+        if state not in ACTIVE | FAILED | {"COMPLETED", "PREEMPTED"}:
+            state = "UNKNOWN"
+        return {"job_id": jid, "state": state, "exit_code": exit_code,
+                "success": state == "COMPLETED" and exit_code == "0:0",
+                "source": "sacct"}
+
     def stage_bundle(self, bundle: dict) -> dict:
         """Home sends a small SHA256-pinned wheel over the configured SSH alias.
 

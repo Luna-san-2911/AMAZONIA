@@ -101,8 +101,23 @@ class Home:
                                "role": "Remote", "headquarters": self.headquarters["id"],
                                "status": status})
             except (Blocked, OSError) as exc:
+                install = row.get("status")
+                accounting = None
+                if row.get("bootstrap_job_id") and install != "ready":
+                    try:
+                        accounting = self.remote_factory(host).bootstrap_status(
+                            row["bootstrap_job_id"])
+                    except (Blocked, OSError):
+                        accounting = {"state": "UNKNOWN"}
+                    if accounting["state"] in {
+                            "FAILED", "CANCELLED", "TIMEOUT", "OUT_OF_MEMORY",
+                            "NODE_FAIL", "BOOT_FAIL", "DEADLINE", "REVOKED"}:
+                        install = "bootstrap_failed"
+                    elif accounting.get("success"):
+                        install = "bootstrap_completed_unverified"
                 result.append({"host": host.id, "reachable": False,
-                               "installation": row.get("status"),
+                               "installation": install,
+                               "bootstrap_accounting": accounting,
                                "last_verified": self.store.get("host_status", host.id),
                                "error": str(exc)})
         return result
