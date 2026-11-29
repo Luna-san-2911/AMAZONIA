@@ -154,7 +154,7 @@ def installation_identity():
         result = subprocess.run(
             ["git", "-C", str(source), "rev-parse", "--short=12", "HEAD"],
             capture_output=True, text=True, timeout=5, check=False)
-        revision = result.stdout.strip() if result.returncode == 0 else ""
+        revision = getattr(result, "stdout", "").strip() if result.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         revision = ""
     return installed, revision or "not available (packaged or non-Git installation)"
