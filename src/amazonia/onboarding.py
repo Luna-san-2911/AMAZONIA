@@ -141,10 +141,33 @@ def switch_model(state, selected):
     print(f"Selected model: {selected} (new chat sessions use this default)")
     return 0
 
+def installation_identity():
+    """Display installed distribution and source revision without guessing."""
+    try:
+        from importlib.metadata import version
+        installed = version("amazonia-research")
+    except Exception:
+        from . import __version__
+        installed = __version__
+    source = Path(__file__).resolve().parents[2]
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--short=12", "HEAD"],
+            capture_output=True, text=True, timeout=5, check=False)
+        revision = result.stdout.strip() if result.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        revision = ""
+    return installed, revision or "not available (packaged or non-Git installation)"
+
+
 def check(state, model=None, *, live=False, inference=False):
     if inference and not live:
         raise Blocked("Inference verification requires --live and explicit consent.")
     selected = load_home(state, model)
+    version, revision = installation_identity()
+    print(f"INFO  AMAZONIA installed version: {version}")
+    print(f"INFO  Source revision: {revision}")
+    print(f"INFO  Python executable: {sys.executable}")
     failures = []
     for name in ("deepagents", "langgraph.checkpoint.sqlite"):
         try:
