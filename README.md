@@ -19,69 +19,91 @@
 
 ## Installation
 
-AMAZONIA's Home runtime requires Python **3.11 or 3.12** and Git. Use a
-lightweight virtual environment for the agent; optional genomics tools are
-managed separately. **Linux (or WSL2 on Windows) is recommended** for HPC
-workflows. Native Windows PowerShell installation is possible to attempt,
-but the full SSH, Pi sandbox and SLURM workflow has not been validated there.
+**AMAZONIA Home supports multiple Python versions without changing system
+Python.** Its dependency-free bootstrap selects an isolated interpreter and
+checks third-party binary wheels before installing the AI agent. Scientific
+tools use independent environments when they require other Python versions.
 
-### Linux / macOS / WSL2 (Bash)
+| Python version | Home installation |
+|---|---|
+| 3.11 / 3.12 | Preferred, tested runtimes (3.12 first) |
+| 3.13 / 3.14 | Candidate runtimes; installed only after binary-wheel and import checks |
+| 3.15 and newer | Not yet supported for Home dependencies; can run the bootstrap |
+| 3.10 and older | Not supported for Home; scientific tools may still use these independently |
+
+### Windows · PowerShell
+
+From your cloned repository (even if the active .venv uses Python 3.15):
+
+```powershell
+cd C:\Users\lunar\AMAZONIA
+git pull
+python scripts/bootstrap.py --install-python
+```
+
+The installer detects compatible Python installations. If none is available,
+--install-python explicitly authorizes Python Install Manager to install
+Python 3.12. It creates .amazonia-home, separate from your existing .venv,
+and validates binary wheels, package dependencies and core imports.
+No activation or Microsoft C++ source build is needed.
+
+To inspect the selection before installation:
+
+```powershell
+python scripts/bootstrap.py --dry-run
+```
+
+If Python Install Manager is unavailable, install Python 3.12 using
+winget install -e --id Python.Python.3.12 and rerun the bootstrap.
+Run AMAZONIA using the direct executable (activation is unnecessary):
+
+```powershell
+.\.amazonia-home\Scripts\amazonia.exe setup
+.\.amazonia-home\Scripts\amazonia.exe check
+.\.amazonia-home\Scripts\amazonia.exe chat
+```
+
+Always use the actual environment path printed by the installer. When a
+preexisting prefix needs to be preserved, a new environment may be named
+.amazonia-home-py311, in which case use that corresponding Scripts directory.
+
+### Linux / macOS / WSL2 · Bash
 
 ```bash
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[agents]'
+python3 scripts/bootstrap.py
+```
+
+The installer prints the selected environment's executable, usually:
+
+```bash
+./.amazonia-home/bin/amazonia setup
+./.amazonia-home/bin/amazonia check
+./.amazonia-home/bin/amazonia chat
+```
+
+On HPC systems without a compatible interpreter, load an appropriate Python
+module first or use the Conda option below. Do not install large scientific
+packages in the Home runtime.
+
+### Optional Conda installation
+
+```bash
+conda env create -f environment.yml
+conda activate amazonia
 amazonia setup
 amazonia check
 amazonia chat
 ```
 
-If `.venv/bin/activate` is absent, confirm the `python3 -m venv .venv`
-command succeeded and that you are in the `AMAZONIA` directory. Some
-Linux/HPC installations lack `venv`/`ensurepip`; use a Python module with
-`venv` support or the Conda alternative below. The directory name matters:
-`python3 -m venv venv` creates `venv/bin/activate`, **not** `.venv/bin/activate`.
+The Conda recipe selects Python 3.11–3.12, not one exact patch version. The
+bootstrap is preferable when several compatible interpreters are available.
+Scientific pipelines can continue using different Python versions per step.
 
-### Windows (PowerShell)
-
-Install **Git for Windows** and **Python 3.11**. If the Python launcher
-exists but reports "No runtime installed that matches 3.11", Python itself
-has not been installed. Install it first, then create the virtual environment.
-
-With Git installed, clone the repository:
-
-```powershell
-git clone https://github.com/Luna-san-2911/AMAZONIA.git
-cd AMAZONIA
-python3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[agents]"
-```
-
-Windows setup currently expects the model API key in an environment variable
-instead of writing a local credential file. For example, to configure OpenAI
-without putting the API key into PowerShell command history:
-
-```powershell
-$key = Read-Host "OpenAI API key" -AsSecureString
-$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
-Remove-Variable key
-amazonia setup
-amazonia check
-amazonia chat
-```
-
-For Anthropic, use `ANTHROPIC_API_KEY` instead. The variable only lasts
-for the current PowerShell session. If you skipped activation, replace the
-last three commands with `.\.venv\Scripts\amazonia.exe setup`,
-`.\.venv\Scripts\amazonia.exe check` and
-`.\.venv\Scripts\amazonia.exe chat`.
-
-Native Windows installation is tested separately in CI, but **HPC, Pi sandbox
-and Slurm deployment are not validated on native Windows**. For cluster
-workflows, use Ubuntu in WSL2 and follow the Linux instructions above.
+The offline amazonia check cannot verify provider authentication or live HPC
+software. Pi coding needs a validated sandbox; run amazonia sandbox-check
+only after configuring a trusted wrapper.
 
 ### Select an Ollama model (Cloud or local)
 

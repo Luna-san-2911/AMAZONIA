@@ -11,7 +11,7 @@ import re
 from .software import normalize, recipe_id
 from .storage import Blocked, ident
 
-_PYTHON_VERSIONS = ("3.11", "3.12", "3.10", "3.13", "3.9")
+_PYTHON_VERSIONS = ("3.11", "3.12", "3.10", "3.13", "3.14", "3.15", "3.9")
 _VERSION = re.compile(r"([0-9]+)\.([0-9]+)")
 _CLAUSE = re.compile(r"(>=|<=|==|!=|>|<)([0-9]+)\.([0-9]+)")
 

@@ -24,3 +24,14 @@ Record executable version, module name/version or image digest, bind paths,
 reference files, commands and smoke-test evidence. Reuse only validated assets;
 PATH discovery alone does not certify a tool. Missing tools require a bounded
 approved installation campaign, with outputs and tests, not silent installation.
+
+Home startup is a special case: prefer the dependency-free
+`scripts/bootstrap.py` installer. It may be launched from an unsupported
+system Python (such as 3.15) but must select a separately installed, compatible
+Home interpreter and a fresh dedicated `.amazonia-home*` prefix. Never modify,
+downgrade or delete an existing `.venv`/Home environment or the user's global
+Python. Check third-party binary wheel availability before pip installation.
+A failed binary solve is a compatibility issue, not permission to compile C++
+or run arbitrary setup scripts; try another supported interpreter and preserve
+failed prefixes for reconciliation. Home Python is independent of Python
+versions used by scientific software per workflow step.

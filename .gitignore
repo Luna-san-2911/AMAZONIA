@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.amazonia-home/
+.amazonia-home-py*/
 *.egg-info/
 build/
 dist/

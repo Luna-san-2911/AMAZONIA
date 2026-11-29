@@ -2,9 +2,10 @@ name: amazonia
 channels:
   - conda-forge
 dependencies:
-  - python=3.11
+  # Conda defaults to the stable, verified Home range (not user/system Python).
+  - python>=3.11,<3.13
   - pip
-  - git
-  - openssh
+  # Git and OpenSSH are host-side utilities, checked by `amazonia check`.
+  # Avoid platform-specific Conda binaries (especially on native Windows).
   - pip:
       - -e .[agents]

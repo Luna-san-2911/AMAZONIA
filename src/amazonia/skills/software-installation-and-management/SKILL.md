@@ -53,3 +53,11 @@ ID so its own interpreter and binaries run independently; outputs and provenance
 bridge steps, not shared site-packages. Keep otherwise compatible tools in one
 environment and isolate genuinely incompatible requirements. Do not manually
 mix multiple conda environments in the same step or mutate Home Python.
+
+For Home installation, use the repository's dependency-free
+`scripts/bootstrap.py` rather than pip-installing directly into the user's
+active interpreter. A system Python 3.15 can run the bootstrap, but it must not
+be assumed compatible with third-party Home dependencies; choose a supported
+3.11/3.12 interpreter first, attempt 3.13/3.14 only after binary-wheel and
+import tests pass, and preserve the source `.venv`. Do not treat
+`requires-python` metadata as proof that all transitive dependencies work.
