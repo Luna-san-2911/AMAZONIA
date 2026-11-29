@@ -271,9 +271,21 @@ def component_status(state):
     from .managed_clients import client_command
     for label, binary in (("Obsidian Headless", "ob"), ("GitHub CLI", "gh"),
                           ("Entire CLI", "entire")):
-        result[label] = ("installed (account status not verified)"
-                         if client_command(state, binary) else
-                         "optional; run amazonia setup to install")
+        cmd = client_command(state, binary)
+        probe = ([*cmd, "--version"] if binary == "gh" else
+                 [*cmd, "--help"] if binary == "ob" else
+                 [*cmd, "version"]) if cmd else None
+        if not probe:
+            result[label] = "not installed; run amazonia setup to install"
+        else:
+            try:
+                health = subprocess.run(probe, stdin=subprocess.DEVNULL,
+                                        capture_output=True, timeout=15, check=False)
+                result[label] = ("installed (account status not verified)"
+                                 if health.returncode == 0 else
+                                 "unhealthy; run amazonia setup to repair")
+            except (OSError, subprocess.SubprocessError):
+                result[label] = "unhealthy; run amazonia setup to repair"
     result["SSH profiles"] = str(len(store.items("ssh_profiles")))
     result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "managed code tools (no host shell)"
     from .managed_code import docker_available

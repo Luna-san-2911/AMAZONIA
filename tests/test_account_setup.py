@@ -19,11 +19,13 @@ class Terminal(io.StringIO):
 @pytest.fixture
 def terminal(monkeypatch):
     monkeypatch.setattr(sys, "stdin", Terminal())
+    monkeypatch.setattr(account_setup, "_healthy_client", lambda command, name: True)
 
 
 def test_existing_model_skips_reconfiguration_and_runs_remaining_steps(
         tmp_path, monkeypatch, terminal):
     write_json(config_path(tmp_path), {"model": "ollama-cloud:glm-5.3-flash"})
+    monkeypatch.setattr("amazonia.providers.read_credential", lambda provider: "existing-secret")
     prompts = []
     monkeypatch.setattr(account_setup, "_yes", lambda prompt, default=False: (
         prompts.append(prompt) or False))

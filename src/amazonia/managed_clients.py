@@ -176,7 +176,7 @@ def _verified_program(argv, *, timeout=30, env=None):
         return False
 
 
-def _install_release(state, kind):
+def _install_release(state, kind, *, repair=False):
     config = RELEASES[kind]
     os_key, arch = platform_id()
     name, expected = config["artifacts"][(os_key, arch)]
@@ -186,12 +186,31 @@ def _install_release(state, kind):
     parent.mkdir(parents=True, exist_ok=True)
     exe = kind + (".exe" if os_key == "win" else "")
     target = parent / (kind + "-" + config["tag"]) / exe
-    if target.is_file():
-        if not _verified_program([str(target), "--version"] if kind == "gh"
-                                 else [str(target), "version"]):
-            raise Blocked("Existing managed " + kind + " installation failed verification")
-    else:
-        if target.exists() or target.is_symlink():
+    health = ([str(target), "--version"] if kind == "gh"
+              else [str(target), "version"])
+    backup = target.with_name(target.name + ".previous")
+    # A kill between backup and promotion must not permanently break setup.
+    # Trust only a previously executable backup, never arbitrary partial bytes.
+    if backup.exists() or backup.is_symlink():
+        if backup.is_symlink() or target.is_symlink():
+            raise Blocked("Refusing to recover symlinked managed CLI")
+        if target.is_file() and _verified_program(health):
+            backup.unlink()
+        else:
+            backup_probe = ([str(backup), "--version"] if kind == "gh"
+                            else [str(backup), "version"])
+            if not backup.is_file() or not _verified_program(backup_probe):
+                raise Blocked("Interrupted CLI replacement has no verified rollback; inspect manually")
+            if target.exists():
+                if not target.is_file():
+                    raise Blocked("Unexpected managed CLI target; inspect manually")
+                target.unlink()
+            backup.replace(target)
+    healthy = target.is_file() and _verified_program(health)
+    if target.is_file() and not healthy and not repair:
+        raise Blocked("Existing managed " + kind + " failed verification; retry setup to approve repair")
+    if not healthy:
+        if target.is_symlink() or (target.exists() and not target.is_file()):
             raise Blocked("Unexpected managed CLI installation path")
         with tempfile.TemporaryDirectory(prefix="account-release-", dir=parent) as temp:
             temp_path = Path(temp)
@@ -202,13 +221,30 @@ def _install_release(state, kind):
             probe = [str(binary), "--version"] if kind == "gh" else [str(binary), "version"]
             if not _verified_program(probe):
                 raise Blocked("Downloaded " + kind + " executable failed its version check")
-            target.parent.mkdir(mode=0o700)
-            binary.replace(target)
+            target.parent.mkdir(mode=0o700, exist_ok=True)
+            backup = target.with_name(target.name + ".previous")
+            if backup.exists() or backup.is_symlink():
+                raise Blocked("A previous interrupted CLI replacement needs reconciliation")
+            if target.exists():
+                target.replace(backup)
+            try:
+                binary.replace(target)
+                if not _verified_program([str(target), "--version"] if kind == "gh"
+                                         else [str(target), "version"]):
+                    raise Blocked("Installed executable failed its final health check")
+            except Exception:
+                if target.exists():
+                    target.unlink()
+                if backup.exists():
+                    backup.replace(target)
+                raise
+            if backup.exists():
+                backup.unlink()
     store.put("runtime", "client_" + kind, {"argv": [str(target)], "version": config["version"]})
     return [str(target)]
 
 
-def _install_obsidian(state):
+def _install_obsidian(state, *, repair=False):
     store = Store(state)
     from .installation import _existing_node, _node_paths
     record = store.get("runtime", "installation", {})
@@ -227,7 +263,17 @@ def _install_obsidian(state):
     folder = store.root / "runtime" / "clients" / ("obsidian-headless-" + OB_VERSION)
     package = folder / "node_modules" / "obsidian-headless"
     cli = package / "cli.js"
-    if not cli.is_file():
+    healthy = cli.is_file() and _verified_program([str(node), str(cli), "--help"])
+    if cli.is_file() and not healthy and not repair:
+        raise Blocked("Existing Obsidian Headless failed verification; approve repair in setup")
+    if not healthy:
+        # npm may have left a partial folder after a terminated installation.
+        # Remove only this version-scoped, managed package directory.
+        if folder.is_symlink() or package.is_symlink():
+            raise Blocked("Refusing to repair symlinked Obsidian installation")
+        if folder.exists():
+            import shutil as _shutil
+            _shutil.rmtree(folder)
         folder.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ)
         env["PATH"] = str(node.parent) + os.pathsep + env.get("PATH", "")
@@ -251,10 +297,10 @@ def _install_obsidian(state):
     return argv
 
 
-def install_client(state, kind):
+def install_client(state, kind, *, repair=False):
     """Call only after a user has expressly approved this CLI installation."""
     if kind == "ob":
-        return _install_obsidian(state)
+        return _install_obsidian(state, repair=repair)
     if kind in RELEASES:
-        return _install_release(state, kind)
+        return _install_release(state, kind, repair=repair)
     raise ValueError("Unsupported account installer")

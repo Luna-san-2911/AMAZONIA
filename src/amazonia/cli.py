@@ -18,6 +18,10 @@ def parse():
         help_text = {"check": "Check Home installation", "setup": "Configure model and connected accounts", "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    sub.choices["check"].add_argument("--live", action="store_true",
+                                       help="Opt in to a provider connectivity/authentication probe")
+    sub.choices["check"].add_argument("--inference", action="store_true",
+                                       help="Opt in to one potentially billable inference probe; requires --live")
     sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "ssh", "vault", "sandbox"), default=None)
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -65,7 +69,12 @@ def main():
         if args.command in {"check", "setup", "chat", "sandbox-check", "models", "use-model"}:
             from .onboarding import check, setup, load_home
             if args.command == "check":
-                return check(args.state)
+                if args.inference:
+                    if not sys.stdin.isatty():
+                        raise Blocked("Potentially billable inference requires interactive approval")
+                    if input("Run one live model inference (may use API credits)? [y/N]: ").strip().lower() not in ("y", "yes"):
+                        raise Blocked("Live inference not authorized")
+                return check(args.state, live=args.live, inference=args.inference)
             if args.command == "sandbox-check":
                 from .sandbox import inspect
                 print(json.dumps(inspect()))

@@ -38,14 +38,29 @@ def _available(binary):
 
 
 def _command(state, binary):
-    existing = _available(binary)
-    return [existing] if existing else client_command(state, binary)
+    system = _available(binary)
+    managed = client_command(state, binary)
+    # A broken system install must not shadow a verified managed replacement
+    # on subsequent setup runs.
+    if system and _healthy_client([system], binary):
+        return [system]
+    if managed and (not system or managed != [system]):
+        return managed
+    return [system] if system else None
+
+
+def _healthy_client(command, name):
+    return _run([*command, "--version"] if name == "gh" else
+                [*command, "--help"] if name == "ob" else
+                [*command, "version"], quiet=True)
 
 
 def _ensure_client(state, name, *, interactive=True):
     found = _command(state, name)
-    if found:
+    if found and _healthy_client(found, name):
         return found
+    if found:
+        print("Existing " + name + " executable failed its health check; offering repair.")
     if not interactive:
         return None
     description = {"ob": "Obsidian Headless", "gh": "GitHub CLI",
@@ -56,7 +71,8 @@ def _ensure_client(state, name, *, interactive=True):
         return None
     print("Downloading and verifying " + description + " before enabling its login flow.")
     try:
-        executable = install_client(state, name)
+        executable = (install_client(state, name, repair=True) if found
+                      else install_client(state, name))
         print(description + " installed and verified.")
         return executable
     except (Blocked, OSError, subprocess.SubprocessError) as exc:
@@ -193,20 +209,43 @@ def all_accounts(state):
                 print(key + " already configured via " + source + "; value hidden.")
             else:
                 print(key + " is not yet configured; reconfigure the AI provider.")
-    if not selected or _yes("Change the AI provider/model?"):
-        print("\n[1/4] AI provider")
-        setup_model(state)
-        steps["AI provider"] = "configured"
-    else:
-        steps["AI provider"] = "already configured"
+    change_model = not selected or _yes("Change the AI provider/model?")
+    try:
+        if change_model:
+            print("\n[1/4] AI provider")
+            setup_model(state)
+            steps["AI provider"] = "configured"
+        else:
+            from .onboarding import ensure_credential
+            provider, _ = parse_model(selected)
+            if provider in KEYS and not read_credential(provider):
+                print("Recovering missing credential for the selected model.")
+                steps["AI provider"] = ("configured" if ensure_credential(provider)
+                                        else "pending: API key missing")
+            else:
+                steps["AI provider"] = "already configured"
+    except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+        steps["AI provider"] = "pending: " + str(exc)
+        print("AI provider setup incomplete; continuing with optional accounts.")
     print("\n[2/4] Obsidian")
-    steps["Obsidian"] = obsidian(state, interactive=True)
+    try:
+        steps["Obsidian"] = obsidian(state, interactive=True)
+    except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+        steps["Obsidian"] = "pending: " + str(exc)
     print("\n[3/4] GitHub")
-    steps["GitHub"] = github(state, interactive=True)
+    try:
+        steps["GitHub"] = github(state, interactive=True)
+    except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+        steps["GitHub"] = "pending: " + str(exc)
     print("\n[4/4] Entire")
-    steps["Entire"] = entire(state, interactive=True)
+    try:
+        steps["Entire"] = entire(state, interactive=True)
+    except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+        steps["Entire"] = "pending: " + str(exc)
     print("\nSetup summary:")
     for name, status in steps.items():
         print("  " + name + ": " + status)
     print("Run 'amazonia check' to verify the installed runtime.")
+    print("Optional live probes: amazonia check --live (read-only);")
+    print("amazonia check --live --inference (one potentially billable request).")
     return 0
