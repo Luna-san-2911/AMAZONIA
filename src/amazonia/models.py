@@ -55,6 +55,7 @@ class Step:
     agent_objective: str = ""
     agent_model: str = ""
     agent_skills: list[str] = field(default_factory=list)
+    software_recovery: list[dict] = field(default_factory=list)
 
     def __post_init__(self):
         ident(self.id)
@@ -84,6 +85,17 @@ class Step:
         if len(set(self.outputs)) != len(self.outputs):
             raise ValueError("Duplicate output")
         positive(self.max_attempts, "max_attempts")
+        if self.software_recovery:
+            from .dependency_recovery import normalize_rules
+            if self.kind != "command" or self.max_attempts < 2:
+                raise ValueError("Software recovery requires a command step and at least two attempts")
+            rules = normalize_rules(self.software_recovery)
+            for rule in rules:
+                if "recipe" in rule:
+                    required = self.resources.minutes + (rule["recipe"]["timeout"] + 59) // 60 + 1
+                    if (self.max_minutes or self.resources.minutes) < required:
+                        raise ValueError("Recovery walltime ceiling must include installation and original command")
+            object.__setattr__(self, "software_recovery", rules)
         for n, base in [("max_memory_mb", self.resources.memory_mb),
                         ("max_minutes", self.resources.minutes)]:
             val = getattr(self, n)
@@ -145,7 +157,11 @@ class Campaign:
         # paths *within* one step are rejected by Step validation.
 
     def record(self):
-        return asdict(self)
+        result = asdict(self)
+        for step in result["steps"]:
+            if not step["software_recovery"]:
+                step.pop("software_recovery")
+        return result
 
     @property
     def fingerprint(self):
