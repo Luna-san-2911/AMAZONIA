@@ -92,3 +92,50 @@ def test_action_rejects_unbounded_tests(tmp_path):
                            "preflight_tests": [["python", "-m", "pytest", "-q"]],
                            "preflight_timeout": 60, "timeout": 300}, "s")
     assert proposed["status"] == "pending"
+
+
+def test_pi_fixes_a_failed_preflight_without_new_approval(tmp_path, monkeypatch):
+    import amazonia.code as code
+    store, called, _ = mock_pi(tmp_path, monkeypatch, [1, 0])
+    called.clear()
+    responses = iter([
+        Result(0, json.dumps({"type": "message_end",
+                              "message": {"role": "assistant",
+                                          "content": [{"type": "text", "text": "initial"}]}}), ""),
+        Result(1, "", "SyntaxError: invalid syntax"),
+        Result(0, json.dumps({"type": "message_end",
+                              "message": {"role": "assistant",
+                                          "content": [{"type": "text", "text": "fixed"}]}}), ""),
+        Result(0, "tests passed", ""),
+    ])
+    def fake(argv, **kw):
+        called.append((argv, kw))
+        return next(responses)
+    monkeypatch.setattr(code, "run", fake)
+    result = pi_worker(store, project="repo", task_id="task", objective="Fix parser",
+                       preflight_tests=[["python", "-m", "pytest", "-q"]],
+                       preflight_timeout=60, timeout=300, max_preflight_repairs=1)
+    assert result["preflight"]["passed"] is True
+    assert result["preflight"]["repair_round"] == 1
+    assert result["summary"] == "fixed"
+    assert len(called) == 4
+    assert "SyntaxError" in called[2][0][-1]
+    assert len(list((store.root / "code_runs" / "w-test").glob("preflight-*.json"))) == 2
+    assert len(list((store.root / "code_runs" / "w-test").glob("repair-*.jsonl"))) == 1
+
+
+def test_pi_stops_after_approved_repair_limit(tmp_path, monkeypatch):
+    import amazonia.code as code
+    store, called, _ = mock_pi(tmp_path, monkeypatch, [1, 1])
+    called.clear()
+    pi_message = json.dumps({"type": "message_end",
+                             "message": {"role": "assistant",
+                                         "content": [{"type": "text", "text": "attempted"}]}})
+    responses = iter([Result(0, pi_message, ""), Result(1, "", "broken"),
+                      Result(0, pi_message, ""), Result(1, "", "still broken")])
+    monkeypatch.setattr(code, "run", lambda *a, **kw: (called.append(a), next(responses))[1])
+    with pytest.raises(Blocked, match="bounded repair attempts"):
+        pi_worker(store, project="repo", task_id="task", objective="Fix parser",
+                  preflight_tests=[["python", "-m", "pytest", "-q"]],
+                  preflight_timeout=60, timeout=300, max_preflight_repairs=1)
+    assert len(called) == 4
