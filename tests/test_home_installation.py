@@ -183,3 +183,36 @@ def test_container_cleanup_failure_is_not_silently_ignored(tmp_path, monkeypatch
                         lambda *a, **k: SimpleNamespace(returncode=1, stderr="daemon unavailable"))
     with pytest.raises(Blocked, match="cleanup unconfirmed"):
         managed.offline_test(store, root, ["python", "-V"], timeout=15)
+
+
+def test_duo_push_is_selected_only_when_server_offers_it(monkeypatch, capsys):
+    from amazonia.ssh_sessions import _challenge
+    prompted = []
+    monkeypatch.setattr("builtins.input", lambda prompt: prompted.append(prompt) or "manual")
+    monkeypatch.setattr("getpass.getpass", lambda prompt: prompted.append(prompt) or "secret")
+    assert _challenge("Duo two-factor login", "1. Duo Push\n2. Phone call",
+                      [("Select an option: ", True)]) == ["1"]
+    assert "approve" in capsys.readouterr().err.lower()
+    assert not prompted
+    assert _challenge("Duo verification", "Please check your phone", []) == []
+    assert _challenge("Duo verification", "Select a method", [("Passcode: ", False)]) == ["secret"]
+    assert len(prompted) == 1
+
+
+def test_duo_approval_message_and_denial_never_claims_success(tmp_path, capsys):
+    from amazonia.ssh_sessions import _auth
+    class Pending:
+        authenticated = False
+        def auth_publickey(self, user, key):
+            return ["keyboard-interactive"]
+        def is_authenticated(self):
+            return self.authenticated
+        def auth_interactive(self, user, handler):
+            pass  # no server confirmation
+    profile = SSHProfile("cluster", "hpc.example.org", "researcher",
+                         str(tmp_path / "id_ed25519"), "duo")
+    with pytest.raises(Blocked, match="incomplete"):
+        _auth(Pending(), profile, object(), lambda *args: [])
+    output = capsys.readouterr().err
+    assert "Approve the login on your phone" in output
+    assert "approval confirmed" not in output
