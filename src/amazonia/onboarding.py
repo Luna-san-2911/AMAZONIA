@@ -99,7 +99,7 @@ def model_list(state, provider=None):
 
 def switch_model(state, selected):
     old = load_home(state)
-    if ":" not in selected and old:
+    if old and selected.split(":", 1)[0] not in PROVIDERS:
         provider, _ = parse_model(old)
         selected = provider + ":" + selected
     provider, _ = parse_model(selected)
