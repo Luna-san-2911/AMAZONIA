@@ -18,7 +18,7 @@ _MODULE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.+-]
 _PATTERNS = (
     re.compile(r"(?:^|:\s+)([A-Za-z0-9][A-Za-z0-9_.+-]*): command not found\s*$"),
     re.compile(r"^ModuleNotFoundError: No module named ['\"]([A-Za-z0-9_.]+)['\"]\s*$"),
-    re.compile(r"^Error in library\([^)]+\)\s*:\s*there is no package called [‘'"]([A-Za-z0-9_.]+)[’'\"]\s*$"),
+    re.compile(r"^Error in library\([^)]+\)\s*:\s*there is no package called [‘\x22\x27]([A-Za-z0-9_.]+)[’\x22\x27]\s*$"),
     re.compile(r"^/[^\n]*?: (?:line \d+: )?exec: ([A-Za-z0-9][A-Za-z0-9_.+-]*): not found\s*$"),
     re.compile(r"^/[^\n]*?: line \d+: ([A-Za-z0-9][A-Za-z0-9_.+-]*): No such file or directory\s*$"),
 )
