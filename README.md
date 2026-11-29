@@ -14,6 +14,34 @@ A local-first research and scientific software ecosystem for workstations and HP
 - **Evidence and evolution**: privacy-minimized local event ledger, isolated approved ShinkaEvolve experiments, optional OS-scheduled evaluations and unverified candidate reports; never automatic promotion.
 - **Task-dependent coordination**: prefer one agent; parallelize only independent tasks with an actual benefit, informed by [scaling research](https://arxiv.org/abs/2512.08296).
 
+## One headquarters, managed cluster bases
+
+**AMAZONIA Home lives on your local workstation.** The first start assigns
+one persistent headquarters ID. Home owns your conversation, project and
+scientific memory, approvals, source code, agent evolution, and the Remote
+registry. Each cluster is a **Remote base** bound to this headquarters ID.
+
+Install AMAZONIA **only on Home**. From `amazonia chat`, approve a
+`register_host` action with the SSH config alias, full Git revision,
+authorized project/storage roots, a small CPU bootstrap allocation and
+confirmed site-specific partition/account/QOS ceilings. Home then:
+
+1. Builds a bounded wheel locally from the reviewed pinned Git commit.
+2. Sends that wheel over trusted SSH to the selected cluster (small,
+   SHA256-verified and atomic staging; no cluster GitHub credentials).
+3. Submits a one-time SLURM CPU installation allocation. The compute node
+   checks the wheel hash, creates an isolated virtual environment, installs
+   offline and runs read-only cluster discovery.
+4. Records and verifies the Remote base via the exact Git revision,
+   state schema and headquarters identity. Future campaigns and compute
+   work remain within separately approved budgets.
+
+**Installation submission is not installation success.** Home reports
+`bootstrap_submitted` until a verified Remote RPC confirms readiness.
+Failed/uncertain submissions remain blocked for reconciliation; they are
+not automatically resubmitted. Real-cluster and OS sandbox requirements
+in [Deployment](docs/DEPLOYMENT.md) still apply.
+
 ## Quick start — Home development
 
 ```bash

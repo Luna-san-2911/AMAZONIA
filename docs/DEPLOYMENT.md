@@ -5,11 +5,24 @@ LangGraph SQLite dependencies, local user-only state and an Obsidian-compatible
 vault. Install with `pip install -e ".[agents,test]"` and run
 `amazonia chat`. Use `AMAZONIA_MODEL` or `--model`.
 
-**Remote**: provision an SSH config alias and trusted known_hosts. Register a
-pinned AMAZONIA Git commit, approved project roots, account/QOS, partition
-ceilings and accessible state directory. Bootstrap uses lightweight login-node
-SSH solely to submit an approved compute-node installation job. The compute
-allocation runs Git checkout, Python venv install and system discovery.
+**Remote**: first configure a trusted SSH config alias and known_hosts in
+Home. Register a pinned AMAZONIA Git revision, approved project roots,
+account/QOS, partition ceilings and a user-owned state directory. Home builds
+the release wheel and sends only the bounded SHA256-verified package over SSH
+to the Remote's staging path. A one-time approved CPU SLURM allocation checks
+the package hash, creates a virtual environment and installs it offline using
+`pip --no-index --no-deps`, then configures the site and discovers resources.
+Neither the login node nor compute nodes need a private GitHub token or
+repository clone. The local workstation remains the permanent headquarters.
+
+The Home registry distinguishes `stage_intent`, `stage_uncertain`,
+`bootstrap_intent`, `bootstrap_uncertain`, `bootstrap_submitted` and
+`ready`. A staged package can be resent idempotently with the exact hash.
+An uncertain Slurm installation submission **must** be reconciled; AMAZONIA
+never resubmits it just because the SSH response went missing. Existing
+installations or incomplete virtual environments are preserved for inspection,
+not silently deleted or overwritten. A verified Remote response must match
+Home's headquarters identity, pinned Git revision and storage schema.
 
 Before ANY real cluster launch:
 
@@ -20,8 +33,9 @@ Before ANY real cluster launch:
 3. Verify `squeue`, `sacct`, `sbatch`, account permissions and a simple
    success/failure/time-out test job; do not assume the scheduler simulator
    reflects the host's exact state semantics.
-4. Secure private Git repository installation via approved compute-node
-   credentials or offline wheels; do not embed credentials in scripts.
+4. Verify local Git access to the private AMAZONIA repository, build the
+   exact reviewed wheel on Home, and confirm SSH staging of that wheel with
+   its SHA256. No GitHub token should be copied to the cluster.
 5. Establish a vetted, externally enforced `AMAZONIA_PI_SANDBOX` wrapper that
    isolates credentials, filesystem mounts, network and resources. This
    repository does not implement an OS security boundary.
@@ -142,3 +156,69 @@ failure; an audit warning is preserved instead.
 For scientific confidentiality, verify Entire checkpoint destination,
 retention policy, automatic push and transcript contents before uploading
 sessions to a remote service.
+
+## One local installation: Home installs and owns HPC Remote
+
+On the workstation, from a reviewed and trusted Git checkout:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e ".[agents]"
+export AMAZONIA_MODEL="openai:YOUR_CONFIGURED_MODEL"
+amazonia chat
+```
+
+Inside Home chat, request onboarding of the existing SSH alias for your
+institution's cluster. The agent must present the complete `register_host`
+proposal. Review the pinned revision and host resource policy, and approve
+once. The Home process constructs the wheel from that exact immutable
+revision and stages the package over SSH before submitting a Slurm
+installation allocation. Provisioning and discovery may finish after
+the SSH action returns; `status` reports whether the Remote is verified.
+
+Example installation policy (illustrative **only**, not a claim that
+HiPerGator has these exact account/QOS settings):
+
+```json
+{
+  "host": {
+    "id": "hpc-site",
+    "ssh_alias": "my-reviewed-ssh-config-alias",
+    "root": "/approved/user/storage/amazonia-remote",
+    "revision": "FULL_40_CHARACTER_REVIEWED_COMMIT_SHA"
+  },
+  "roots": ["/approved/user/storage/science"],
+  "resources": {
+    "partition": "my-approved-cpu-partition",
+    "cpus": 1, "memory_mb": 2048, "minutes": 30,
+    "gpus": 0, "account": "my-confirmed-account",
+    "qos": "my-confirmed-qos"
+  },
+  "policy": {
+    "max_active_steps": 1,
+    "partitions": {
+      "my-approved-cpu-partition": {
+        "cpus": 8, "memory_mb": 32000, "minutes": 120,
+        "gpus": 0, "accounts": ["my-confirmed-account"],
+        "qos": ["my-confirmed-qos"]
+      }
+    }
+  }
+}
+```
+
+The listed values are examples; do not copy them into production unchanged.
+The Remote profile's runtime core does not require Deep Agents, Obsidian,
+ShinkaEvolve or Entire to be installed cluster-wide. Optional Pi coding
+workers additionally need a verified Pi CLI and OS-enforced sandbox in the
+approved compute allocation. A Home machine that is disconnected cannot
+guarantee cross-cluster ordering; the Remote's already approved finite
+SLURM campaign may continue independently.
+
+**Environment limitation:** a compute node must provide Python 3.11+ with
+`venv` and `pip`, a working Slurm allocation, appropriate storage write
+permissions, and whichever filesystem semantics are approved for state
+locking. Cluster package mirrors are unnecessary for the base runtime.
+Before scientific deployment, complete the explicit operational tests in
+[AUDIT](AUDIT.md).
