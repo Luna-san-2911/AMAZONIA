@@ -61,6 +61,7 @@ def main():
             schema = store.get("host", "state_schema", {})
             print(json.dumps({"protocol": PROTOCOL, "version": __version__,
                               "revision": installed.get("revision"),
+                              "headquarters_id": installed.get("headquarters_id"),
                               "state_schema": schema.get("version"), **response}))
             return 0
         if args.command == "_configure":

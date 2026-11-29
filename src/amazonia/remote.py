@@ -40,6 +40,7 @@ class Host:
     ssh_alias: str
     root: str
     revision: str
+    headquarters_id: str = ""
 
     def __post_init__(self):
         ident(self.id)
@@ -49,6 +50,8 @@ class Host:
         absolute_posix(self.root)
         if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
             raise ValueError("A full Git commit SHA is required")
+        if self.headquarters_id:
+            ident(self.headquarters_id)
 
     @property
     def state(self):
@@ -90,6 +93,9 @@ class Remote:
             raise Blocked("Home/Remote pinned Git revision mismatch; explicit deployment migration required")
         if response.get("state_schema") != 1:
             raise Blocked("Remote state schema is unsupported; perform explicit migration")
+        if (self.host.headquarters_id and
+                response.get("headquarters_id") != self.host.headquarters_id):
+            raise Blocked("Remote belongs to another Home headquarters; do not use it")
         if not response.get("ok"):
             raise Blocked(response.get("error", "Remote request failed"))
         return response["result"]
@@ -222,6 +228,8 @@ def configure(store: Store, config: dict):
         if not Path(root).is_dir():
             raise Blocked("Authorized project root does not exist")
     with store.transaction("configuration"):
+        if config.get("headquarters_id"):
+            ident(config["headquarters_id"])
         if not re.fullmatch(r"[0-9a-f]{40}", config.get("revision", "")):
             raise Blocked("Remote Git revision must be pinned at installation")
         expected_python = str(Path(config["python"]))
