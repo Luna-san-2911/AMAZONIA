@@ -49,7 +49,7 @@ def setup(state):
 def check(state, model=None):
     selected = load_home(state, model)
     failures = []
-    for name in ("deepagents", "langgraph.checkpoint.sqlite"):
+    for name in ("deepagents", "langgraph.checkpoint.sqlite", "langchain_openai", "langchain_anthropic"):
         try:
             importlib.import_module(name)
             print(f"PASS  {name}")
@@ -72,10 +72,14 @@ def check(state, model=None):
         print(f"INFO  {exe}: {'available' if shutil.which(exe) else 'not on PATH'}")
     for name in ("AMAZONIA_PI_SANDBOX", "AMAZONIA_EVOLUTION_SANDBOX"):
         print(f"INFO  {name}: {'configured, not certified' if os.environ.get(name) else 'not configured'}")
-    result = subprocess.run([sys.executable, "-m", "pip", "check"], capture_output=True,
-                            text=True, timeout=60)
-    if result.returncode:
+    try:
+        result = subprocess.run([sys.executable, "-m", "pip", "check"], capture_output=True,
+                                text=True, timeout=60)
+        pip_ok = result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        pip_ok = False
+    if not pip_ok:
         failures.append("pip check")
-    print("PASS  pip check" if not result.returncode else "FAIL  pip check")
+    print("PASS  pip check" if pip_ok else "FAIL  pip check")
     print("Offline checks only; HPC, provider authentication and sandbox validation are separate.")
     return int(bool(failures))
