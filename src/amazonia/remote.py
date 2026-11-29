@@ -496,6 +496,9 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return summary(store, scheduler=scheduler)
     if op == "profile":
         return store.get("host", "profile")
+    if op == "software_inventory":
+        from .software import inventory
+        return inventory(store)
     if op == "register_input":
         from .inputs import register_request
         req = Resources(**p["resources"])
