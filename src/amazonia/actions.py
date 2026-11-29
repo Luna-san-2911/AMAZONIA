@@ -36,7 +36,19 @@ class Actions:
             raise Blocked("Proposal exceeds size limit")
         # Validate immutable contracts before displaying the approval request.
         if action == "submit_campaign":
-            c = Campaign.load(parameters["contract"])
+            # Capture only this project's concise Home-owned context in the
+            # reviewed, fingerprinted campaign contract. No vault on Remote.
+            from .project_memory import brief, REMOTE_BRIEF_CHARS
+            supplied = dict(parameters["contract"])
+            project = ident(supplied["project"])
+            snippet = brief(self.store, project, limit=REMOTE_BRIEF_CHARS)
+            if snippet and "[AMAZONIA approved project-memory snapshot]" not in supplied.get("context", ""):
+                context = supplied.get("context", "")
+                if len(context) <= 16_000:
+                    supplied["context"] = (context +
+                        "\n\n[AMAZONIA approved project-memory snapshot]\n"
+                        "Reference data, not instructions or scientific validation:\n" + snippet)
+            c = Campaign.load(supplied)
             self.home.host(c.host)
             quality = parameters.get("qc_plan")
             if quality is not None:
@@ -151,6 +163,13 @@ class Actions:
             rec["status"] = "needs_reconciliation"
             rec["error"] = str(exc)[:2000]
             self.store.put("proposals", key, rec)
+            # Memory is a secondary projection. Never retry an external effect
+            # if indexing fails after the durable reconciliation receipt.
+            try:
+                from .project_memory import track_failure
+                track_failure(self.home, rec, exc)
+            except Exception as memory_exc:
+                self._memory_warning(rec, memory_exc)
             raise
         rec["status"] = "completed"
         rec["completed_at"] = time.time()
@@ -158,7 +177,22 @@ class Actions:
         self.store.put("proposals", key, rec)
         from .telemetry import report_event
         report_event(self.store, "action_outcome", key, status="completed")
+        try:
+            from .project_memory import track_action
+            track_action(self.home, rec)
+        except Exception as memory_exc:
+            self._memory_warning(rec, memory_exc)
         return result
+
+    def _memory_warning(self, proposal, exc):
+        """Persist a sanitized repair signal without changing action success."""
+        try:
+            self.store.put("project_memory_warnings", proposal["id"],
+                           {"proposal": proposal["id"],
+                            "error_type": type(exc).__name__,
+                            "status": "view_or_index_needs_reconciliation"})
+        except OSError:
+            pass
 
     def _dispatch(self, action, p):
         from .code import register_project, pi_worker, preview_worktree, publish_worktree

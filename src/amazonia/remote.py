@@ -659,7 +659,25 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
             store.put("acceptances", cid, record)
         return record
     if op == "knowledge":
-        return store.items("knowledge_outbox")
+        # Scope and size are enforced by the Remote, not only by the Home
+        # caller. Importing a batch never grants access to other projects.
+        projects = p.get("projects")
+        if (not isinstance(projects, list) or not 1 <= len(projects) <= 128
+                or any(not isinstance(x, str) for x in projects)):
+            raise Blocked("Remote memory request requires explicit project scope")
+        allowed = {ident(x) for x in projects}
+        limit = p.get("limit", 24)
+        if type(limit) is not int or not 1 <= limit <= 24:
+            raise Blocked("Remote memory batch exceeds limit")
+        rows = []
+        for update in store.items("knowledge_outbox"):
+            if update["project"] in allowed:
+                if len(update.get("text", "").encode("utf-8")) > 8_000:
+                    raise Blocked("Oversized remote observation needs manual reconciliation")
+                rows.append(update)
+                if len(rows) >= limit:
+                    break
+        return rows
     if op == "ack":
         acknowledge(store, p["receipt"])
         return {"acknowledged": p["receipt"]["id"]}
@@ -707,10 +725,17 @@ def run_controller(store: Store, cid: str):
     if state and result in {"technical_complete", "failed", "blocked"}:
         # Export a scoped operational observation; not a scientific verdict.
         update_id = "k-" + digest([c.fingerprint, state])[:40]
+        # Only bounded identifiers and technical status travel to Home:
+        # never raw logs, biomedical payloads, or freeform failure reasons.
+        artifacts = state.get("artifacts", [])
+        artifact_ids = [str(a.get("id", ""))[:96] for a in artifacts[:12]
+                        if isinstance(a, dict)]
         update = {"id": update_id, "project": c.project, "source": c.host,
+                  "campaign": cid,
+                  "outcome": "completed" if result == "technical_complete"
+                             else "failed" if result == "failed" else "observed",
                   "text": f"Campaign {cid}: {result}.\n"
-                          f"Reason: {state.get('reason') or 'none'}.\n"
-                          f"Artifacts: {json.dumps(state.get('artifacts', []))[:100000]}\n"
+                          f"Registered artifact IDs: {', '.join(artifact_ids)[:1200]}.\n"
                           "Technical completion does not establish scientific validity."}
         with store.transaction("knowledge"):
             if not store.get("knowledge_ack", update_id):

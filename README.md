@@ -61,7 +61,9 @@ AMAZONIA_Vault/
 └── Projects/
     └── blueberry/
         ├── Observations/   # approved notes and imported HPC updates
-        └── Research/       # literature search dossiers and evidence gaps
+        ├── Research/       # literature search dossiers and evidence gaps
+        └── _AMAZONIA/
+            └── Status.md  # generated project progress and evidence references
 ```
 
 **When is it used?**
@@ -69,9 +71,11 @@ AMAZONIA_Vault/
 - **Remember:** When you approve saving a useful project observation or decision, AMAZONIA creates a note under `Observations/`.
 - **Research:** An approved research dossier writes papers found, search terms, and unresolved evidence gaps under `Research/`.
 - **HPC:** Remote campaigns can produce scoped status observations. AMAZONIA imports them to Home only after an authorized memory-sync action.
-- **Recall:** The chat agent can search a particular project's vault notes to help continue earlier work.
+- **Project status:** Completed approved actions update a compact project status page without extra AI calls.
+- **Recall:** When you mention or resume a project, AMAZONIA includes only a short relevant summary (up to 1,400 characters), not the whole vault. It can search notes in more detail on request.
+- **Lessons:** Repeated test failures followed by independently verified recoveries become evidence-linked lessons. Causes are never guessed.
 
-**What it does not do:** It does not automatically write every conversation to Obsidian or treat all saved observations as scientifically verified. Chat history is stored separately in local SQLite. Git/Entire development history and operational telemetry are also separate. Project-note retrieval is currently a bounded text search, not an automatic complete understanding of your entire vault.
+**What it does not do:** It does not automatically write every conversation to Obsidian or treat all saved observations as scientifically verified. Chat history is stored separately in local SQLite. Git/Entire development history and operational telemetry are also separate. Project-note retrieval remains bounded and based on recorded evidence; it is not a complete automatic understanding of your entire vault. Only a project-specific brief (up to 900 characters) can be included in an approved remote campaign contract.
 
 **What about Obsidian Sync?** Local notes work without it. If you want the vault on several computers, you may choose to configure Obsidian Sync separately. Logging in through the optional Obsidian Headless CLI does **not** start syncing, and AMAZONIA never enables it silently. Back up the vault before changing sync settings.
 
