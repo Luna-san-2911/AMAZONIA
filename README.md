@@ -28,6 +28,8 @@ python -m pip install -e '.[agents]'
 amazonia check
 amazonia setup
 amazonia check
+# After installing a trusted isolation wrapper:
+amazonia sandbox-check
 amazonia chat
 ```
 
