@@ -24,7 +24,7 @@ def parse_model(selected: str) -> tuple[str, str]:
     if not isinstance(selected, str) or ":" not in selected:
         raise Blocked("Use provider:model, for example ollama-cloud:gemma4:31b")
     provider, name = selected.split(":", 1)
-    if provider not in PROVIDERS or not MODEL_ID.fullmatch(name):
+    if provider not in PROVIDERS or not MODEL_ID.fullmatch(name) or "://" in name:
         raise Blocked("Invalid model or provider. Run amazonia setup")
     return provider, name
 
@@ -82,13 +82,24 @@ def available_models(provider: str, *, timeout: int = 8) -> list[str]:
 
 def make_model(selected: str):
     provider, name = parse_model(selected)
-    if provider in ("openai", "anthropic"):
-        # Existing provider:model syntax remains supported by Deep Agents.
-        return selected
+    if provider == "anthropic":
+        key = read_credential(provider)
+        if not key:
+            raise Blocked("ANTHROPIC_API_KEY not configured; run amazonia setup")
+        try:
+            from langchain_anthropic import ChatAnthropic
+        except ImportError as exc:
+            raise Blocked("Install AMAZONIA agent extras: pip install -e '.[agents]'") from exc
+        return ChatAnthropic(model=name, api_key=key)
     try:
         from langchain_openai import ChatOpenAI
     except ImportError as exc:
         raise Blocked("Install AMAZONIA agent extras: pip install -e '.[agents]'") from exc
+    if provider == "openai":
+        key = read_credential(provider)
+        if not key:
+            raise Blocked("OPENAI_API_KEY not configured; run amazonia setup")
+        return ChatOpenAI(model=name, api_key=key)
     if provider == "ollama-cloud":
         api_key = read_credential(provider)
         if not api_key:
