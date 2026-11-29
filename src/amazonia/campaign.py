@@ -167,8 +167,11 @@ class Runner:
                 raise
             cpu, gpu = self.spend()
             qc_cpu, qc_gpu = self.qc_reserved()
-            if (cpu + qc_cpu + resources.cpus * resources.minutes > self.c.max_cpu_minutes
-                    or gpu + qc_gpu + resources.gpus * resources.minutes > self.c.max_gpu_minutes):
+            production = Resources(**rec["next_resources"]) if rec["status"] == "retry" else step.resources
+            if (cpu + qc_cpu + resources.cpus * resources.minutes
+                    + production.cpus * production.minutes > self.c.max_cpu_minutes
+                    or gpu + qc_gpu + resources.gpus * resources.minutes
+                    + production.gpus * production.minutes > self.c.max_gpu_minutes):
                 rec["status"] = "failed"
                 rec["reason"] = "Insufficient campaign budget for compute preflight"
                 self.save()
