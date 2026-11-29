@@ -38,8 +38,15 @@ def _available(binary):
 
 
 def _command(state, binary):
-    existing = _available(binary)
-    return [existing] if existing else client_command(state, binary)
+    system = _available(binary)
+    managed = client_command(state, binary)
+    # A broken system install must not shadow a verified managed replacement
+    # on subsequent setup runs.
+    if system and _healthy_client([system], binary):
+        return [system]
+    if managed and (not system or managed != [system]):
+        return managed
+    return [system] if system else None
 
 
 def _healthy_client(command, name):
