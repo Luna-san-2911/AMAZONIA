@@ -15,7 +15,8 @@ def parse():
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "setup", "sandbox-check"):
-        p = sub.add_parser(name, help="Check Home installation" if name == "check" else "Configure Home model and credentials")
+        help_text = {"check": "Check Home installation", "setup": "Configure model and credentials", "sandbox-check": "Probe the operator-installed Pi sandbox"}
+        p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat = sub.add_parser("chat", help="Talk to AMAZONIA Home")
     chat.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
