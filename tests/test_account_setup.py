@@ -53,6 +53,8 @@ def test_first_run_configures_model_then_accounts(tmp_path, monkeypatch, termina
 
 def test_no_gh_does_not_block_remaining_setup(tmp_path, monkeypatch, terminal):
     monkeypatch.setattr(account_setup, "_available", lambda name: None)
+    monkeypatch.setattr(account_setup, "client_command", lambda state, name: None)
+    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: False)
     assert account_setup.github(tmp_path).startswith("pending")
     assert account_setup.entire(tmp_path).startswith("pending")
     assert not (tmp_path / "home-config.json").exists()
@@ -140,3 +142,66 @@ def test_cli_dispatches_unified_and_individual_setup(tmp_path, monkeypatch):
                             ["amazonia", "setup"])
         assert cli.main() == 0
         assert calls.pop() == expected
+
+
+def test_missing_github_cli_offers_install_and_then_login(tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: None)
+    monkeypatch.setattr(account_setup, "client_command", lambda state, name: None)
+    approvals = iter([True, True])
+    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: next(approvals))
+    installed = []
+    monkeypatch.setattr(account_setup, "install_client", lambda state, name:
+                        installed.append(name) or ["/managed/gh"])
+    logins = []
+    def execute(argv, **kw):
+        logins.append(argv)
+        return len(logins) > 1
+    monkeypatch.setattr(account_setup, "_run", execute)
+    assert account_setup.github(tmp_path) == "connected"
+    assert installed == ["gh"]
+    assert logins == [["/managed/gh", "auth", "status"],
+                      ["/managed/gh", "auth", "login", "--web"],
+                      ["/managed/gh", "auth", "status"]]
+
+
+def test_missing_cli_never_installs_without_explicit_consent(tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: None)
+    monkeypatch.setattr(account_setup, "client_command", lambda state, name: None)
+    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: False)
+    monkeypatch.setattr(account_setup, "install_client",
+                        lambda *a: pytest.fail("unapproved installation"))
+    assert account_setup.github(tmp_path).startswith("pending")
+    assert account_setup.entire(tmp_path).startswith("pending")
+
+
+def test_obsidian_installs_managed_client_and_does_not_start_sync(
+        tmp_path, monkeypatch, terminal):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
+    monkeypatch.setattr(account_setup, "_available", lambda name: None)
+    monkeypatch.setattr(account_setup, "client_command", lambda state, name: None)
+    decisions = iter([False, True, True])
+    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: next(decisions))
+    monkeypatch.setattr(account_setup, "install_client",
+                        lambda state, name: ["/node", "/managed/ob.js"])
+    commands = []
+    monkeypatch.setattr(account_setup, "_run",
+                        lambda argv, **kw: commands.append(argv) or True)
+    assert account_setup.obsidian(tmp_path) == "connected: sync not enabled"
+    assert commands == [["/node", "/managed/ob.js", "login"],
+                        ["/node", "/managed/ob.js", "sync-list-remote"]]
+
+
+def test_entire_installed_only_with_consent_and_login_does_not_enable_capture(
+        tmp_path, monkeypatch, terminal):
+    monkeypatch.setattr(account_setup, "_available", lambda name: None)
+    monkeypatch.setattr(account_setup, "client_command", lambda state, name: None)
+    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: True)
+    monkeypatch.setattr(account_setup, "install_client",
+                        lambda state, name: ["/managed/entire"])
+    commands = []
+    monkeypatch.setattr(account_setup, "_run",
+                        lambda argv, **kw: commands.append(argv) or True)
+    assert account_setup.entire(tmp_path) == "login completed; project not enabled"
+    assert commands == [["/managed/entire", "login"]]
