@@ -26,7 +26,7 @@ def passed_receipt(c, runner, check):
     return {"passed": True, "campaign_fingerprint": c.fingerprint,
             "step": step.id, "job_id": check["job_id"],
             "tests_sha256": preflight_digest(step), "runtime": runtime_key(step, rec),
-            "checks": [{"argv": ["python3", "--version"], "passed": True}],
+            "checks": [{"argv": ["python3", "--version"], "passed": True, "exit_code": 0}],
             "scientifically_validated": False}
 
 
