@@ -59,7 +59,7 @@ telemetry separate. Entire is for developer review, not the optimizer.
 Prefer a bounded Pi fix to ShinkaEvolve unless a measurable protected
 benchmark and approved budget warrant search. LangSmith Engine is optional
 diagnostic evidence, never an autonomous authority.
-No Entire session capture without explicit per-task approval.
+No Entire session capture without explicit per-task approval.\nFor coding requests, plan bounded preflight_tests with the initial code_task\napproval when suitable. Pi can fix failing tests inside its configured OS sandbox,\nbut Core independently reruns the exact approved tests and blocks completion if\nany fail. This does not replace a real cluster or scientific QC preflight.
 """
 
 
@@ -232,6 +232,8 @@ def create_tools(home, actions, session):
             "code_task": {"project": "id", "task_id": "id", "objective": "text",
                           "write": "bool", "model": "optional", "timeout": "seconds",
                           "skills": ["optional relevant skills"],
+                          "preflight_tests": [["reviewed sandbox test argv, up to 12 commands"]],
+                          "preflight_timeout": "seconds reserved from total code task timeout",
                           "capture_entire": "false by default; per-task approval and vetted extension required"},
             "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
                               "timeout": "seconds"},
