@@ -132,7 +132,7 @@ def test_one_time_approved_evolution_schedule_ticks_once(tmp_path, monkeypatch):
     first = tick_due(store)
     assert len(first) == 1 and first[0]["status"] == "candidates_unverified"
     assert tick_due(store) == []
-    assert store.get("evolution_schedules", p.id)["state"] == "scheduled"
+    assert store.get("evolution_schedules", p.id)["state"] == "budget_reserved"
 
 
 def test_scheduled_evolution_failure_pauses_and_never_repeats(tmp_path, monkeypatch):
@@ -171,3 +171,26 @@ def test_evolution_policy_reapproval_is_idempotent_and_contract_immutable(tmp_pa
     assert set_policy_enabled(store, original.id, True)["enabled"] is True
     assert due_policies(store)
     assert store.get("evolution_policies", original.id)["policy"]["objective"] == original.objective
+
+
+def test_campaign_allowance_cannot_be_reused(tmp_path, monkeypatch):
+    from amazonia.process import Result
+    import amazonia.process
+    store = Store(tmp_path / "home")
+    p = policy()
+    save_policy(store, p)
+    root = make_task(tmp_path)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", sys.executable)
+    calls = []
+    def fake_run(*args, **kwargs):
+        calls.append(1)
+        return Result(0, '{"status":"candidate_evaluation_complete","results":"mock"}', "")
+    monkeypatch.setattr(amazonia.process, "run", fake_run)
+    kwargs = dict(policy_id=p.id, task_root=str(root), model="test-model",
+                  expected_seed_hash=checksum(root / "initial.py"),
+                  expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
+    launch_experiment(store, **kwargs)
+    with pytest.raises(Blocked, match="budget already reserved"):
+        launch_experiment(store, **kwargs)
+    assert len(calls) == 1
+    assert store.get("evolution_budget_reservations", p.id)["reserved_usd"] == p.max_api_cost
