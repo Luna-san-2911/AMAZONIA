@@ -188,6 +188,24 @@ def _install_release(state, kind, *, repair=False):
     target = parent / (kind + "-" + config["tag"]) / exe
     health = ([str(target), "--version"] if kind == "gh"
               else [str(target), "version"])
+    backup = target.with_name(target.name + ".previous")
+    # A kill between backup and promotion must not permanently break setup.
+    # Trust only a previously executable backup, never arbitrary partial bytes.
+    if backup.exists() or backup.is_symlink():
+        if backup.is_symlink() or target.is_symlink():
+            raise Blocked("Refusing to recover symlinked managed CLI")
+        if target.is_file() and _verified_program(health):
+            backup.unlink()
+        else:
+            backup_probe = ([str(backup), "--version"] if kind == "gh"
+                            else [str(backup), "version"])
+            if not backup.is_file() or not _verified_program(backup_probe):
+                raise Blocked("Interrupted CLI replacement has no verified rollback; inspect manually")
+            if target.exists():
+                if not target.is_file():
+                    raise Blocked("Unexpected managed CLI target; inspect manually")
+                target.unlink()
+            backup.replace(target)
     healthy = target.is_file() and _verified_program(health)
     if target.is_file() and not healthy and not repair:
         raise Blocked("Existing managed " + kind + " failed verification; retry setup to approve repair")
