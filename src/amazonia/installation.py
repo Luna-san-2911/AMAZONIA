@@ -248,6 +248,6 @@ def component_status(state):
     result["SSH profiles"] = str(len(store.items("ssh_profiles")))
     result["Pi sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_PI_SANDBOX") else "managed code tools (no host shell)"
     from .managed_code import docker_available
-    result["Offline tests"] = "available" if store.get("runtime", "test_image") and docker_available() else "needs Docker / setup sandbox"
+    result["Offline tests"] = "available" if store.get("runtime", "test_image", {}).get("smoke_passed") and docker_available() else "needs Docker / setup sandbox"
     result["Evolution sandbox"] = "configured (not certified)" if os.environ.get("AMAZONIA_EVOLUTION_SANDBOX") else "not configured"
     return result

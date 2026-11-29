@@ -72,9 +72,10 @@ Advanced Conda, container and multi-Python workflows are documented in
 
 ## One Home, multiple Remote bases
 
-Install Home once. Run `amazonia setup ssh` using your existing private key and
-choose key-only or Duo authentication. In chat, type `/ssh-connect ALIAS` to
-authenticate once and reuse the live session. On expiry, reconnect explicitly.
+Install Home once. In chat, type `/ssh-setup` to register your existing private
+key and authenticate using key-only or Duo. The live session is reused until it
+expires. Alternatively, `amazonia setup ssh` saves a profile without connecting;
+use `/ssh-connect ALIAS` in chat to authenticate. `/ssh-list` shows connection status.
 Existing OpenSSH aliases remain supported. Request Remote onboarding in chat.
 Review the pinned Git revision, approved roots and confirmed SLURM account,
 partition and QOS. Home stages a SHA256-verified wheel and submits an approved

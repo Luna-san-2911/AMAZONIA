@@ -16,7 +16,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from .process import Result, run
+from .process import run
 from .storage import Blocked, Store, atomic_bytes, read_json
 
 BLOCKED_NAMES = {".git", ".hg", ".svn", ".ssh", ".aws", ".pi", ".amazonia",
@@ -134,23 +134,23 @@ def provision_tests(store):
                                     timeout=20, env=clean_environment()).strip()
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
         raise Blocked("Managed test image has no valid immutable local ID")
-    store.put("runtime", "test_image", {"id": image})
     with tempfile.TemporaryDirectory(prefix="amazonia-test-smoke-") as tmp:
         result = offline_test(store, Path(tmp), ["python", "-c",
-                     "import pytest; print('offline test runtime ready')"], timeout=60)
+                     "import pytest; print('offline test runtime ready')"], timeout=60, image_id=image)
         if result.code:
             raise Blocked("Managed test sandbox smoke test failed")
+    store.put("runtime", "test_image", {"id": image, "smoke_passed": True})
     return True
 
 
-def offline_test(store, root, argv, *, timeout, limit=1_000_000):
+def offline_test(store, root, argv, *, timeout, limit=1_000_000, image_id=None):
     """Copy only approved code to a temporary mount; never execute it on Home."""
     if not isinstance(argv, list) or not argv or not all(isinstance(x, str) and "\0" not in x for x in argv):
         raise ValueError("Approved test must be an argv array")
     if not 1 <= timeout <= 3600:
         raise ValueError("Invalid test timeout")
     rec = store.get("runtime", "test_image", {})
-    image = rec.get("id", "")
+    image = image_id or (rec.get("id", "") if rec.get("smoke_passed") else "")
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image) or not docker_available():
         raise Blocked("Offline tests need a running Linux Docker engine; run amazonia setup sandbox")
     root = Path(root).resolve(strict=True)
@@ -176,17 +176,21 @@ def offline_test(store, root, argv, *, timeout, limit=1_000_000):
                    "--security-opt=no-new-privileges", "--pids-limit=128",
                    "--memory=2g", "--cpus=2", "--user", uid,
                    "--tmpfs", "/tmp:rw,noexec,nosuid,size=128m",
-                   "--mount", f"type=bind,source={snapshot},target=/workspace",
+                   "--tmpfs", f"/workspace:rw,nosuid,nodev,size=256m,uid={uid.split(':')[0]},gid={uid.split(':')[1]}",
+                   "--mount", f"type=bind,source={snapshot},target=/source,readonly",
                    "--workdir", "/workspace", "--env", "HOME=/tmp",
-                   image, *argv]
+                   image, "/bin/sh", "-c", 'cp -R /source/. /workspace/ && exec "$@"',
+                   "amazonia-test", *argv]
         # A disconnected Docker client does not necessarily stop its container.
         # Always remove this exact unique container before deleting the snapshot.
         try:
             return run(command, timeout=timeout, limit=limit, env=clean_environment())
         finally:
             try:
-                subprocess.run([docker, "rm", "-f", name], timeout=20,
-                               env=clean_environment(), capture_output=True)
+                removed = subprocess.run([docker, "rm", "-f", name], timeout=20,
+                                         env=clean_environment(), capture_output=True, text=True)
+                if removed.returncode and "No such container" not in removed.stderr:
+                    raise Blocked("Container cleanup unconfirmed; reconcile " + name)
             except (OSError, subprocess.SubprocessError):
                 raise Blocked("Container cleanup unconfirmed; reconcile " + name) from None
 
@@ -255,7 +259,7 @@ def managed_pi(store, work, pi, *, objective, write, model, tests, timeout,
     from .code import git
     from .storage import write_json, digest
     root = Path(work["path"])
-    if tests and not (store.get("runtime", "test_image") and docker_available()):
+    if tests and not (store.get("runtime", "test_image", {}).get("smoke_passed") and docker_available()):
         raise Blocked("Approved tests require Docker; run amazonia setup sandbox")
     selection = approved_default(store.root, model or None)
     evidence = store.root / "code_runs" / work["id"]
@@ -284,7 +288,8 @@ def managed_pi(store, work, pi, *, objective, write, model, tests, timeout,
             final = ""
             for index in range(repairs + 1 if tests else 1):
                 remaining = int(deadline - time.monotonic())
-                reserve = preflight_timeout if tests and index == 0 else 0
+                reserve = (preflight_timeout * (repairs + 1 - index) // (repairs + 1)
+                           + 90 * (repairs - index)) if tests else 0
                 coding = remaining - reserve
                 if coding < 1:
                     raise Blocked("Managed coding time exhausted")
