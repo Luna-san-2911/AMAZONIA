@@ -48,7 +48,7 @@ software_inventory and software_plan. Use install_software only for local approv
 recipes; remote installations use the exact generated command in submit_campaign,
 with software-receipt.json as its output and adequate walltime. Delegate unusual
 source builds and container recipe changes to Pi with the packaged skill selected.
-For anticipated missing commands/imports, include ordered software_recovery
+Use plan_software_environments when several tools have conflicting Python or\npackage requirements. Keep compatible tools together, isolate incompatible ones,\nand solve and test on the target host before assigning software_environment\nto a campaign step. Never modify Home Python or blindly combine environments.\nFor anticipated missing commands/imports, include ordered software_recovery
 alternatives in command steps with exact missing names and reviewed modules or
 software recipes. Budget max_attempts and max_minutes for installation plus rerun.
 This enables automatic dependency repair without a second approval. For unknown
@@ -80,6 +80,11 @@ def create_tools(home, actions, session):
                 if host else inventory(home.store))
         return {"managed": rows, "starters": starter_recipes(),
                 "note": "Recorded technical evidence; revalidate before reuse."}
+
+    def plan_software_environments(tools: list, python_candidates: list[str] | None = None) -> dict:
+        """Group tools into fewest candidate environments based on declared Python and package requirements."""
+        from .environment_planning import plan_toolsets
+        return plan_toolsets(tools, python_candidates)
 
     def software_plan(recipe: dict, host: str = "") -> dict:
         """Validate a pinned software recipe without installing; return exact Remote worker argv."""
@@ -260,7 +265,7 @@ def create_tools(home, actions, session):
                                         "enabled": "true for read-only Trail review; false to revoke"},
             "allowed": sorted(ACTIONS),
         }
-    return [status, host_profile, software_inventory, software_plan, input_status, scientific_qc_status, campaign_details, project_memory,
+    return [status, host_profile, software_inventory, plan_software_environments, software_plan, input_status, scientific_qc_status, campaign_details, project_memory,
             research_dossiers, known_projects, plotting_preferences, read_skill,
             skill_reference, list_skills, memory_domains, trail_review,
             improvement_method, task_route, agent_activity, evolution_status, propose,
