@@ -246,3 +246,29 @@ availability, GPU/ABI behavior, data scale, filesystem and SLURM parameters
 still require a separate tiny compute-node compatibility test where needed.
 An isolated test receipt does not establish scientific correctness and never
 changes approved budgets or grants authority to submit a campaign.
+
+## Mandatory compute-node preflight when declared
+
+A production command step may include `preflight_tests` (1-12 explicit argv
+commands) and `preflight_resources` (a small separately scheduled Slurm
+allocation). This is a real compute-node job: it checks modules and package
+versions in the target environment without running the full scientific
+analysis. The immutable campaign approval includes both the tests and their
+resources. The controller checks host-wide capacity and reserves sufficient
+CPU/GPU minutes for both preflight and the production step before launch.
+The worker checks the scheduler identity, records passing test evidence and
+writes a fingerprint-bound receipt. The controller requires successful Slurm
+accounting and the correct receipt before scheduling production. Unknown
+accounting, failed tests, changed environments and missing receipts fail closed.
+
+An explicitly preapproved missing-software alternative may be tested in a new
+preflight allocation when within the retry and resource budgets. Otherwise
+the task is preserved for diagnosis, not repeatedly resubmitted. Successful
+scientific results still require independent QC and researcher acceptance.
+
+This gate is **mandatory for steps that declare preflight tests**, but the
+current research-alpha contract still permits steps without any preflight.
+Completing an HPC campaign unattended requires site-specific verification of
+filesystem locks, scheduler semantics, available tool modules and runtime
+compatibility. No universal sandbox can reproduce every cluster's GPU,
+network and shared filesystem setup. Do not use login nodes for large tests.
