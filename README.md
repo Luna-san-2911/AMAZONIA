@@ -69,14 +69,14 @@ commands if already inside the AMAZONIA repository):
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
 py -3.11 -m venv .venv
-Test-Path ..venvScriptsActivate.ps1
+Test-Path .\.venv\Scripts\Activate.ps1
 ```
 
 The final command must print `True`. If it prints `False`, **do not**
 run the activation command. Fix the failed Python/venv creation first.
 
 ```powershell
-..venvScriptsActivate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[agents]"
 ```
 
@@ -84,8 +84,8 @@ If PowerShell blocks script execution, you can **skip activation entirely**,
 without changing the execution policy:
 
 ```powershell
-..venvScriptspython.exe -m pip install -e ".[agents]"
-..venvScriptsamazonia.exe --version
+.\.venv\Scripts\python.exe -m pip install -e ".[agents]"
+.\.venv\Scripts\amazonia.exe --version
 ```
 
 Windows setup currently expects the model API key in an environment variable
