@@ -81,7 +81,7 @@ def validate_preflight(tests):
 def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
               write: bool = False, model: str = "", timeout: int = 600,
               capture_entire: bool = False, preflight_tests=None,
-              preflight_timeout: int = 180):
+              preflight_timeout: int = 180, max_preflight_repairs: int = 1):
     """Develop in an isolated worktree and independently gate completion.
 
     Optional tests run inside the operator's verified Pi sandbox under the
@@ -93,8 +93,11 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     tests = validate_preflight(preflight_tests)
     if type(preflight_timeout) is not int or not 1 <= preflight_timeout <= 1200:
         raise ValueError("Invalid bounded preflight timeout")
-    if tests and (timeout - preflight_timeout < 30):
-        raise ValueError("Reserve at least 30 seconds for coding before preflight")
+    if type(max_preflight_repairs) is not int or not 0 <= max_preflight_repairs <= 3:
+        raise ValueError("At most three sandbox repair rounds are allowed")
+    repair_seconds = (90 * max_preflight_repairs) if tests else 0
+    if tests and timeout - preflight_timeout - repair_seconds < 30:
+        raise ValueError("Reserve sufficient time for Pi coding, repairs and preflight")
     work = prepare_worktree(store, project, task_id)
     root = Path(work["path"])
     wrapper = os.environ.get("AMAZONIA_PI_SANDBOX")
@@ -132,7 +135,7 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     import time
     from uuid import uuid4
     started = time.monotonic()
-    run_limit = timeout - preflight_timeout if tests else timeout
+    run_limit = timeout - preflight_timeout - repair_seconds if tests else timeout
     try:
         result = run([wrapper, str(root), *argv], cwd=root, timeout=run_limit,
                      limit=8_000_000)
@@ -167,40 +170,89 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     preflight = None
     if tests:
         from .storage import write_json
-        receipt_path = store.root / "code_runs" / work["id"] / (
-            "preflight-" + uuid4().hex + ".json")
+        # Reserve test time up front and ensure each repair consumes only its
+        # approved portion. The full task deadline is never extended.
         deadline = started + timeout
-        test_deadline = min(deadline, time.monotonic() + preflight_timeout)
-        checks = []
-        for test in tests:
-            remaining = int(test_deadline - time.monotonic())
-            if remaining < 1:
-                checks.append({"argv": test, "passed": False, "error": "preflight time budget exhausted"})
+        test_round_budget = max(1, preflight_timeout // (max_preflight_repairs + 1))
+        for round_number in range(max_preflight_repairs + 1):
+            receipt_path = store.root / "code_runs" / work["id"] / (
+                "preflight-" + uuid4().hex + ".json")
+            test_deadline = min(deadline, time.monotonic() + test_round_budget)
+            checks = []
+            for test in tests:
+                remaining = int(test_deadline - time.monotonic())
+                if remaining < 1:
+                    checks.append({"argv": test, "passed": False,
+                                   "error": "preflight time budget exhausted"})
+                    break
+                try:
+                    outcome = run([wrapper, str(root), *test], cwd=root,
+                                  timeout=remaining, limit=1_000_000)
+                    checks.append({"argv": test, "passed": outcome.code == 0,
+                                   "exit_code": outcome.code,
+                                   "stdout": outcome.stdout[-3000:],
+                                   "stderr": outcome.stderr[-3000:]})
+                except (Blocked, OSError) as exc:
+                    checks.append({"argv": test, "passed": False,
+                                   "error": str(exc)[:1000]})
+                if not checks[-1]["passed"]:
+                    break
+            passed = len(checks) == len(tests) and all(c["passed"] for c in checks)
+            preflight = {"passed": passed, "checks": checks,
+                         "git_head": git(root, "rev-parse", "HEAD"),
+                         "git_status": git(root, "status", "--porcelain"),
+                         "repair_round": round_number,
+                         "note": "Isolated local checks; not production or scientific QC"}
+            write_json(receipt_path, preflight)
+            preflight["evidence"] = str(receipt_path)
+            report_event(store, "code_preflight", work["id"],
+                         status="passed" if passed else "failed",
+                         metrics={"checks_run": len(checks),
+                                  "repair_round": round_number,
+                                  "elapsed_seconds": round(time.monotonic() - started, 4)})
+            if passed:
                 break
-            try:
-                outcome = run([wrapper, str(root), *test], cwd=root,
-                              timeout=remaining, limit=1_000_000)
-                checks.append({"argv": test, "passed": outcome.code == 0,
-                               "exit_code": outcome.code,
-                               "stdout": outcome.stdout[-3000:],
-                               "stderr": outcome.stderr[-3000:]})
-            except (Blocked, OSError) as exc:
-                checks.append({"argv": test, "passed": False, "error": str(exc)[:1000]})
-            if not checks[-1]["passed"]:
-                break
-        passed = len(checks) == len(tests) and all(c["passed"] for c in checks)
-        preflight = {"passed": passed, "checks": checks,
-                     "git_head": git(root, "rev-parse", "HEAD"),
-                     "git_status": git(root, "status", "--porcelain"),
-                     "note": "Local OS sandbox tests only; not a production or scientific QC receipt"}
-        write_json(receipt_path, preflight)
-        preflight["evidence"] = str(receipt_path)
-        report_event(store, "code_preflight", work["id"],
-                     status="passed" if passed else "failed",
-                     metrics={"checks_run": len(checks),
-                              "elapsed_seconds": round(time.monotonic() - started, 4)})
-        if not passed:
-            raise Blocked("Sandbox preflight failed; worktree and test receipt preserved for correction")
+            if round_number >= max_preflight_repairs:
+                raise Blocked("Sandbox preflight failed after bounded repair attempts; evidence preserved")
+            remaining_task = int(deadline - time.monotonic())
+            if remaining_task < 2:
+                raise Blocked("Sandbox repair task walltime exhausted; evidence preserved")
+            failed_checks = [x for x in checks if not x["passed"]]
+            import shlex
+            feedback = "\n".join(
+                "argv: " + shlex.join(x["argv"])
+                + "\nexit: " + str(x.get("exit_code"))
+                + "\nerror: " + (x.get("stderr") or x.get("stdout") or x.get("error") or "")[-2000:]
+                for x in failed_checks
+            )
+            correction = ("The independently run, approved sandbox checks failed. "
+                          "Repair only the authorized worktree and re-run tests; do not "
+                          "alter the scientific objective, submit Slurm jobs or install "
+                          "unapproved software. Failures:\n" + feedback)
+            repair_limit = min(90, remaining_task - 1)
+            repaired = run([wrapper, str(root), *argv[:-1], correction],
+                           cwd=root, timeout=repair_limit, limit=8_000_000)
+            repair_trace = store.root / "code_runs" / work["id"] / (
+                "repair-" + str(round_number + 1) + "-" + uuid4().hex + ".jsonl")
+            atomic_bytes(repair_trace, repaired.stdout.encode("utf-8"))
+            if repaired.code:
+                raise Blocked("Sandbox correction failed; repair trace and preflight preserved")
+            correction_final = []
+            correction_error = False
+            for line in repaired.stdout.splitlines():
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("type") == "message_end":
+                    message = event.get("message", {})
+                    if message.get("role") == "assistant":
+                        correction_error = correction_error or message.get("stopReason") in {"error", "aborted"}
+                        correction_final.extend(x.get("text", "") for x in message.get("content", [])
+                                                if x.get("type") == "text")
+            if correction_error or not correction_final:
+                raise Blocked("Sandbox correction has no confirmed Pi result")
+            final = correction_final
     report_event(store, "code_task", work["id"], status="completed",
                  metrics={"elapsed_seconds": round(time.monotonic() - started, 4),
                           "event_bytes": len(result.stdout.encode("utf-8")),
