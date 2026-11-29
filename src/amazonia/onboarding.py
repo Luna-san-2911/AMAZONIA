@@ -151,6 +151,8 @@ def installation_identity():
         installed = __version__
     source = Path(__file__).resolve().parents[2]
     try:
+        if not (source / ".git").exists():
+            return installed, "not available (packaged or non-Git installation)"
         result = subprocess.run(
             ["git", "-C", str(source), "rev-parse", "--short=12", "HEAD"],
             capture_output=True, text=True, timeout=5, check=False)
