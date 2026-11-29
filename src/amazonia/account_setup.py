@@ -180,6 +180,19 @@ def all_accounts(state):
     print("SSH remains a separate command: amazonia setup ssh\n")
     steps = {}
     selected = load_home(state)
+    if selected:
+        from .providers import KEYS, parse_model, read_credential
+        import os
+        provider, _ = parse_model(selected)
+        print("Current AI model: " + selected)
+        key = KEYS.get(provider)
+        if key:
+            if read_credential(provider):
+                source = ("environment variable" if os.environ.get(key)
+                          else "operating system credential vault")
+                print(key + " already configured via " + source + "; value hidden.")
+            else:
+                print(key + " is not yet configured; reconfigure the AI provider.")
     if not selected or _yes("Change the AI provider/model?"):
         print("\n[1/4] AI provider")
         setup_model(state)
