@@ -46,3 +46,23 @@ Existing installations and failed work are preserved. Container images are
 immutable: build a new version in a permitted environment, validate and pin
 the digest, then pull it. Full arbitrary software discovery/installation
 and container builds are not automatically authorized by a missing command.
+
+## Multiple tools requiring incompatible Python versions
+
+AMAZONIA does not assume all software in a pipeline runs in one Python process.
+Use `plan_software_environments` with each tool's declared Python version
+constraint and pinned packages. It finds a **candidate minimal grouping** and
+returns separate versioned recipes when constraints conflict. For example,
+a tool requiring `>=3.9,<3.11` and one requiring `>=3.12,<3.14` cannot
+share an interpreter, but can run in separate steps connected by data files.
+This grouping considers only declared requirements and exact package pins;
+Conda solves, native-library/ABI/CUDA compatibility, licenses and smoke tests
+must still be checked on the actual target architecture.
+
+After an installation is validated and registered, a command step can include
+`software_environment: "env-<recipe hash>"` in the original campaign contract.
+Its execution is wrapped with that environment's recorded launcher and the
+on-host resolved manifest or SIF hash is reverified. Each step may use a
+different environment; the command and scientific outputs remain unchanged.
+No user-wide Python or scientific baseline is changed. Missing, altered and
+unregistered environments are blocked rather than silently substituted.
