@@ -83,6 +83,31 @@ Native Windows installation is tested separately in CI, but **HPC, Pi sandbox
 and Slurm deployment are not validated on native Windows**. For cluster
 workflows, use Ubuntu in WSL2 and follow the Linux instructions above.
 
+### Select an Ollama model (Cloud or local)
+
+AMAZONIA also supports **Ollama Cloud** using an API key, or **local Ollama**
+running on your computer without an API key. During `amazonia setup`,
+choose `ollama-cloud` or `ollama-local`, then select a discovered model or
+type its exact ID. Cloud credentials are stored in your OS credential vault
+using Python's `keyring` package, not in your repository or Home config.
+If the credential vault is unavailable, set `OLLAMA_API_KEY` in your
+environment and rerun setup. Model catalog discovery may need network access,
+but it does not execute paid inference requests.
+
+```powershell
+amazonia setup
+amazonia models --provider ollama-cloud
+amazonia use-model ollama-cloud:gemma4:31b
+amazonia check
+amazonia chat
+```
+
+For local Ollama, install and start Ollama first, then pull a model
+(e.g. `ollama pull llama3.2`), run `amazonia models --provider ollama-local`,
+and select it with `amazonia use-model ollama-local:llama3.2`.
+Ollama models differ in tool-calling reliability; selection alone does not
+guarantee that a model can carry out AMAZONIA's agent workflows.
+
 ### Optional Conda installation
 
 From the repository root, instead of creating a virtual environment:

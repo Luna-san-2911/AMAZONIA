@@ -18,6 +18,12 @@ def parse():
         help_text = {"check": "Check Home installation", "setup": "Configure model and credentials", "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    models = sub.add_parser("models", help="List Ollama models available to select")
+    models.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    models.add_argument("--provider", choices=("ollama-cloud", "ollama-local"), default=None)
+    selected = sub.add_parser("use-model", help="Select and save the default model")
+    selected.add_argument("model", help="model ID or provider:model")
+    selected.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat = sub.add_parser("chat", help="Talk to AMAZONIA Home")
     chat.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
@@ -50,7 +56,7 @@ def read_request():
 def main():
     args = parse()
     try:
-        if args.command in {"check", "setup", "chat", "sandbox-check"}:
+        if args.command in {"check", "setup", "chat", "sandbox-check", "models", "use-model"}:
             from .onboarding import check, setup, load_home
             if args.command == "check":
                 return check(args.state)
@@ -60,6 +66,12 @@ def main():
                 return 0
             if args.command == "setup":
                 return setup(args.state)
+            if args.command == "models":
+                from .onboarding import model_list
+                return model_list(args.state, args.provider)
+            if args.command == "use-model":
+                from .onboarding import switch_model
+                return switch_model(args.state, args.model)
             args.model = load_home(args.state, args.model)
         if args.command == "chat":
             from .home import Home
