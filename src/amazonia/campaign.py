@@ -176,6 +176,9 @@ class Runner:
         write_json(manifest, external + upstream)
         script = work / ".amazonia-job.sh"
         command = step.argv
+        if step.software_environment and not rec.get("next_dependency_recovery"):
+            from .software import validated_invocation
+            command = [*validated_invocation(self.store, step.software_environment), *command]
         if step.kind == "code":
             command = [self.config["python"], "-m", "amazonia.cli", "_agent_step",
                        "--state", str(self.store.root), "--campaign", self.c.id,
