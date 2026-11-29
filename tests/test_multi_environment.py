@@ -109,3 +109,10 @@ def test_environment_revalidation_detects_missing_or_modified_manifest(tmp_path)
     (root / "packages.lock").write_text("tampered")
     with pytest.raises(Blocked):
         validated_invocation(store, key, runner=fake_run)
+
+
+def test_scientific_software_can_plan_python_315_without_changing_home():
+    plan = plan_toolsets([tool("futuretool", "==3.15")])
+    assert plan["environment_count"] == 1
+    assert plan["environments"][0]["python"] == "3.15"
+    assert plan["environments"][0]["status"] == "candidate_requires_target_host_solve"
