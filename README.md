@@ -31,6 +31,7 @@ git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
 py -3.12 -m venv .amazonia-home
 .\.amazonia-home\Scripts\python.exe -m pip install -e ".[agents]"
+.\.amazonia-home\Scripts\amazonia.exe install
 .\.amazonia-home\Scripts\amazonia.exe setup
 .\.amazonia-home\Scripts\amazonia.exe check
 .\.amazonia-home\Scripts\amazonia.exe chat
@@ -45,6 +46,7 @@ git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
 python3.12 -m venv .amazonia-home
 ./.amazonia-home/bin/python -m pip install -e '.[agents]'
+./.amazonia-home/bin/amazonia install
 ./.amazonia-home/bin/amazonia setup
 ./.amazonia-home/bin/amazonia check
 ./.amazonia-home/bin/amazonia chat
@@ -54,7 +56,9 @@ python3.12 -m venv .amazonia-home
 3.12 from [python.org](https://www.python.org/downloads/) and rerun the block
 from `git clone`. These commands do not activate or modify an existing
 `.venv`. If you already cloned AMAZONIA, skip `git clone` and `cd AMAZONIA`.
-Model/API-key configuration happens interactively during `amazonia setup`.
+`install` prepares Pi, a separate ShinkaEvolve environment and a local memory vault.
+`setup` configures your model/API key. Use `amazonia setup vault` to choose an existing
+Obsidian vault (no Obsidian account required for local storage).
 
 ### Ollama models
 
@@ -68,7 +72,10 @@ Advanced Conda, container and multi-Python workflows are documented in
 
 ## One Home, multiple Remote bases
 
-Install Home once. In chat, request onboarding of an existing trusted SSH alias.
+Install Home once. Run `amazonia setup ssh` using your existing private key and
+choose key-only or Duo authentication. In chat, type `/ssh-connect ALIAS` to
+authenticate once and reuse the live session. On expiry, reconnect explicitly.
+Existing OpenSSH aliases remain supported. Request Remote onboarding in chat.
 Review the pinned Git revision, approved roots and confirmed SLURM account,
 partition and QOS. Home stages a SHA256-verified wheel and submits an approved
 compute-node bootstrap. Remote readiness requires a verified handshake.

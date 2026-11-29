@@ -41,6 +41,7 @@ class Host:
     root: str
     revision: str
     headquarters_id: str = ""
+    bootstrap_python: str = "python3"
 
     def __post_init__(self):
         ident(self.id)
@@ -50,6 +51,8 @@ class Host:
         absolute_posix(self.root)
         if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
             raise ValueError("A full Git commit SHA is required")
+        if self.bootstrap_python != "python3":
+            absolute_posix(self.bootstrap_python)
         if self.headquarters_id:
             ident(self.headquarters_id)
 
@@ -70,17 +73,23 @@ def ssh(host: Host, argv: list[str], data: str | None = None, *, timeout=60, run
 
 
 class Remote:
-    def __init__(self, host: Host, runner=run):
+    def __init__(self, host: Host, runner=run, sessions=None):
         self.host = host
         self.runner = runner
+        self.sessions = sessions
+
+    def _ssh(self, argv, data=None, *, timeout=60):
+        if self.sessions is not None and self.sessions.profile(self.host.ssh_alias):
+            return self.sessions.request(self.host.ssh_alias, argv, data, timeout=timeout)
+        return ssh(self.host, argv, data, timeout=timeout, runner=self.runner)
 
     def request(self, operation: str, **payload):
         request = {"protocol": PROTOCOL, "operation": operation, "payload": payload}
         if len(canonical(request)) > 500_000:
             raise Blocked("Remote request exceeds size limit")
-        r = ssh(self.host, [self.host.python, "-m", "amazonia.cli", "_rpc",
+        r = self._ssh([self.host.python, "-m", "amazonia.cli", "_rpc",
                             "--state", self.host.state],
-                canonical(request).decode(), runner=self.runner)
+                canonical(request).decode())
         if r.code:
             raise Blocked(f"Remote operation not confirmed ({r.code}); reconcile before retry: {r.stderr[-1000:]}")
         try:
@@ -104,9 +113,9 @@ class Remote:
         """Read one already-submitted installer job without Remote Python."""
         from .slurm import job_id, normalized_state, FAILED, ACTIVE
         jid = job_id(jid)
-        r = ssh(self.host, ["sacct", "-X", "-nP", "-j", jid,
+        r = self._ssh(["sacct", "-X", "-nP", "-j", jid,
                             "-o", "JobIDRaw,State,ExitCode"],
-                runner=self.runner, timeout=60)
+                timeout=60)
         if r.code:
             return {"job_id": jid, "state": "UNKNOWN", "source": "sacct_unavailable"}
         rows = [line.split("|") for line in r.stdout.splitlines()]
@@ -143,7 +152,7 @@ class Remote:
         payload = base64.b64encode(path.read_bytes()).decode("ascii")
         args = ["python3", "-c", RECEIVE_CODE, self.host.root, relative,
                 bundle["sha256"], str(bundle["size_bytes"])]
-        reply = ssh(self.host, args, payload, runner=self.runner, timeout=180)
+        reply = self._ssh(args, payload, timeout=180)
         if reply.code:
             raise Blocked("Remote package transfer unconfirmed; inspect the staged package before retry")
         try:
@@ -206,8 +215,9 @@ class Remote:
             '  echo "Preexisting Remote revision; reconcile before installing" >&2',
             '  exit 2',
             'fi',
+            shlex.quote(self.host.bootstrap_python) + ' -c ' + shlex.quote('import sys; assert (3,11) <= sys.version_info[:2] < (3,15), "Remote requires Python 3.11-3.14"'),
             'mkdir "$checkout"',
-            'python3 -m venv "$checkout/.venv"',
+            shlex.quote(self.host.bootstrap_python) + ' -m venv "$checkout/.venv"',
             'export PIP_NO_INDEX=1 PYTHONNOUSERSITE=1',
             '"$checkout/.venv/bin/python" -m pip install --no-index --no-deps "$package"',
             # Existing configuration and scientific state cannot be rewritten.
@@ -224,7 +234,7 @@ class Remote:
             argv.append(f"--account={resources.account}")
         if resources.qos:
             argv.append(f"--qos={resources.qos}")
-        r = ssh(self.host, argv, script, runner=self.runner)
+        r = self._ssh(argv, script)
         if r.code:
             raise Blocked("Bootstrap submission uncertain; inspect scheduler before retry")
         return job_id(r.stdout.strip().split(";")[0])

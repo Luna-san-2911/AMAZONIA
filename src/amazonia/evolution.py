@@ -169,7 +169,8 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
               "started_at": time.time()}
     with store.transaction("evolution"):
         store.put("evolution_runs", job_id, intent)
-    argv = [wrapper, str(root), sys.executable, "-m", "amazonia.cli", "_evolve",
+    from .installation import evolution_python
+    argv = [wrapper, str(root), evolution_python(store), "-m", "amazonia.cli", "_evolve",
             "--state", str(store.root), "--policy", policy_id,
             "--task-root", str(root), "--model", model,
             "--seed", expected_seed_hash, "--evaluator", expected_evaluator_hash]

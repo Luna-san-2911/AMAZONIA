@@ -18,6 +18,9 @@ def parse():
         help_text = {"check": "Check Home installation", "setup": "Configure model and credentials", "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    sub.choices["setup"].add_argument("component", nargs="?", choices=("ssh", "vault"), default=None)
+    install = sub.add_parser("install", help="Install independent Home components")
+    install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models = sub.add_parser("models", help="List Ollama models available to select")
     models.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models.add_argument("--provider", choices=("ollama-cloud", "ollama-local"), default=None)
@@ -26,7 +29,7 @@ def parse():
     selected.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat = sub.add_parser("chat", help="Talk to AMAZONIA Home")
     chat.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    chat.add_argument("--vault", type=Path, default=Path.home() / "AMAZONIA_Vault")
+    chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
     for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
@@ -56,6 +59,9 @@ def read_request():
 def main():
     args = parse()
     try:
+        if args.command == "install":
+            from .installation import install
+            return install(args.state)
         if args.command in {"check", "setup", "chat", "sandbox-check", "models", "use-model"}:
             from .onboarding import check, setup, load_home
             if args.command == "check":
@@ -65,6 +71,12 @@ def main():
                 print(json.dumps(inspect()))
                 return 0
             if args.command == "setup":
+                if args.component == "ssh":
+                    from .ssh_sessions import setup_ssh
+                    return setup_ssh(Store(args.state))
+                if args.component == "vault":
+                    from .installation import setup_vault
+                    return setup_vault(args.state)
                 return setup(args.state)
             if args.command == "models":
                 from .onboarding import model_list
@@ -76,7 +88,12 @@ def main():
         if args.command == "chat":
             from .home import Home
             from .chat import chat
-            return chat(Home(args.state, args.vault), model=args.model, session=args.session)
+            from .installation import vault_path
+            home = Home(args.state, args.vault or vault_path(args.state))
+            try:
+                return chat(home, model=args.model, session=args.session)
+            finally:
+                home.ssh_sessions.close()
         from .remote import configure, config_for, dispatch, run_controller
         store = Store(args.state)
         if args.command == "_rpc":

@@ -163,5 +163,8 @@ def check(state, model=None):
     if not pip_ok:
         failures.append("pip check")
     print("PASS  pip check" if pip_ok else "FAIL  pip check")
+    from .installation import component_status
+    for component, status in component_status(state).items():
+        print(f"INFO  {component}: {status}")
     print("Offline only; cloud credentials, local server, tool support, and HPC unverified.")
     return int(bool(failures))

@@ -103,13 +103,12 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     wrapper = os.environ.get("AMAZONIA_PI_SANDBOX")
     if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
         raise Blocked("Configure an operator-validated AMAZONIA_PI_SANDBOX executable before running Pi")
-    pi = shutil.which("pi")
-    if not pi:
-        raise Blocked("Pi CLI is not installed")
+    from .installation import pi_command
+    pi = pi_command(store)
     tools = "read,grep,find,ls,bash,edit,write" if write else "read,grep,find,ls,bash"
     from .entire import capture_settings
     capture = capture_settings(store, work, enabled=capture_entire)
-    argv = [pi, "--mode", "json", "--no-extensions",
+    argv = [*pi, "--mode", "json", "--no-extensions",
             "--no-skills", "--no-prompt-templates", "--no-themes",
             "--no-context-files", "--tools", tools]
     if capture_entire:

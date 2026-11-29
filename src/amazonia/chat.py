@@ -341,6 +341,14 @@ def chat(home, *, model, session):
                 continue
             try:
                 # No model calls for status inventory or approval decisions.
+                if user.startswith("/ssh-connect "):
+                    home.ssh_sessions.connect(user.split(maxsplit=1)[1])
+                    print("SSH session authenticated; reused until disconnected or expired.")
+                    continue
+                if user.startswith("/ssh-disconnect "):
+                    home.ssh_sessions.disconnect(user.split(maxsplit=1)[1])
+                    print("SSH session closed. Submitted jobs continue remotely.")
+                    continue
                 if user.lower() in {"status", "what are you working on right now?"}:
                     print(render(home.hosts()))
                     continue

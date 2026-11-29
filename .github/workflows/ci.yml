@@ -109,3 +109,5 @@ jobs:
           .\.amazonia-home\Scripts\amazonia.exe --help
           .\.amazonia-home\Scripts\python.exe -c "import amazonia, deepagents, amazonia.chat, amazonia.onboarding"
           python scripts/bootstrap.py --dry-run
+          .\.amazonia-home\Scripts\amazonia.exe install
+          .\.amazonia-home\Scripts\amazonia.exe setup --help

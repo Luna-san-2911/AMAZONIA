@@ -16,6 +16,7 @@ agents = [
   "langchain-openai>=1,<2",
   "langchain-anthropic>=1,<2",
   "keyring>=25,<27",
+  "paramiko>=3.5,<4",
 ]
 test = ["pytest>=8,<10"]
 evolution = ["shinka-evolve==0.0.8"]

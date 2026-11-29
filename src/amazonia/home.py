@@ -15,7 +15,9 @@ class Home:
     def __init__(self, state: Path, vault: Path, *, remote_factory=Remote):
         self.store = Store(state)
         self.vault = Vault(vault, self.store)
-        self.remote_factory = remote_factory
+        from .ssh_sessions import SSHSessions
+        self.ssh_sessions = SSHSessions(self.store)
+        self.remote_factory = (lambda host: Remote(host, sessions=self.ssh_sessions)) if remote_factory is Remote else remote_factory
         # One immutable, Home-owned authority; Remote bases are subordinate.
         with self.store.transaction("headquarters"):
             record = self.store.get("headquarters", "primary")
