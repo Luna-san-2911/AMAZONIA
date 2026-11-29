@@ -1,0 +1,8 @@
+# Keep R dependencies independent of genomic binaries and Home Python.
+name: amazonia-plotting
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - r-base=4.4
+  - r-ggplot2=3.5.1
