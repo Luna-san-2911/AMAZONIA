@@ -161,3 +161,37 @@ def test_headquarters_response_must_match_home_identity(tmp_path):
     runner = lambda argv, **kwargs: Result(0, json.dumps(reply), "")
     with pytest.raises(Blocked, match="another Home headquarters"):
         Remote(host, runner=runner).request("status")
+
+
+
+def test_hpc_install_status_distinguishes_failure_and_accounting_gap():
+    host = Host("site", "alias", "/root/site", "a" * 40)
+    responses = iter([Result(0, "778|FAILED|1:0\n", ""),
+                      Result(0, "778|COMPLETED|0:0\n", ""),
+                      Result(0, "", "")])
+    remote = Remote(host, runner=lambda *a, **k: next(responses))
+    assert remote.bootstrap_status("778")["state"] == "FAILED"
+    assert remote.bootstrap_status("778")["success"] is True
+    assert remote.bootstrap_status("778")["state"] == "UNKNOWN"
+    with pytest.raises(Blocked):
+        remote.bootstrap_status("--gres=invalid")
+
+
+def test_headquarters_install_status_does_not_claim_ready_from_completed_sbatch(tmp_path):
+    class Backend:
+        def __init__(self, host):
+            self.host = host
+        def request(self, name, **kwargs):
+            raise Blocked("Remote Python not configured")
+        def bootstrap_status(self, job_id):
+            return {"state": "COMPLETED", "success": True,
+                    "job_id": job_id, "exit_code": "0:0"}
+    home = Home(tmp_path / "state", tmp_path / "vault", remote_factory=Backend)
+    host = Host("remote", "ssh-alias", "/root/remote", "a" * 40,
+                headquarters_id=home.headquarters["id"])
+    home.store.put("hosts", "remote", {"host": host.__dict__,
+                    "status": "bootstrap_submitted", "bootstrap_job_id": "551"})
+    view = home.hosts()[0]
+    assert not view["reachable"]
+    assert view["installation"] == "bootstrap_completed_unverified"
+    assert home.store.get("hosts", "remote")["status"] == "bootstrap_submitted"
