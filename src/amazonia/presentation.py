@@ -1,0 +1,145 @@
+"""Human-readable proposals that preserve explicit consent and exact receipts.
+
+The full immutable contract remains in the signed local proposal record and
+can be displayed on demand. The summary never authorizes a model action.
+"""
+from __future__ import annotations
+
+import json
+from .storage import digest
+
+def describe(record: dict) -> str:
+    action = record["action"]
+    payload = record["parameters"]
+    rows = [f"Proposal {record['id']} · {action.replace('_', ' ')}",
+            f"Receipt: {record['fingerprint'][:20]} (SHA256-bound proposal)"]
+    if action == "submit_campaign":
+        c = payload["contract"]
+        rows += [f"Research objective: {c['objective']}",
+                 f"Project / host: {c['project']} / {c['host']}",
+                 f"Output workspace: {c['workspace']}",
+                 f"Steps: {len(c['steps'])}; maximum parallel: {c['max_parallel']}",
+                 f"Approved total CPU minutes: {c['max_cpu_minutes']}",
+                 f"Approved total GPU minutes: {c['max_gpu_minutes']}",
+                 f"Inputs: {', '.join(c['input_artifacts']) or 'none registered'}",
+                 f"Campaign dependencies: {', '.join(c['depends_on']) or 'none'}"]
+        for s in c["steps"]:
+            res = s["resources"]
+            rows.append(f"  • {s['id']} ({s['kind']}): {res['cpus']} CPUs / "
+                        f"{res['memory_mb']} MB / {res['minutes']} min; "
+                        f"max attempts {s['max_attempts']}")
+            if s["kind"] == "code":
+                rows.append(f"    Coding goal: {s['agent_objective'][:250]}")
+            else:
+                rows.append("    Approved command: "
+                            + " ".join(s["argv"])[:250])
+            if s["max_memory_mb"] or s["max_minutes"]:
+                rows.append("    Recovery ceilings: "
+                            + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
+                            + str(s["max_minutes"] or res["minutes"]) + " min")
+            rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
+        if payload.get("qc_plan"):
+            quality = payload["qc_plan"]
+            rows.append(f"Independent QC evaluator: {quality['validator']}")
+            rows.append(f"QC fingerprint: {quality['validator_sha256']}")
+            for item in quality["criteria"]:
+                rows.append(f"    Required QC: {item['metric']} {item['operator']} {item['threshold']}")
+            rows.append("Scientific acceptance requires a separate reviewer signoff.")
+        else:
+            rows.append("Independent scientific QC must be approved separately before acceptance.")
+        rows.append(f"Exact campaign fingerprint: {payload['fingerprint']}")
+    elif action == "submit_scientific_qc":
+        plan = payload["plan"]
+        rows += [f"Scientific campaign: {plan['campaign']}",
+                 f"Approved evaluator: {plan['validator']}",
+                 f"Evaluator SHA256: {plan['validator_sha256']}",
+                 f"Resource allocation: {plan['resources']}"]
+        for row in plan["criteria"]:
+            rows.append(f"    Scientific threshold: {row['metric']} {row['operator']} {row['threshold']}")
+        rows.append("Scientific acceptance still requires a separate researcher approval.")
+    elif action == "authorize_entire_review":
+        rows += [f"Project: {payload['project']}",
+                 "Read-only Entire Trail and findings access: " +
+                 ("ENABLED; may expose development discussions to Core"
+                  if payload['enabled'] else "DISABLED"),
+                 "Global Entire activity and unrelated projects remain inaccessible."]
+    elif action == "register_input":
+        rows += [f"Host: {payload['host']}",
+                 f"Immutable input ID: {payload['key']}",
+                 f"Existing source path: {payload['path']}",
+                 "Verification: SHA256 on scheduled compute node",
+                 f"Expected checksum: {payload.get('expected_sha256') or 'compute and record'}"]
+        r = payload["resources"]
+        rows.append(f"Hashing allocation: {r['cpus']} CPUs, "
+                    f"{r['memory_mb']} MB, {r['minutes']} minutes")
+    elif action in {"pause_campaign", "resume_campaign", "accept_campaign"}:
+        rows += [f"Host / campaign: {payload['host']} / {payload['id']}"]
+        if action == "accept_campaign":
+            rows += [f"Scientific evidence: {payload['evidence'][:300]}",
+                     f"Fingerprint: {payload['fingerprint']}"]
+    elif action == "register_host":
+        host = payload["host"]
+        rows += [f"SSH alias: {host['ssh_alias']}", f"Host ID: {host['id']}",
+                 f"Pinned revision: {host['revision']}",
+                 f"Authorized roots: {', '.join(payload['roots'])}"]
+    elif action == "code_task":
+        rows += [f"Project: {payload['project']}",
+                 f"Goal: {payload['objective'][:300]}",
+                 f"Code edits: {'allowed in sandbox' if payload.get('write') else 'read-only'}",
+                 f"Max execution: {payload.get('timeout', 600)} seconds",
+                 "Entire session capture: " +
+                 ("EXPLICITLY ENABLED — may create stored development transcripts"
+                  if payload.get("capture_entire", False) else "OFF (default)")]
+    elif action == "set_evolution_enabled":
+        rows += [f"Immutable policy ID: {payload['policy_id']}",
+                 "Future experiments: " + ("RESUME" if payload["enabled"] else "PAUSE"),
+                 "Existing running evaluations are not cancelled automatically."]
+    elif action in {"start_evolution", "schedule_evolution"}:
+        rows += [f"Policy: {payload['policy_id']}",
+                 f"Benchmark directory: {payload['task_root']}",
+                 f"Model: {payload['model']}",
+                 "Protected seed and evaluator checksums required"]
+    else:
+        # Authoritative details remain inspectable. Simple actions show a
+        # bounded preview; never embed secrets or entire documents by default.
+        for key, value in payload.items():
+            text = json.dumps(value, ensure_ascii=False, default=str)
+            rows.append(f"{key}: {text[:200]}" + ("…" if len(text) > 200 else ""))
+    return "\n".join(rows) + ("\n\nUse 'details " + record["id"]
+                             + "' to inspect the exact immutable parameters.")
+
+
+def exact_parameters(record: dict) -> str:
+    return json.dumps(record["parameters"], indent=2, ensure_ascii=False)
+
+
+
+def trusted_qc_review(home, approval: dict) -> str:
+    """Fetch independent QC evidence directly, never trust the model's summary."""
+    if approval["action"] != "accept_campaign":
+        return ""
+    from .storage import Blocked
+    parameters = approval["parameters"]
+    result = home.remote_factory(home.host(parameters["host"])).request(
+        "qc_status", id=parameters["id"])
+    receipt = result.get("receipt")
+    if not receipt or receipt.get("passed") is not True:
+        raise Blocked("No independently passing scientific QC receipt to review")
+    scheduler = result.get("scheduler_status", {})
+    if (not scheduler or scheduler.get("state") != "COMPLETED"
+            or scheduler.get("exit_code") != "0:0"):
+        raise Blocked("Independent QC job has not completed successfully in Slurm")
+    if receipt.get("fingerprint") != parameters["fingerprint"]:
+        raise Blocked("QC fingerprint differs from selected campaign approval")
+    checked = receipt.get("metrics", {})
+    if not checked or not all(m.get("passed") is True for m in checked.values()):
+        raise Blocked("Scientific QC evidence is incomplete or failing")
+    lines = ["VERIFIED REMOTE QC RECEIPT — inspect metrics before approving:"]
+    for metric, row in sorted(checked.items()):
+        lines.append(f"  {metric}: measured {row.get('value')}; "
+                     f"{row.get('operator')} {row.get('threshold')} — PASS")
+    lines += [f"Validator SHA256: {receipt.get('validator_sha256', 'unknown')}",
+              f"QC report SHA256: {receipt.get('report_sha256', 'unknown')}",
+              f"Verified artifact IDs: {', '.join(sorted(receipt.get('artifacts', {})))}",
+              "Independent evaluator output is evidence, not a guarantee that the methodology is correct."]
+    return "\n".join(lines)

@@ -1,0 +1,173 @@
+"""Evolution launch contract tests without external API calls."""
+import os
+import stat
+import sys
+import time
+import types
+from pathlib import Path
+import pytest
+from amazonia.evolution import (EvolutionPolicy, save_policy,
+                                launch_experiment, run_shinka, due_policies)
+from amazonia.storage import Store, Blocked, checksum
+
+
+def make_task(tmp_path):
+    task = tmp_path / "benchmark"
+    task.mkdir()
+    (task / "initial.py").write_text("print('seed')\n")
+    (task / "evaluate.py").write_text("print('evaluate')\n")
+    return task
+
+
+def policy():
+    return EvolutionPolicy(id="safe-evolve", target="code",
+                           objective="Improve correctness under protected tests",
+                           interval_hours=24, max_generations=2,
+                           max_api_cost=1.5, max_evaluations=2)
+
+
+def test_unisolated_evolution_does_not_run(tmp_path, monkeypatch):
+    p = policy()
+    task = make_task(tmp_path)
+    monkeypatch.delenv("AMAZONIA_EVOLUTION_ISOLATED", raising=False)
+    with pytest.raises(Blocked):
+        run_shinka(p, task, model="provider/test",
+                   expected_seed_hash=checksum(task / "initial.py"),
+                   expected_evaluator_hash=checksum(task / "evaluate.py"))
+
+
+def test_evolution_approval_wrapper_and_technical_receipt(tmp_path, monkeypatch):
+    store = Store(tmp_path / "home")
+    p = policy()
+    save_policy(store, p)
+    task = make_task(tmp_path)
+    seed = checksum(task / "initial.py")
+    evaluator = checksum(task / "evaluate.py")
+    kwargs = {"policy_id": p.id, "task_root": str(task), "model": "test-model",
+              "expected_seed_hash": seed, "expected_evaluator_hash": evaluator,
+              "timeout": 60}
+    monkeypatch.delenv("AMAZONIA_EVOLUTION_SANDBOX", raising=False)
+    with pytest.raises(Blocked, match="sandbox"):
+        launch_experiment(store, **kwargs)
+
+    # This is only a fake wrapper for testing the receipt protocol, not
+    # evidence that an OS isolation mechanism has been installed.
+    wrapper = tmp_path / "fake-verified-wrapper"
+    wrapper.write_text("#!/bin/sh\n"
+                       "printf '%s\\n' '{\"status\":\"candidate_evaluation_complete\",\"results\":\"mock\"}'\n")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    receipt = launch_experiment(store, **kwargs)
+    assert receipt["status"] == "candidates_unverified"
+    assert store.get("evolution_runs", receipt["id"])["status"] == "candidates_unverified"
+    assert not due_policies(store, now=time.time())
+    assert store.get("evolution_policies", p.id)["next_review"] > time.time()
+
+
+def test_evolution_rejects_modified_evaluator(tmp_path, monkeypatch):
+    store = Store(tmp_path / "state")
+    p = policy()
+    save_policy(store, p)
+    task = make_task(tmp_path)
+    expected = checksum(task / "evaluate.py")
+    (task / "evaluate.py").write_text("print('tampered')\n")
+    with pytest.raises(Blocked, match="hash mismatch"):
+        launch_experiment(store, policy_id=p.id, task_root=str(task),
+                          model="test-model",
+                          expected_seed_hash=checksum(task / "initial.py"),
+                          expected_evaluator_hash=expected)
+
+
+def test_shinka_adapter_invokes_protected_bounded_runner(tmp_path, monkeypatch):
+    task = make_task(tmp_path)
+    p = policy()
+    calls = []
+    class FakeRunner:
+        def __init__(self, **kwargs):
+            calls.append(kwargs)
+        def run(self):
+            calls.append("run")
+    class Config:
+        def __init__(self, **kwargs):
+            self.options = kwargs
+    shinka = types.ModuleType("shinka")
+    shinka.__path__ = []
+    core = types.ModuleType("shinka.core")
+    core.ShinkaEvolveRunner = FakeRunner
+    core.EvolutionConfig = Config
+    database = types.ModuleType("shinka.database")
+    database.DatabaseConfig = Config
+    launch = types.ModuleType("shinka.launch")
+    launch.LocalJobConfig = Config
+    for key, value in {"shinka": shinka, "shinka.core": core,
+                       "shinka.database": database, "shinka.launch": launch}.items():
+        monkeypatch.setitem(sys.modules, key, value)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATED", "1")
+    result = run_shinka(p, task, model="test-model",
+                        expected_seed_hash=checksum(task / "initial.py"),
+                        expected_evaluator_hash=checksum(task / "evaluate.py"))
+    assert result["status"] == "candidate_evaluation_complete"
+    assert calls[0]["evo_config"].options["num_generations"] == 2
+    assert calls[0]["max_evaluation_jobs"] == 1
+    assert calls[-1] == "run"
+
+
+
+def test_one_time_approved_evolution_schedule_ticks_once(tmp_path, monkeypatch):
+    from amazonia.evolution import schedule_experiment, tick_due
+    store = Store(tmp_path / "home")
+    p = policy()
+    save_policy(store, p)
+    root = make_task(tmp_path)
+    wrapper = tmp_path / "fake-wrapper"
+    wrapper.write_text("#!/bin/sh\n"
+                       "printf '%s\\n' '{\"status\":\"candidate_evaluation_complete\",\"results\":\"mock\"}'\n")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    scheduled = schedule_experiment(
+        store, policy_id=p.id, task_root=str(root), model="model",
+        expected_seed_hash=checksum(root / "initial.py"),
+        expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
+    assert scheduled["state"] == "scheduled"
+    first = tick_due(store)
+    assert len(first) == 1 and first[0]["status"] == "candidates_unverified"
+    assert tick_due(store) == []
+    assert store.get("evolution_schedules", p.id)["state"] == "scheduled"
+
+
+def test_scheduled_evolution_failure_pauses_and_never_repeats(tmp_path, monkeypatch):
+    from amazonia.evolution import schedule_experiment, tick_due
+    store = Store(tmp_path / "state")
+    p = policy()
+    save_policy(store, p)
+    root = make_task(tmp_path)
+    schedule_experiment(store, policy_id=p.id, task_root=str(root), model="model",
+                        expected_seed_hash=checksum(root / "initial.py"),
+                        expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
+    monkeypatch.delenv("AMAZONIA_EVOLUTION_SANDBOX", raising=False)
+    first = tick_due(store)
+    assert first[0]["status"] == "needs_reconciliation"
+    assert store.get("evolution_schedules", p.id)["state"] == "needs_reconciliation"
+    assert tick_due(store) == []
+
+
+
+def test_evolution_policy_reapproval_is_idempotent_and_contract_immutable(tmp_path):
+    from dataclasses import replace
+    from amazonia.evolution import set_policy_enabled
+    store = Store(tmp_path / "state")
+    original = policy()
+    first = save_policy(store, original)
+    before = first["next_review"]
+    assert save_policy(store, original)["next_review"] == before
+    with pytest.raises(Blocked, match="immutable"):
+        save_policy(store, replace(original, max_api_cost=10000))
+    with pytest.raises(Blocked, match="immutable"):
+        save_policy(store, replace(original, objective="Optimize away scientific safeguards"))
+    assert due_policies(store)
+    result = set_policy_enabled(store, original.id, False)
+    assert result["enabled"] is False
+    assert not due_policies(store)
+    assert set_policy_enabled(store, original.id, True)["enabled"] is True
+    assert due_policies(store)
+    assert store.get("evolution_policies", original.id)["policy"]["objective"] == original.objective

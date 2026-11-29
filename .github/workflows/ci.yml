@@ -1,0 +1,130 @@
+name: Python CI
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+concurrency:
+  # A canceled runner must not indefinitely block validation of a newer SHA.
+  # The PR event is the only workflow trigger for development branches.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+      - name: Compile all package modules
+        run: python -m compileall -q src/amazonia
+      - name: Run regression and simulated SLURM integration tests
+        run: python -m pytest -q
+      - name: Verify package and CLI
+        run: |
+          amazonia --version
+          amazonia --help
+          python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
+  agents-import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install agent dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[agents,test]"
+      - name: Import and exercise optional agent runtime
+        run: |
+          python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
+          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Build distribution
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --sdist
+      - name: Confirm packaged skills
+        run: |
+          python - <<'PY'
+          from glob import glob
+          from zipfile import ZipFile
+          names = glob('dist/*.whl')
+          assert len(names) == 1, names
+          with ZipFile(names[0]) as wheel:
+              members = wheel.namelist()
+              for skill in ('genomics', 'hpc', 'visualization', 'scientific-research', 'environment-management', 'obsidian-markdown', 'obsidian-bases', 'json-canvas', 'obsidian-cli', 'obsidian-headless', 'defuddle', 'knap'):
+                  assert any(path.endswith(f'skills/{skill}/SKILL.md') for path in members), skill
+              assert any(path.endswith('skills/obsidian-markdown/references/PROPERTIES.md') for path in members)
+              assert any(path.endswith('skills/json-canvas/references/EXAMPLES.md') for path in members)
+              assert any(path.endswith('skills/obsidian_upstream/LICENSE') for path in members)
+          PY
+
+  pi-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Install pinned Pi coding harness
+        run: npm install --global @earendil-works/pi-coding-agent@1.7.0
+      - name: Inspect CLI compatibility without API credentials
+        run: |
+          pi --version
+          pi --help > /tmp/pi-help.txt
+          grep -q -- "--mode" /tmp/pi-help.txt
+          grep -q -- "--no-session" /tmp/pi-help.txt
+          grep -q -- "--tools" /tmp/pi-help.txt
+          grep -q -- "--no-extensions" /tmp/pi-help.txt
+          grep -q -- "--no-context-files" /tmp/pi-help.txt
+          grep -q -- "--session-dir" /tmp/pi-help.txt
+          grep -q -- "--extension" /tmp/pi-help.txt
+
+  evolution-import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install pinned evolution dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[evolution,test]"
+      - name: Validate ShinkaEvolve API without model access
+        run: |
+          python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
+          python -m pytest -q tests/test_evolution.py
+
+  static-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install static analyzer
+        run: python -m pip install "ruff==0.14.9"
+      - name: Check syntax, bad imports and undefined names
+        run: |
+          python -m compileall -q src/amazonia
+          ruff check src/amazonia --select E4,E7,E9,F821,F822,F823 --output-format concise
