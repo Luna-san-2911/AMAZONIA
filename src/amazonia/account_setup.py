@@ -39,7 +39,7 @@ def _available(binary):
 
 def _command(state, binary):
     existing = _available(binary)
-    return client_command(state, binary) or ([existing] if existing else None)
+    return [existing] if existing else client_command(state, binary)
 
 
 def _healthy_client(command, name):
