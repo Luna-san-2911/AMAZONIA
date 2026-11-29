@@ -46,20 +46,51 @@ Linux/HPC installations lack `venv`/`ensurepip`; use a Python module with
 
 ### Windows (PowerShell)
 
-Install **Python 3.11** (with the Python launcher), **Git for Windows**,
-and **OpenSSH Client** first. In a new PowerShell window:
+Install **Git for Windows** and **Python 3.11**. If the Python launcher
+exists but reports "No runtime installed that matches 3.11", Python itself
+has not been installed. Install it first, then create the virtual environment.
+
+In PowerShell:
+
+```powershell
+py install 3.11
+py -3.11 --version
+```
+
+If the first command is not supported by your Python launcher, use
+`winget install -e --id Python.Python.3.11` instead, reopen PowerShell
+and verify `py -3.11 --version`. You can inspect installed interpreters
+using `py list` (Python Install Manager) or `py -0p` (older launcher).
+
+With Git installed, clone the repository **once** (skip these first two
+commands if already inside the AMAZONIA repository):
 
 ```powershell
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
 py -3.11 -m venv .venv
+Test-Path .\.venv\Scripts\Activate.ps1
+```
+
+The final command must print `True`. If it prints `False`, **do not**
+run the activation command. Fix the failed Python/venv creation first.
+
+```powershell
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[agents]"
 ```
 
-AMAZONIA's Windows setup currently expects API credentials in an environment
-variable rather than writing a local secret file. For **OpenAI**, enter the
-key without putting it in PowerShell command history:
+If PowerShell blocks script execution, you can **skip activation entirely**,
+without changing the execution policy:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[agents]"
+.\.venv\Scripts\amazonia.exe --version
+```
+
+Windows setup currently expects the model API key in an environment variable
+instead of writing a local credential file. For example, to configure OpenAI
+without putting the API key into PowerShell command history:
 
 ```powershell
 $key = Read-Host "OpenAI API key" -AsSecureString
@@ -70,23 +101,15 @@ amazonia check
 amazonia chat
 ```
 
-For Anthropic, use `ANTHROPIC_API_KEY` instead. This environment variable
-lasts only for the current PowerShell session. If the PowerShell execution
-policy prevents `Activate.ps1`, you can **skip activation** and invoke
-the virtual environment executables directly:
+For Anthropic, use `ANTHROPIC_API_KEY` instead. The variable only lasts
+for the current PowerShell session. If you skipped activation, replace the
+last three commands with `.\.venv\Scripts\amazonia.exe setup`,
+`.\.venv\Scripts\amazonia.exe check` and
+`.\.venv\Scripts\amazonia.exe chat`.
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[agents]"
-.\.venv\Scripts\amazonia.exe setup
-.\.venv\Scripts\amazonia.exe check
-.\.venv\Scripts\amazonia.exe chat
-```
-
-If `py` is not installed, use `python -m venv .venv` after verifying that
-`python --version` reports a supported version. On Windows, the activation
-script is **`.venv\Scripts\Activate.ps1`**, not `.venv/bin/activate`.
-For the most reliable cluster integration from Windows, install WSL2 with
-Ubuntu and follow the Linux instructions inside WSL2.
+Native Windows installation is tested separately in CI, but **HPC, Pi sandbox
+and Slurm deployment are not validated on native Windows**. For cluster
+workflows, use Ubuntu in WSL2 and follow the Linux instructions above.
 
 ### Optional Conda installation
 
