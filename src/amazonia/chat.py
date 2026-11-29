@@ -234,6 +234,7 @@ def create_tools(home, actions, session):
                           "skills": ["optional relevant skills"],
                           "preflight_tests": [["reviewed sandbox test argv, up to 12 commands"]],
                           "preflight_timeout": "seconds reserved from total code task timeout",
+                          "max_preflight_repairs": "0-3 automatic repair loops within budget",
                           "capture_entire": "false by default; per-task approval and vetted extension required"},
             "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
                               "timeout": "seconds"},
