@@ -1,9 +1,9 @@
 """Bounded Pi one-shot worker and Git worktree operations.
 
-Pi's tool selection is not an OS sandbox. Write-capable executions require
-an operator-installed isolation wrapper, configured outside the agent. The
-wrapper receives workspace path followed by the command argv and must enforce
-filesystem, network, credential and process limits. No fallback to raw Pi.
+Managed Pi edits ordinary files in a registered worktree using narrow tools.
+Independent tests run in disposable offline containers. A separately vetted
+operator wrapper may expose the full Pi shell; tool selection by itself is
+not an OS sandbox. There is no fallback to unrestricted host execution.
 """
 from __future__ import annotations
 
@@ -101,15 +101,16 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
     work = prepare_worktree(store, project, task_id)
     root = Path(work["path"])
     wrapper = os.environ.get("AMAZONIA_PI_SANDBOX")
-    if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
-        raise Blocked("Configure an operator-validated AMAZONIA_PI_SANDBOX executable before running Pi")
-    pi = shutil.which("pi")
-    if not pi:
-        raise Blocked("Pi CLI is not installed")
+    if wrapper and (not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK)):
+        raise Blocked("Invalid configured Pi sandbox")
+    if not wrapper and capture_entire:
+        raise Blocked("Entire capture requires an operator-validated wrapper")
+    from .installation import pi_command
+    pi = pi_command(store)
     tools = "read,grep,find,ls,bash,edit,write" if write else "read,grep,find,ls,bash"
     from .entire import capture_settings
     capture = capture_settings(store, work, enabled=capture_entire)
-    argv = [pi, "--mode", "json", "--no-extensions",
+    argv = [*pi, "--mode", "json", "--no-extensions",
             "--no-skills", "--no-prompt-templates", "--no-themes",
             "--no-context-files", "--tools", tools]
     if capture_entire:
@@ -130,6 +131,11 @@ def pi_worker(store: Store, *, project: str, task_id: str, objective: str,
               "repair code and rerun them within the approved task budget. "
               "Do not claim success without passing evidence. Do not submit "
               "any batch jobs or run tests against production input data.")
+    if not wrapper:
+        from .managed_code import managed_pi
+        return managed_pi(store, work, pi, objective=objective, write=write,
+                          model=model, tests=tests, timeout=timeout,
+                          preflight_timeout=preflight_timeout, repairs=max_preflight_repairs)
     argv += ["--", objective]
     from .telemetry import report_event
     import time
@@ -335,12 +341,15 @@ def test_worktree(store: Store, key: str, argv: list[str], timeout: int = 300):
         raise ValueError("Invalid test timeout")
     root = Path(rec["path"]).resolve(strict=True)
     wrapper = os.environ.get("AMAZONIA_PI_SANDBOX")
-    if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
-        raise Blocked("Configure the verified sandbox before running tests")
+    if wrapper and (not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK)):
+        raise Blocked("Invalid configured Pi sandbox")
     from uuid import uuid4
     with store.transaction("worktree-" + digest(key)[:24]):
-        result = run([wrapper, str(root), *argv], cwd=root, timeout=timeout,
-                     limit=4_000_000)
+        if wrapper:
+            result = run([wrapper, str(root), *argv], cwd=root, timeout=timeout, limit=4_000_000)
+        else:
+            from .managed_code import offline_test
+            result = offline_test(store, root, argv, timeout=timeout, limit=4_000_000)
         trace = store.root / "code_runs" / key / ("test-" + uuid4().hex + ".json")
         from .storage import write_json
         write_json(trace, {"argv": argv, "exit_code": result.code,

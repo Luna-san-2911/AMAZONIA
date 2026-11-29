@@ -8,7 +8,7 @@
 
 </div>
 
-> **Preproduction alpha.** Simulated SLURM tests are not real-cluster certification. Pi and evolution require independently validated sandbox wrappers.
+> **Preproduction alpha.** Simulated SLURM tests are not real-cluster certification. Managed Pi restricts code tools; offline tests need Docker. Paid evolution requires a verified budget-enforcing wrapper.
 
 ## What can AMAZONIA do?
 
@@ -31,6 +31,7 @@ git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
 py -3.12 -m venv .amazonia-home
 .\.amazonia-home\Scripts\python.exe -m pip install -e ".[agents]"
+.\.amazonia-home\Scripts\amazonia.exe install
 .\.amazonia-home\Scripts\amazonia.exe setup
 .\.amazonia-home\Scripts\amazonia.exe check
 .\.amazonia-home\Scripts\amazonia.exe chat
@@ -45,16 +46,21 @@ git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
 python3.12 -m venv .amazonia-home
 ./.amazonia-home/bin/python -m pip install -e '.[agents]'
+./.amazonia-home/bin/amazonia install
 ./.amazonia-home/bin/amazonia setup
 ./.amazonia-home/bin/amazonia check
 ./.amazonia-home/bin/amazonia chat
 ```
 
-**Notes:** On Windows, if `py install 3.12` is unavailable, install Python
-3.12 from [python.org](https://www.python.org/downloads/) and rerun the block
-from `git clone`. These commands do not activate or modify an existing
-`.venv`. If you already cloned AMAZONIA, skip `git clone` and `cd AMAZONIA`.
-Model/API-key configuration happens interactively during `amazonia setup`.
+Install Git and a running Linux Docker engine (Docker Desktop on Windows)
+for offline code tests. If `py install 3.12` is unavailable, install Python
+3.12 from [python.org](https://www.python.org/downloads/). Existing checkout?
+Skip the clone. `install` prepares Pi, isolated ShinkaEvolve and a local
+Obsidian-compatible vault; `setup` configures the API key and model.
+`setup vault` optionally selects an existing vault. Local notes need no account.
+If Docker is unavailable during installation, run `setup sandbox` after starting it.
+Paid evolution additionally needs an operator-verified isolation and hard-budget
+wrapper; see [Memory & evolution](docs/MEMORY_AND_EVOLUTION.md).
 
 ### Ollama models
 
@@ -68,7 +74,11 @@ Advanced Conda, container and multi-Python workflows are documented in
 
 ## One Home, multiple Remote bases
 
-Install Home once. In chat, request onboarding of an existing trusted SSH alias.
+Install Home once. In chat, type `/ssh-setup` to register your existing private
+key and authenticate using key-only or Duo. The live session is reused until it
+expires. Alternatively, `amazonia setup ssh` saves a profile without connecting;
+use `/ssh-connect ALIAS` in chat to authenticate. `/ssh-list` shows connection status.
+Existing OpenSSH aliases remain supported. Request Remote onboarding in chat.
 Review the pinned Git revision, approved roots and confirmed SLURM account,
 partition and QOS. Home stages a SHA256-verified wheel and submits an approved
 compute-node bootstrap. Remote readiness requires a verified handshake.
@@ -105,7 +115,9 @@ campaign, the production job is blocked until a matching preflight receipt
 and successful Slurm accounting are verified. Exact approved missing-tool
 alternatives may be tried before production within budget and retry limits.
 
-Pi needs a separately configured, operator-validated `AMAZONIA_PI_SANDBOX`.
+Managed Pi can edit approved code without a host shell. Start Docker and run
+`amazonia setup sandbox` for isolated Python tests if Docker was unavailable at install.
+Full shell-based Pi and paid evolution still require independently validated wrappers.
 A Git worktree is not a security boundary. Cluster deployment is not certified
 by GitHub CI alone. See [deployment](docs/DEPLOYMENT.md).
 
@@ -114,7 +126,7 @@ by GitHub CI alone. See [deployment](docs/DEPLOYMENT.md).
 Technical completion is not scientific acceptance. Immutable inputs,
 resource contracts, independent QC and explicit researcher approval protect
 scientific results. See [Deployment](docs/DEPLOYMENT.md) before live HPC use.
-The Pi OS sandbox is not supplied by this repository.
+A managed offline test container is provided; this is not a universal HPC or paid-evolution sandbox.
 
 ## Built with and inspired by
 

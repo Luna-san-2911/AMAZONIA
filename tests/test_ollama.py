@@ -103,6 +103,9 @@ def test_ollama_model_check_local_is_offline(tmp_path, monkeypatch, capsys):
     class Result:
         returncode = 0
     monkeypatch.setattr("amazonia.onboarding.subprocess.run", lambda *args, **kw: Result())
+    monkeypatch.setattr("amazonia.installation.component_status",
+                        lambda state: {"Pi": "installed", "ShinkaEvolve": "installed",
+                                       "Obsidian vault": str(tmp_path)})
     assert check(tmp_path) == 0
     assert "does not require an API key" in capsys.readouterr().out
 

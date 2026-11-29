@@ -15,7 +15,9 @@ class Home:
     def __init__(self, state: Path, vault: Path, *, remote_factory=Remote):
         self.store = Store(state)
         self.vault = Vault(vault, self.store)
-        self.remote_factory = remote_factory
+        from .ssh_sessions import SSHSessions
+        self.ssh_sessions = SSHSessions(self.store)
+        self.remote_factory = (lambda host: Remote(host, sessions=self.ssh_sessions)) if remote_factory is Remote else remote_factory
         # One immutable, Home-owned authority; Remote bases are subordinate.
         with self.store.transaction("headquarters"):
             record = self.store.get("headquarters", "primary")
@@ -51,7 +53,9 @@ class Home:
         with self.store.transaction("hosts"):
             old = self.store.get("hosts", host.id)
             if old:
-                if any(old.get(key) != value for key, value in spec.items()):
+                normalized_old = dict(old)
+                normalized_old["host"] = asdict(Host(**old["host"]))
+                if any(normalized_old.get(key) != value for key, value in spec.items()):
                     raise Blocked("Existing Remote installation approval differs; explicit migration required")
                 if old["status"] in {"bootstrap_submitted", "ready"}:
                     return old
