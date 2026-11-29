@@ -309,10 +309,14 @@ def publish_worktree(store: Store, key: str, title: str, body: str,
                    p.lower().endswith(biological)
                    for p in Path(name).parts):
                 raise Blocked(f"Protected development, credential or research data staged: {name}")
+        from .managed_clients import client_command
+        gh = client_command(store.root, "gh")
+        if not gh:
+            raise Blocked("GitHub CLI is missing. Run amazonia setup github before publishing.")
         git(root, "commit", "-m", title)
         commit = git(root, "rev-parse", "HEAD")
         git(root, "push", "-u", "origin", rec["branch"], timeout=180)
-        url = checked(["gh", "pr", "create", "--head", rec["branch"], "--title",
+        url = checked([*gh, "pr", "create", "--head", rec["branch"], "--title",
                        title, "--body", body, "--draft"], cwd=root, timeout=120).strip()
         return {"commit": commit, "pull_request": url, "draft": True}
 
