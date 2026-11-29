@@ -19,135 +19,52 @@
 
 ## Installation
 
-**AMAZONIA Home supports multiple Python versions without changing system
-Python.** Its dependency-free bootstrap selects an isolated interpreter and
-checks third-party binary wheels before installing the AI agent. Scientific
-tools use independent environments when they require other Python versions.
-
-| Python version | Home installation |
-|---|---|
-| 3.11 / 3.12 | Preferred, tested runtimes (3.12 first) |
-| 3.13 / 3.14 | Candidate runtimes; installed only after binary-wheel and import checks |
-| 3.15 and newer | Not yet supported for Home dependencies; can run the bootstrap |
-| 3.10 and older | Not supported for Home; scientific tools may still use these independently |
+AMAZONIA Home uses **Python 3.12**. Install Git first, then copy the block
+for your operating system. The environment stays inside the repository;
+scientific software can use other Python versions separately.
 
 ### Windows · PowerShell
 
-From your cloned repository (even if the active .venv uses Python 3.15):
-
 ```powershell
-cd C:\Users\lunar\AMAZONIA
-git pull
-python scripts/bootstrap.py --install-python
-```
-
-The installer detects compatible Python installations. If none is available,
---install-python explicitly authorizes Python Install Manager to install
-Python 3.12. It creates .amazonia-home, separate from your existing .venv,
-and validates binary wheels, package dependencies and core imports.
-No activation or Microsoft C++ source build is needed.
-
-To inspect the selection before installation:
-
-```powershell
-python scripts/bootstrap.py --dry-run
-```
-
-If Python Install Manager is unavailable, install Python 3.12 using
-winget install -e --id Python.Python.3.12 and rerun the bootstrap.
-Run AMAZONIA using the direct executable (activation is unnecessary):
-
-```powershell
+py install 3.12
+git clone https://github.com/Luna-san-2911/AMAZONIA.git
+cd AMAZONIA
+py -3.12 -m venv .amazonia-home
+.\.amazonia-home\Scripts\python.exe -m pip install -e ".[agents]"
 .\.amazonia-home\Scripts\amazonia.exe setup
 .\.amazonia-home\Scripts\amazonia.exe check
 .\.amazonia-home\Scripts\amazonia.exe chat
 ```
 
-Always use the actual environment path printed by the installer. When a
-preexisting prefix needs to be preserved, a new environment may be named
-.amazonia-home-py311, in which case use that corresponding Scripts directory.
-
-### Linux / macOS / WSL2 · Bash
+### Linux · Ubuntu 24.04 (Bash)
 
 ```bash
+sudo apt update
+sudo apt install -y git python3.12 python3.12-venv
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA
-python3 scripts/bootstrap.py
-```
-
-The installer prints the selected environment's executable, usually:
-
-```bash
+python3.12 -m venv .amazonia-home
+./.amazonia-home/bin/python -m pip install -e '.[agents]'
 ./.amazonia-home/bin/amazonia setup
 ./.amazonia-home/bin/amazonia check
 ./.amazonia-home/bin/amazonia chat
 ```
 
-On HPC systems without a compatible interpreter, load an appropriate Python
-module first or use the Conda option below. Do not install large scientific
-packages in the Home runtime.
+**Notes:** On Windows, if `py install 3.12` is unavailable, install Python
+3.12 from [python.org](https://www.python.org/downloads/) and rerun the block
+from `git clone`. These commands do not activate or modify an existing
+`.venv`. If you already cloned AMAZONIA, skip `git clone` and `cd AMAZONIA`.
+Model/API-key configuration happens interactively during `amazonia setup`.
 
-### Optional Conda installation
+### Ollama models
 
-```bash
-conda env create -f environment.yml
-conda activate amazonia
-amazonia setup
-amazonia check
-amazonia chat
-```
+During `setup`, choose `ollama-cloud` (API key) or `ollama-local` (no API key).
+To change models later, use `amazonia models --provider ollama-cloud` and
+`amazonia use-model ollama-cloud:MODEL_NAME` (with the environment's
+`amazonia` executable if you have not activated it).
 
-The Conda recipe selects Python 3.11–3.12, not one exact patch version. The
-bootstrap is preferable when several compatible interpreters are available.
-Scientific pipelines can continue using different Python versions per step.
-
-The offline amazonia check cannot verify provider authentication or live HPC
-software. Pi coding needs a validated sandbox; run amazonia sandbox-check
-only after configuring a trusted wrapper.
-
-### Select an Ollama model (Cloud or local)
-
-AMAZONIA also supports **Ollama Cloud** using an API key, or **local Ollama**
-running on your computer without an API key. During `amazonia setup`,
-choose `ollama-cloud` or `ollama-local`, then select a discovered model or
-type its exact ID. Cloud credentials are stored in your OS credential vault
-using Python's `keyring` package, not in your repository or Home config.
-If the credential vault is unavailable, set `OLLAMA_API_KEY` in your
-environment and rerun setup. Model catalog discovery may need network access,
-but it does not execute paid inference requests.
-
-```powershell
-amazonia setup
-amazonia models --provider ollama-cloud
-amazonia use-model ollama-cloud:gemma4:31b
-amazonia check
-amazonia chat
-```
-
-For local Ollama, install and start Ollama first, then pull a model
-(e.g. `ollama pull llama3.2`), run `amazonia models --provider ollama-local`,
-and select it with `amazonia use-model ollama-local:llama3.2`.
-Ollama models differ in tool-calling reliability; selection alone does not
-guarantee that a model can carry out AMAZONIA's agent workflows.
-
-### Optional Conda installation
-
-From the repository root, instead of creating a virtual environment:
-
-```bash
-conda env create -f environment.yml
-conda activate amazonia
-amazonia setup
-amazonia check
-amazonia chat
-```
-
-The first `check` may report missing credentials until you complete
-`setup`. Checks are offline and do not authenticate with the model provider.
-Pi coding requires a separate, trusted OS isolation wrapper; once configured,
-run `amazonia sandbox-check` before enabling coding workflows.
-
-**Container alternative:** `docker build -t amazonia-home .`. This packages the Home Python runtime; SSH, persistent state and vault mounts require explicit configuration. Native Home is recommended for SSH-based cluster onboarding.
+Advanced Conda, container and multi-Python workflows are documented in
+[Software management](docs/SOFTWARE.md).
 
 ## One Home, multiple Remote bases
 
