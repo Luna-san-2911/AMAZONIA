@@ -180,11 +180,18 @@ class Runner:
             command = [self.config["python"], "-m", "amazonia.cli", "_agent_step",
                        "--state", str(self.store.root), "--campaign", self.c.id,
                        "--step", step.id]
+        recovery = rec.get("next_dependency_recovery")
+        if recovery is not None:
+            command = [self.config["python"], "-m", "amazonia.cli", "_recover_dependency",
+                       "--state", str(self.store.root), "--campaign", self.c.id,
+                       "--step", step.id]
         write_script(script, command, exports={"AMAZONIA_INPUTS": str(manifest)})
         name = "az-" + digest([self.c.fingerprint, step.id, attempt])[:28]
         a = {"number": attempt, "name": name, "started_at": time.time(),
              "resources": asdict(resources), "work": str(work),
              "status": "submitting", "job_id": None}
+        if recovery is not None:
+            a["dependency_recovery"] = recovery
         # A durable submit intent precedes ALL scheduler side effects.
         rec["attempts"].append(a)
         rec["status"] = "active"
@@ -259,6 +266,20 @@ class Runner:
                 next_resources = replace(previous, minutes=value)
         elif status.state in {"NODE_FAIL", "BOOT_FAIL"}:
             next_resources = previous
+        elif status.state == "FAILED" and step.software_recovery:
+            from .dependency_recovery import choose
+            alternative = choose(step.software_recovery,
+                                 Path(a["work"]) / ".amazonia-job.log",
+                                 rec["attempts"])
+            if alternative is not None:
+                rule = step.software_recovery[alternative]
+                extra = ((rule["recipe"]["timeout"] + 59) // 60 + 1
+                         if "recipe" in rule else 0)
+                minutes = max(previous.minutes, step.resources.minutes + extra)
+                if minutes <= (step.max_minutes or step.resources.minutes):
+                    next_resources = replace(previous, minutes=minutes)
+                    rec["next_dependency_recovery"] = alternative
+                    a["recovery_reason"] = "explicit missing dependency"
         if next_resources and len(rec["attempts"]) < step.max_attempts:
             rec["status"] = "retry"
             rec["next_resources"] = asdict(next_resources)
