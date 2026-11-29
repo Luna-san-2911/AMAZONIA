@@ -190,7 +190,9 @@ class Runner:
             name = "azp-" + digest([self.c.fingerprint, step.id, number])[:28]
             check = {"number": number, "name": name, "started_at": time.time(),
                      "resources": asdict(resources), "work": str(work),
-                     "runtime": runtime_key(step, rec), "status": "submitting", "job_id": None}
+                     "runtime": runtime_key(step, rec),
+                     "dependency_recovery": rec.get("next_dependency_recovery"),
+                     "status": "submitting", "job_id": None}
             rec.setdefault("preflights", []).append(check)
             rec["status"] = "preflight_active"
             self.save("running")
