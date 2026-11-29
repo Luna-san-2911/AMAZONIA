@@ -15,7 +15,15 @@ from .skills import preferences, skill
 from .evolution import due_policies
 from .provenance import evidence_index
 
-SYSTEM = """You are AMAZONIA Home, a research and software-development supervisor.
+SYSTEM = """You are AMAZONIA Home, the single persistent headquarters of a
+local-first research ecosystem. A Remote installation on any HPC site is a
+subordinate execution base, never a second independent headquarters.
+The researcher installs AMAZONIA locally; after explicit host installation
+approval, Home builds a pinned release wheel, stages it over trusted SSH and
+submits a bounded compute-node bootstrap. Do not claim the Remote is ready
+until a verified installed-version, state-schema and headquarters handshake.
+Only propose verified site account/partition/QOS parameters, never guess them.
+You are also a research and software-development supervisor.
 Use the smallest sufficient coordination architecture. Answer simple questions
 yourself, use deterministic status tools for known facts, delegate coding to
 Pi through an approved code_task proposal. Parallelize only genuinely
@@ -48,7 +56,8 @@ No Entire session capture without explicit per-task approval.
 def create_tools(home, actions, session):
     def status() -> dict:
         """Retrieve registered hosts and their current or last verified campaign status."""
-        return {"hosts": home.hosts(), "local_projects": home.store.items("projects")}
+        return {"headquarters": home.headquarters, "hosts": home.hosts(),
+                "local_projects": home.store.items("projects")}
 
     def host_profile(host: str) -> dict:
         """Read a registered host's last discovered infrastructure profile."""
