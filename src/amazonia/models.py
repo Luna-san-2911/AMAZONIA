@@ -57,6 +57,8 @@ class Step:
     agent_skills: list[str] = field(default_factory=list)
     software_recovery: list[dict] = field(default_factory=list)
     software_environment: str = ""
+    preflight_tests: list[list[str]] = field(default_factory=list)
+    preflight_resources: Resources | None = None
 
     def __post_init__(self):
         ident(self.id)
@@ -88,6 +90,21 @@ class Step:
         if self.software_environment:
             if not self.software_environment.startswith("env-") or len(self.software_environment) != 44 or any(ch not in "0123456789abcdef" for ch in self.software_environment[4:]):
                 raise ValueError("Software environment must be a registered recipe ID")
+        if self.preflight_tests or self.preflight_resources:
+            from .code import validate_preflight
+            tests = validate_preflight(self.preflight_tests)
+            if not tests or self.preflight_resources is None or self.kind != "command":
+                raise ValueError("Compute preflight requires command step, tests and resources")
+            for test in tests:
+                if test[0].rsplit("/", 1)[-1] in {"sbatch", "srun", "scancel", "salloc",
+                        "ssh", "scp", "sudo", "bash", "sh", "zsh", "docker"}:
+                    raise ValueError("Preflight cannot directly submit jobs or run arbitrary shells")
+            if self.preflight_resources.gpus > self.resources.gpus:
+                raise ValueError("Preflight GPU request must not exceed production request")
+            if self.preflight_resources.cpus > self.resources.cpus:
+                raise ValueError("Preflight CPU request must not exceed production request")
+            if self.preflight_resources.memory_mb > self.resources.memory_mb:
+                raise ValueError("Preflight memory must not exceed production request")
         positive(self.max_attempts, "max_attempts")
         if self.software_recovery:
             from .dependency_recovery import normalize_rules
@@ -167,6 +184,9 @@ class Campaign:
                 step.pop("software_recovery")
             if not step["software_environment"]:
                 step.pop("software_environment")
+            if not step["preflight_tests"]:
+                step.pop("preflight_tests")
+                step.pop("preflight_resources")
         return result
 
     @property
@@ -177,6 +197,9 @@ class Campaign:
     def load(cls, data: dict) -> Campaign:
         data = dict(data)
         data["controller"] = Resources(**data["controller"])
-        data["steps"] = [Step(**{**s, "resources": Resources(**s["resources"])})
-                         for s in data["steps"]]
+        data["steps"] = [
+            Step(**{**s, "resources": Resources(**s["resources"]),
+                    "preflight_resources": (Resources(**s["preflight_resources"])
+                          if isinstance(s.get("preflight_resources"), dict) else None)})
+            for s in data["steps"]]
         return cls(**data)
