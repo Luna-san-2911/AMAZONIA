@@ -26,7 +26,8 @@ def inventory(roots: list[str], *, scheduler: Slurm | None = None,
                   "docker", "sbatch", "sacct", "nvidia-smi", "samtools", "bcftools",
                   "bedtools", "minimap2", "bwa", "bwa-mem2", "hifiasm", "flye",
                   "fastp", "fastqc", "seqkit", "bgzip", "tabix", "busco",
-                  "mosdepth", "mummer", "nucmer", "vg", "pggb", "snakemake", "nextflow")},
+                  "mosdepth", "mummer", "nucmer", "vg", "pggb", "snakemake", "nextflow",
+                  "plink", "plink2", "Rscript")},
               "storage": [], "environment_inventory": {}}
     for p in roots:
         root = Path(p).resolve(strict=True)
