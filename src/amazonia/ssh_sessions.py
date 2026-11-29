@@ -87,23 +87,53 @@ def _known_key(profile, server_key, paramiko):
 
 
 def _auth(transport, profile, key, handler):
+    """Use the SSH key first, then await the institution's Duo confirmation."""
     allowed = transport.auth_publickey(profile.username, key)
     if not transport.is_authenticated():
         if profile.auth != "duo" or "keyboard-interactive" not in (allowed or []):
             raise Blocked("Server requires another authentication factor; review the SSH profile")
+        print("SSH key accepted for " + profile.alias + ". Duo verification required. "
+              "Approve the login on your phone when prompted; AMAZONIA will wait "
+              "for the SSH server to confirm authentication.",
+              file=sys.stderr, flush=True)
         transport.auth_interactive(profile.username, handler)
+        if transport.is_authenticated():
+            print("Duo approval confirmed by the SSH server for " + profile.alias + ".",
+                  file=sys.stderr, flush=True)
     if not transport.is_authenticated():
         raise Blocked("SSH authentication incomplete")
 
 
 def _challenge(title, instructions, prompts):
-    # This callback runs in the SSH transport thread, never in an LLM tool.
-    # Show server prompts as text, with terminal escapes removed.
-    clean = lambda s: "".join(c for c in str(s) if c in "\n\t" or 32 <= ord(c) < 127)[:2000]
+    """Answer only the cluster's real keyboard-interactive challenge.
+
+    If the verified SSH server offers a single numbered Duo Push option,
+    choose it and let the human approve the request on their phone.
+    Never manufacture passwords, passcodes or successful MFA responses.
+    """
+    def clean(value):
+        return "".join(c for c in str(value) if c in "\n\t" or 32 <= ord(c) < 127)[:2000]
+
+    notice = clean(title) + "\n" + clean(instructions)
     if title or instructions:
-        print(clean(title) + "\n" + clean(instructions), file=sys.stderr, flush=True)
-    return [(input(clean(question)) if echo else getpass.getpass(clean(question)))
-            for question, echo in prompts]
+        print(notice, file=sys.stderr, flush=True)
+    answers = []
+    for question, echo in prompts:
+        prompt = clean(question)
+        options = re.findall(r"(?:^|\n)\s*([1-9][0-9]*)[.)]\s*Duo\s+Push\b",
+                             notice + "\n" + prompt, flags=re.IGNORECASE)
+        if (len(options) == 1
+                and re.search(r"select|choose|passcode|option", notice + "\n" + prompt,
+                              flags=re.IGNORECASE)):
+            print("Requesting the cluster's Duo Push option. "
+                  "Please approve the sign-in on your phone.",
+                  file=sys.stderr, flush=True)
+            answers.append(options[0])
+        else:
+            # The institution may use passcodes or a different MFA challenge;
+            # let the operator answer exactly what the server asks.
+            answers.append(input(prompt) if echo else getpass.getpass(prompt))
+    return answers
 
 
 def open_transport(profile: SSHProfile):
