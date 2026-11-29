@@ -184,6 +184,15 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
         if any(x.get("policy") == policy_id and x.get("status") in {"executing", "needs_reconciliation"}
                for x in store.items("evolution_runs")):
             raise Blocked("An evolution run requires reconciliation before another launch")
+        # Reserve the entire approved allowance before starting any worker.
+        # Until a trusted metering service exists, no unused allowance is
+        # released on the basis of worker-reported costs.
+        if store.get("evolution_budget_reservations", policy_id):
+            raise Blocked("Campaign budget already reserved; new approved policy required")
+        store.put("evolution_budget_reservations", policy_id,
+                  {"run": job_id, "reserved_usd": policy.max_api_cost,
+                   "reserved_evaluations": policy.max_evaluations,
+                   "reserved_at": time.time()})
         store.put("evolution_runs", job_id, intent)
     try:
         result = run(argv, cwd=root, timeout=timeout, limit=4_000_000, env=env)
@@ -305,7 +314,7 @@ def tick_due(store: Store, *, now: float | None = None, max_runs: int = 1) -> li
             result = launch_experiment(store, **args)
             with store.transaction("evolution-schedule"):
                 latest = store.get("evolution_schedules", policy_id)
-                latest["state"] = "scheduled"
+                latest["state"] = "budget_reserved"
                 latest["last_run_id"] = result["id"]
                 latest.pop("error", None)
                 latest.pop("activated_at", None)
