@@ -272,3 +272,10 @@ Completing an HPC campaign unattended requires site-specific verification of
 filesystem locks, scheduler semantics, available tool modules and runtime
 compatibility. No universal sandbox can reproduce every cluster's GPU,
 network and shared filesystem setup. Do not use login nodes for large tests.
+
+The coding task may also approve `max_preflight_repairs` (0-3, default 1).
+After an independent sandbox test failure, Pi receives bounded failure
+feedback, corrects the same worktree, and AMAZONIA reruns the tests without
+extending the task timeout or demanding a new approval. Every test round and
+Pi repair trace is retained. If corrections or time are exhausted, completion
+is blocked and evidence is preserved.
