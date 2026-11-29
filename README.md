@@ -104,6 +104,7 @@ The first `check` may report missing credentials until you complete
 `setup`. Checks are offline and do not authenticate with the model provider.
 Pi coding requires a separate, trusted OS isolation wrapper; once configured,
 run `amazonia sandbox-check` before enabling coding workflows.
+
 **Container alternative:** `docker build -t amazonia-home .`. This packages the Home Python runtime; SSH, persistent state and vault mounts require explicit configuration. Native Home is recommended for SSH-based cluster onboarding.
 
 ## One Home, multiple Remote bases
