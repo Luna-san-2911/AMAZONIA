@@ -34,9 +34,9 @@ def test_bootstrap_requires_approved_resource_partition_and_account():
     with pytest.raises(Blocked, match="not authorized"):
         remote.bootstrap(resources=Resources("cpu", 1, 1000, 10,
                          account="wrong", qos="normal"),
-                         roots=["/science/blueberry"], policy=policy)
+                         roots=["/science/blueberry"], policy=policy, bundle=bundle)
     with pytest.raises(Blocked, match="partition"):
         remote.bootstrap(resources=Resources("unknown", 1, 1000, 10,
                          account="account", qos="normal"),
-                         roots=["/science/blueberry"], policy=policy)
+                         roots=["/science/blueberry"], policy=policy, bundle=bundle)
     assert len(calls) == 1
