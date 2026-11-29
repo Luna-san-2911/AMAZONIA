@@ -19,6 +19,7 @@ class Terminal(io.StringIO):
 @pytest.fixture
 def terminal(monkeypatch):
     monkeypatch.setattr(sys, "stdin", Terminal())
+    monkeypatch.setattr(account_setup, "_healthy_client", lambda command, name: True)
 
 
 def test_existing_model_skips_reconfiguration_and_runs_remaining_steps(
