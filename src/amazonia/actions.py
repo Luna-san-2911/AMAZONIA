@@ -59,6 +59,13 @@ class Actions:
             if "timeout" in parameters and (type(parameters["timeout"]) is not int
                    or not 1 <= parameters["timeout"] <= 3600):
                 raise ValueError("Approved Pi task must have a bounded walltime")
+            from .code import validate_preflight
+            tests = validate_preflight(parameters.get("preflight_tests"))
+            preflight_limit = parameters.get("preflight_timeout", 180)
+            if type(preflight_limit) is not int or not 1 <= preflight_limit <= 1200:
+                raise ValueError("Invalid preflight timeout")
+            if tests and parameters.get("timeout", 600) - preflight_limit < 30:
+                raise ValueError("Reserve at least 30 seconds for Pi before preflight")
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])
