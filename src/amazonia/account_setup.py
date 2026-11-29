@@ -42,11 +42,15 @@ def _command(state, binary):
     return client_command(state, binary) or ([existing] if existing else None)
 
 
+def _healthy_client(command, name):
+    return _run([*command, "--version"] if name == "gh" else
+                [*command, "--help"] if name == "ob" else
+                [*command, "version"], quiet=True)
+
+
 def _ensure_client(state, name, *, interactive=True):
     found = _command(state, name)
-    if found and _run([*found, "--version"] if name == "gh" else
-                      [*found, "--help"] if name == "ob" else [*found, "version"],
-                      quiet=True):
+    if found and _healthy_client(found, name):
         return found
     if found:
         print("Existing " + name + " executable failed its health check; offering repair.")
@@ -60,7 +64,8 @@ def _ensure_client(state, name, *, interactive=True):
         return None
     print("Downloading and verifying " + description + " before enabling its login flow.")
     try:
-        executable = install_client(state, name, repair=bool(found))
+        executable = (install_client(state, name, repair=True) if found
+                      else install_client(state, name))
         print(description + " installed and verified.")
         return executable
     except (Blocked, OSError, subprocess.SubprocessError) as exc:
