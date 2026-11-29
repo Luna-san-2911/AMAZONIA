@@ -37,7 +37,13 @@ def describe(record: dict) -> str:
                 rows.append("    Recovery ceilings: "
                             + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
                             + str(s["max_minutes"] or res["minutes"]) + " min")
-            if s.get("preflight_tests"):\n                pre = s["preflight_resources"]\n                rows.append(f"    Compute preflight: {pre[\u0027cpus\u0027]} CPUs / {pre[\u0027memory_mb\u0027]} MB / {pre[\u0027minutes\u0027]} min")\n                for test in s["preflight_tests"]:\n                    rows.append("    Approved preflight argv: " + json.dumps(test))\n            if s.get("software_environment"):
+            if s.get("preflight_tests"):
+                pre = s["preflight_resources"]
+                rows.append("    Compute preflight: {} CPUs / {} MB / {} min".format(
+                    pre["cpus"], pre["memory_mb"], pre["minutes"]))
+                for test in s["preflight_tests"]:
+                    rows.append("    Approved preflight argv: " + json.dumps(test))
+            if s.get("software_environment"):
                 rows.append("    Validated software environment: " + s["software_environment"])
             for rule in s.get("software_recovery", []):
                 rows.append("    Approved dependency recovery: " + json.dumps(rule, sort_keys=True))
