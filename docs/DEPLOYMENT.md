@@ -222,3 +222,27 @@ permissions, and whichever filesystem semantics are approved for state
 locking. Cluster package mirrors are unnecessary for the base runtime.
 Before scientific deployment, complete the explicit operational tests in
 [AUDIT](AUDIT.md).
+
+## Local sandbox preflight before cluster work
+
+Pi is already bound to an operator-configured `AMAZONIA_PI_SANDBOX`; a Git
+worktree alone is **not** OS isolation. A `code_task` may now include
+`preflight_tests` (up to 12 explicit argv commands) and
+`preflight_timeout` (seconds reserved within the same total timeout).
+Pi may repair and rerun these tests while editing its isolated worktree.
+When Pi finishes, Core independently executes the exact commands through the
+same external sandbox and saves a versioned test receipt. Failure prevents
+successful code-task completion; the worktree and evidence are preserved.
+
+The sandbox wrapper must be installed and independently verified by the
+operator, with filesystem, credentials, network and process isolation. These
+preflight tests can detect syntax, local imports, unit tests, CLI arguments and
+small fixture failures without touching real HPC. The approved test commands
+must not submit jobs, access protected research data, install software on a
+shared host, or depend on login-node privileges.
+
+This is **not yet a mandatory scheduler submission gate**. Real cluster module
+availability, GPU/ABI behavior, data scale, filesystem and SLURM parameters
+still require a separate tiny compute-node compatibility test where needed.
+An isolated test receipt does not establish scientific correctness and never
+changes approved budgets or grants authority to submit a campaign.
