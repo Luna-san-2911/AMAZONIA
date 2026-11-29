@@ -42,7 +42,7 @@ Technical completion is not scientific acceptance. On errors, describe
 observed evidence and unknowns. Do not ask the researcher to manipulate
 internal JSON, shell commands or scheduler modes; assemble proposals from
 natural conversation, ask for material missing details and show clear plans.
-Do not include secrets in proposals, traces or research queries.
+Do not include secrets in proposals, traces or research queries.\nBefore proposing genomics work, inspect the host profile and required tool versions.\nPrefer verified existing binaries or site modules, then approved pinned SIF images\n(Apptainer/Singularity), then isolated Conda environments; Docker only where allowed.\nPATH presence is not version or functional validation. If a tool is missing, propose\na bounded installation and smoke-test campaign, never install silently.
 Use colorblind-friendly palettes and the user's R theme if applicable.
 Keep scientific Obsidian memory, Entire development sessions and operational
 telemetry separate. Entire is for developer review, not the optimizer.
@@ -271,6 +271,7 @@ def render(value):
 
 
 def chat(home, *, model, session):
+    from .forest import banner, green
     ident(session)
     if not model:
         print("Set AMAZONIA_MODEL to a configured provider:model, or use --model.", file=sys.stderr)
@@ -286,10 +287,11 @@ def chat(home, *, model, session):
     with SqliteSaver.from_conn_string(str(home.store.root / "chat.sqlite")) as cp:
         graph = create_supervisor(model, home, session, cp)
         config = {"configurable": {"thread_id": session}, "recursion_limit": 30}
+        print(banner())
         print("AMAZONIA Home. Type exit to close; remote campaigns keep their own state.")
         while True:
             try:
-                user = input("\nyou > ").strip()
+                user = input("\n" + green("you > ")).strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return 0
@@ -339,7 +341,7 @@ def chat(home, *, model, session):
                     print("Result saved locally. Ask about it or retrieve it using the relevant status tool.")
                     continue
                 reply = graph.invoke({"messages": [{"role": "user", "content": user}]}, config)
-                print("\nAMAZONIA > " + _text(reply["messages"][-1]))
+                print("\n" + green("AMAZONIA > ") + _text(reply["messages"][-1]))
                 for rec in actions.pending(session):
                     print("\n" + describe(rec))
                 if actions.pending(session):
