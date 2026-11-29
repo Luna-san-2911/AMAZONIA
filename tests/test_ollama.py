@@ -1,7 +1,8 @@
 """Ollama providers, credentials and model selection never require paid calls."""
 import io
 import json
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,7 +32,7 @@ def test_credential_stays_out_of_home_config(tmp_path, monkeypatch):
     monkeypatch.setattr("amazonia.onboarding.read_credential", lambda provider: None)
     monkeypatch.setattr("getpass.getpass", lambda prompt: "secret-api-key")
     observed = []
-    monkeypatch.setattr(providers, "save_credential", lambda p, value: observed.append((p, value)))
+    monkeypatch.setattr("amazonia.onboarding.save_credential", lambda p, value: observed.append((p, value)))
     inputs = iter(["ollama-cloud", "gemma4:31b"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(inputs))
     assert setup(tmp_path) == 0
@@ -47,17 +48,19 @@ def test_load_home_local_needs_no_key(tmp_path, monkeypatch):
 
 def test_model_adapter_uses_cloud_endpoint_and_real_key(monkeypatch):
     monkeypatch.setenv("OLLAMA_API_KEY", "private-secret")
-    with patch("langchain_openai.ChatOpenAI") as chat:
-        providers.make_model("ollama-cloud:gemma4:31b")
-        assert chat.call_args.kwargs == {
+    chat = Mock()
+    monkeypatch.setitem(__import__("sys").modules, "langchain_openai", SimpleNamespace(ChatOpenAI=chat))
+    providers.make_model("ollama-cloud:gemma4:31b")
+    assert chat.call_args.kwargs == {
             "model": "gemma4:31b", "base_url": "https://ollama.com/v1",
             "api_key": "private-secret"}
 
-def test_local_adapter_uses_loopback_only():
-    with patch("langchain_openai.ChatOpenAI") as chat:
-        providers.make_model("ollama-local:llama3.2")
-        assert chat.call_args.kwargs["base_url"] == "http://localhost:11434/v1"
-        assert chat.call_args.kwargs["api_key"] == "ollama-local"
+def test_local_adapter_uses_loopback_only(monkeypatch):
+    chat = Mock()
+    monkeypatch.setitem(__import__("sys").modules, "langchain_openai", SimpleNamespace(ChatOpenAI=chat))
+    providers.make_model("ollama-local:llama3.2")
+    assert chat.call_args.kwargs["base_url"] == "http://localhost:11434/v1"
+    assert chat.call_args.kwargs["api_key"] == "ollama-local"
 
 def test_list_models_has_fixed_catalog_url(monkeypatch):
     urls = []
@@ -94,7 +97,8 @@ def test_ollama_model_check_local_is_offline(tmp_path, monkeypatch, capsys):
     from amazonia.onboarding import check
     write_json(config_path(tmp_path), {"model": "ollama-local:llama3.2"})
     monkeypatch.setenv("OLLAMA_API_KEY", "")
-    monkeypatch.setattr("amazonia.onboarding.importlib.import_module", lambda name: object())
+    import amazonia.onboarding as onboarding
+    monkeypatch.setattr(onboarding, "importlib", SimpleNamespace(import_module=lambda name: object()))
     monkeypatch.setattr("amazonia.onboarding.shutil.which", lambda name: "/usr/bin/" + name)
     class Result:
         returncode = 0
@@ -105,9 +109,10 @@ def test_ollama_model_check_local_is_offline(tmp_path, monkeypatch, capsys):
 def test_existing_provider_adapter_uses_keyring_for_api_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setattr(providers, "read_credential", lambda name: "credential" if name == "openai" else None)
-    with patch("langchain_openai.ChatOpenAI") as chat:
-        providers.make_model("openai:gpt-4o-mini")
-        assert chat.call_args.kwargs == {"model": "gpt-4o-mini", "api_key": "credential"}
+    chat = Mock()
+    monkeypatch.setitem(__import__("sys").modules, "langchain_openai", SimpleNamespace(ChatOpenAI=chat))
+    providers.make_model("openai:gpt-4o-mini")
+    assert chat.call_args.kwargs == {"model": "gpt-4o-mini", "api_key": "credential"}
 
 def test_unknown_provider_or_missing_local_models_fails_cleanly(tmp_path, monkeypatch):
     from amazonia.onboarding import model_list
