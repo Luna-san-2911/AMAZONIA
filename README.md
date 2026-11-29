@@ -70,6 +70,19 @@ conflicts or custom container recipes, Code uses the
 **Software Installation and Management** skill. Installation does not change
 Home's Python environment. See [software management](docs/SOFTWARE.md).
 
+## Prevent expensive HPC failures
+
+AMAZONIA can run optional sandbox tests during Pi coding and schedule a tiny,
+budgeted **compute-node preflight** before an expensive SLURM command. When
+`preflight_tests` and `preflight_resources` are declared in the approved
+campaign, the production job is blocked until a matching preflight receipt
+and successful Slurm accounting are verified. Exact approved missing-tool
+alternatives may be tried before production within budget and retry limits.
+
+Pi needs a separately configured, operator-validated `AMAZONIA_PI_SANDBOX`.
+A Git worktree is not a security boundary. Cluster deployment is not certified
+by GitHub CI alone. See [deployment](docs/DEPLOYMENT.md).
+
 ## Scientific safeguards
 
 Technical completion is not scientific acceptance. Immutable inputs,
