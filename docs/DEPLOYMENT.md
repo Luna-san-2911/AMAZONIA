@@ -1,5 +1,38 @@
 # Deployment checklist — NOT production-certified
 
+## Local account setup and readiness
+
+The Home setup and diagnostic commands are deliberately separated:
+
+- `amazonia setup` configures a model and, with separate explicit consent,
+  installs the pinned GitHub CLI, Obsidian Headless and Entire CLI if missing
+  or unhealthy. Each optional account setup continues even if another step
+  fails; no account password is received by AMAZONIA.
+- An existing cloud-model selection with a missing API key is repaired
+  interactively through the OS credential store. A present key is reported
+  as **configured**, not **authenticated**.
+- `amazonia check` is offline by default. It prints the installed package
+  version, current Python path and Git source revision if accessible. It
+  verifies actual account CLI execution and reports unhealthy tools.
+- `amazonia check --live` performs an opt-in network test. OpenAI and
+  Anthropic model-list checks validate provider authentication. Ollama Cloud's
+  public catalog only establishes connectivity; it **does not** validate a
+  cloud API key. Local Ollama needs no key.
+- `amazonia check --live --inference` requires interactive confirmation and
+  makes one bounded, potentially billable inference request. No cloud call is
+  performed by installation, normal setup, or offline check.
+- Local Markdown memory works without an Obsidian account. Successful
+  Obsidian Headless login never enables Sync automatically; Entire account
+  login never enables project capture automatically.
+
+Managed GitHub and Entire CLI downloads are pinned and checksum verified.
+Failed or interrupted binary promotions restore an executable backup when
+one is verified. Broken managed npm installs can be reconstructed from the
+version-scoped managed directory only; vault files remain untouched. If
+diagnostics show an unavailable checkout revision, verify local Git state
+before assuming that `pip install -e` installed the latest commit.
+
+
 **Home**: Python 3.11/3.12, Git, provider credentials, Deep Agents and
 LangGraph SQLite dependencies, local user-only state and an Obsidian-compatible
 vault. Install with `pip install -e ".[agents,test]"` and run
