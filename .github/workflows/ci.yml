@@ -51,7 +51,7 @@ jobs:
       - name: Agent integration checks
         run: |
           python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
-          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py
+          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_ollama_runtime.py
       - name: Evolution integration in separate environment
         run: |
           python -m venv .evolution-ci
