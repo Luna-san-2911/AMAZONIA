@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .storage import Blocked, Store
+from .storage import Blocked
 
 
 def _interactive():
@@ -129,10 +129,9 @@ def entire(state, *, interactive=True):
 def summary(state):
     """Live, non-secret checks. Never persist or echo auth tokens."""
     from .installation import vault_path
-    store = Store(state)
     vault = vault_path(state)
     installed = {
-        "AI model": "configured" if store.get("noop", "noop", None) else "check with amazonia check",
+        "AI model": "not configured",
         "Obsidian local vault": "ready" if vault.is_dir() else "not initialized",
         "GitHub CLI": "connected" if _available("gh") and _run(
             [_available("gh"), "auth", "status"], quiet=True) else "not verified",
