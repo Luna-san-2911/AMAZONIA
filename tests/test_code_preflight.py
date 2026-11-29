@@ -63,7 +63,7 @@ def test_failed_preflight_preserves_evidence_and_blocks_completion(tmp_path, mon
     with pytest.raises(Blocked, match="preflight failed"):
         pi_worker(store, project="repo", task_id="task", objective="Fix parser",
                   preflight_tests=[["python", "-m", "pytest", "-q"]],
-                  preflight_timeout=60, timeout=300)
+                  preflight_timeout=60, timeout=300, max_preflight_repairs=0)
     assert len(called) == 2
     assert list((store.root / "code_runs" / "w-test").glob("preflight-*.json"))
 
