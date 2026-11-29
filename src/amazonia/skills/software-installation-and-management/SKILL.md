@@ -42,3 +42,14 @@ R and ggplot2 in a separate plotting environment. Use PLINK 2 only when
 the analysis requires it, and check ploidy and genotype encodings before
 using either version. Do not equate installation with suitability for
 polyploid or multiallelic research.
+
+When several tools are used in a workflow, list each tool's verified Python
+version requirement (e.g. >=3.9,<3.11 or none), exact pinned Conda packages
+and smoke tests. Ask plan_software_environments for a minimum-number candidate
+grouping. A candidate is NOT a confirmed solution: solve on the actual target
+OS/architecture/CPU/GPU, inspect transitive dependencies, then smoke-test and
+register. Assign each command step an immutable validated software_environment
+ID so its own interpreter and binaries run independently; outputs and provenance
+bridge steps, not shared site-packages. Keep otherwise compatible tools in one
+environment and isolate genuinely incompatible requirements. Do not manually
+mix multiple conda environments in the same step or mutate Home Python.
