@@ -32,6 +32,14 @@ def receipt_matches(campaign, step, rec, preflight, receipt=None):
         receipt = rec.get("verified_preflight")
     if not isinstance(receipt, dict):
         return False
+    checks = receipt.get("checks")
+    if (not isinstance(checks, list) or len(checks) != len(step.preflight_tests)
+            or any(not isinstance(actual, dict)
+                   or actual.get("argv") != expected
+                   or actual.get("passed") is not True
+                   or actual.get("exit_code") != 0
+                   for actual, expected in zip(checks, step.preflight_tests))):
+        return False
     return (
         receipt.get("campaign_fingerprint") == campaign.fingerprint
         and receipt.get("step") == step.id
