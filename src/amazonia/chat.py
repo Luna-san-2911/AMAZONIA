@@ -48,6 +48,11 @@ software_inventory and software_plan. Use install_software only for local approv
 recipes; remote installations use the exact generated command in submit_campaign,
 with software-receipt.json as its output and adequate walltime. Delegate unusual
 source builds and container recipe changes to Pi with the packaged skill selected.
+For anticipated missing commands/imports, include ordered software_recovery
+alternatives in command steps with exact missing names and reviewed modules or
+software recipes. Budget max_attempts and max_minutes for installation plus rerun.
+This enables automatic dependency repair without a second approval. For unknown
+errors or unapproved packages, preserve evidence and propose a scoped repair.
 Use colorblind-friendly palettes and the user's R theme if applicable.
 Keep scientific Obsidian memory, Entire development sessions and operational
 telemetry separate. Entire is for developer review, not the optimizer.
