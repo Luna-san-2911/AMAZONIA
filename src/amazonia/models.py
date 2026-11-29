@@ -56,6 +56,7 @@ class Step:
     agent_model: str = ""
     agent_skills: list[str] = field(default_factory=list)
     software_recovery: list[dict] = field(default_factory=list)
+    software_environment: str = ""
 
     def __post_init__(self):
         ident(self.id)
@@ -84,6 +85,9 @@ class Step:
             relative(x)
         if len(set(self.outputs)) != len(self.outputs):
             raise ValueError("Duplicate output")
+        if self.software_environment:
+            if not self.software_environment.startswith("env-") or len(self.software_environment) != 44 or any(ch not in "0123456789abcdef" for ch in self.software_environment[4:]):
+                raise ValueError("Software environment must be a registered recipe ID")
         positive(self.max_attempts, "max_attempts")
         if self.software_recovery:
             from .dependency_recovery import normalize_rules
@@ -161,6 +165,8 @@ class Campaign:
         for step in result["steps"]:
             if not step["software_recovery"]:
                 step.pop("software_recovery")
+            if not step["software_environment"]:
+                step.pop("software_environment")
         return result
 
     @property
