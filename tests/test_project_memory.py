@@ -220,3 +220,41 @@ def test_contract_snapshot_is_project_scoped_signed_and_short(tmp_path, campaign
     assert "Project: " + c.project in contract["context"]
     assert "Project: unrelated" not in contract["context"]
     assert len(contract["context"]) < 16_000 + REMOTE_BRIEF_CHARS + 150
+
+
+def test_test_worktree_failure_recovery_requires_receipts(tmp_path):
+    home = _home(tmp_path)
+    home.store.put("worktrees", "w-1", {"id": "w-1", "project": "coffee"})
+    for n, passed in enumerate([False, False, True], start=1):
+        p = {"id": "p-" + str(n), "status": "completed",
+             "action": "test_worktree", "parameters": {"key": "w-1"},
+             "result": {"passed": passed, "evidence": "test-receipt-" + str(n)}}
+        home.store.put("proposals", p["id"], p)
+        track_action(home, p)
+    row = home.store.get("project_memory", "coffee")
+    assert len(row["lessons"]) == 1
+    assert row["lessons"][0]["scope"] == "worktree:w-1"
+    assert "root cause not established" in brief(home.store, "coffee")
+
+
+def test_failed_preflight_requires_durable_local_test_evidence(tmp_path, monkeypatch):
+    from amazonia.storage import digest, write_json
+    home = _home(tmp_path)
+    actions = Actions(home)
+    monkeypatch.setattr(actions, "_dispatch",
+                        lambda *a: (_ for _ in ()).throw(
+                            Blocked("Sandbox preflight failed after bounded repair attempts; evidence preserved")))
+    p1 = actions.propose("code_task", {"project": "coffee", "task_id": "task1",
+                                      "objective": "Review tests"}, "s")
+    with pytest.raises(Blocked):
+        actions.execute(p1["id"], "s", p1["fingerprint"])
+    assert home.store.get("project_memory", "coffee")["recent"][-1]["outcome"] == "unconfirmed"
+    key = "w-" + digest(["coffee", "task1"])[:40]
+    home.store.put("worktrees", key, {"id": key, "project": "coffee", "path": str(tmp_path)})
+    trace = home.store.root / "code_runs" / key / "preflight-verified.json"
+    write_json(trace, {"passed": False, "checks": [{"argv": ["pytest"], "passed": False}]})
+    p2 = actions.propose("code_task", {"project": "coffee", "task_id": "task1",
+                                      "objective": "Review tests"}, "s")
+    with pytest.raises(Blocked):
+        actions.execute(p2["id"], "s", p2["fingerprint"])
+    assert home.store.get("project_memory", "coffee")["recent"][-1]["outcome"] == "failed"
