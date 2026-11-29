@@ -7,7 +7,7 @@ import pytest
 
 from amazonia.campaign import Runner, approve
 from amazonia.models import Campaign, Resources
-from amazonia.preflight import tests_digest, runtime_key, run_step_preflight
+from amazonia.preflight import tests_digest as preflight_digest, runtime_key
 from amazonia.storage import Blocked
 from amazonia.capacity import active_count
 
@@ -25,7 +25,7 @@ def passed_receipt(c, runner, check):
     rec = runner.state["steps"][step.id]
     return {"passed": True, "campaign_fingerprint": c.fingerprint,
             "step": step.id, "job_id": check["job_id"],
-            "tests_sha256": tests_digest(step), "runtime": runtime_key(step, rec),
+            "tests_sha256": preflight_digest(step), "runtime": runtime_key(step, rec),
             "checks": [{"argv": ["python3", "--version"], "passed": True}],
             "scientifically_validated": False}
 
