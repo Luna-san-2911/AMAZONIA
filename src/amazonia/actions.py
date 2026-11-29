@@ -64,8 +64,11 @@ class Actions:
             preflight_limit = parameters.get("preflight_timeout", 180)
             if type(preflight_limit) is not int or not 1 <= preflight_limit <= 1200:
                 raise ValueError("Invalid preflight timeout")
-            if tests and parameters.get("timeout", 600) - preflight_limit < 30:
-                raise ValueError("Reserve at least 30 seconds for Pi before preflight")
+            repairs = parameters.get("max_preflight_repairs", 1)
+            if type(repairs) is not int or not 0 <= repairs <= 3:
+                raise ValueError("At most three preflight repair rounds allowed")
+            if tests and parameters.get("timeout", 600) - preflight_limit - 90 * repairs < 30:
+                raise ValueError("Reserve coding and repair time before preflight")
         elif action == "register_host":
             Host(**parameters["host"])
             Resources(**parameters["resources"])
