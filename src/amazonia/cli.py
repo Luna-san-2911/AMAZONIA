@@ -87,14 +87,11 @@ def main():
                 if args.component == "model":
                     return setup(args.state)
                 if args.component == "obsidian":
-                    obsidian(args.state)
-                    return 0
+                    return 0 if obsidian(args.state) in {"local-only", "connected: sync not enabled"} else 1
                 if args.component == "github":
-                    github(args.state)
-                    return 0
+                    return 0 if github(args.state) == "connected" else 1
                 if args.component == "entire":
-                    entire(args.state)
-                    return 0
+                    return 0 if entire(args.state) == "login completed; project not enabled" else 1
                 if args.component == "status":
                     summary(args.state)
                     return 0
