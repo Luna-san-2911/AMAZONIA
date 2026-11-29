@@ -17,7 +17,15 @@
 - Coordinate approved HPC campaigns, track resources, recover bounded failures and validate outputs.
 - Delegate coding to Pi, maintain research memory in Obsidian and explore protected benchmarks with ShinkaEvolve.
 
-## Install on your workstation
+## Installation
+
+AMAZONIA's Home runtime requires Python **3.11 or 3.12** and Git. Use a
+lightweight virtual environment for the agent; optional genomics tools are
+managed separately. **Linux (or WSL2 on Windows) is recommended** for HPC
+workflows. Native Windows PowerShell installation is possible to attempt,
+but the full SSH, Pi sandbox and SLURM workflow has not been validated there.
+
+### Linux / macOS / WSL2 (Bash)
 
 ```bash
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
@@ -25,21 +33,77 @@ cd AMAZONIA
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[agents]'
-amazonia check
 amazonia setup
 amazonia check
-# After installing a trusted isolation wrapper:
-amazonia sandbox-check
 amazonia chat
 ```
 
-Use Python 3.11 or 3.12. The first check may report missing model credentials.
-Setup prompts for an OpenAI or Anthropic model and a masked key; on Unix keys
-can be stored in user-only local files. Environment credentials take precedence.
-Checks are offline and do not prove provider connectivity.
+If `.venv/bin/activate` is absent, confirm the `python3 -m venv .venv`
+command succeeded and that you are in the `AMAZONIA` directory. Some
+Linux/HPC installations lack `venv`/`ensurepip`; use a Python module with
+`venv` support or the Conda alternative below. The directory name matters:
+`python3 -m venv venv` creates `venv/bin/activate`, **not** `.venv/bin/activate`.
 
-**Conda alternative:** from the repository root, run `conda env create -f environment.yml`, then `conda activate amazonia` and the same check/setup/chat commands.
+### Windows (PowerShell)
 
+Install **Python 3.11** (with the Python launcher), **Git for Windows**,
+and **OpenSSH Client** first. In a new PowerShell window:
+
+```powershell
+git clone https://github.com/Luna-san-2911/AMAZONIA.git
+cd AMAZONIA
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[agents]"
+```
+
+AMAZONIA's Windows setup currently expects API credentials in an environment
+variable rather than writing a local secret file. For **OpenAI**, enter the
+key without putting it in PowerShell command history:
+
+```powershell
+$key = Read-Host "OpenAI API key" -AsSecureString
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
+Remove-Variable key
+amazonia setup
+amazonia check
+amazonia chat
+```
+
+For Anthropic, use `ANTHROPIC_API_KEY` instead. This environment variable
+lasts only for the current PowerShell session. If the PowerShell execution
+policy prevents `Activate.ps1`, you can **skip activation** and invoke
+the virtual environment executables directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[agents]"
+.\.venv\Scripts\amazonia.exe setup
+.\.venv\Scripts\amazonia.exe check
+.\.venv\Scripts\amazonia.exe chat
+```
+
+If `py` is not installed, use `python -m venv .venv` after verifying that
+`python --version` reports a supported version. On Windows, the activation
+script is **`.venv\Scripts\Activate.ps1`**, not `.venv/bin/activate`.
+For the most reliable cluster integration from Windows, install WSL2 with
+Ubuntu and follow the Linux instructions inside WSL2.
+
+### Optional Conda installation
+
+From the repository root, instead of creating a virtual environment:
+
+```bash
+conda env create -f environment.yml
+conda activate amazonia
+amazonia setup
+amazonia check
+amazonia chat
+```
+
+The first `check` may report missing credentials until you complete
+`setup`. Checks are offline and do not authenticate with the model provider.
+Pi coding requires a separate, trusted OS isolation wrapper; once configured,
+run `amazonia sandbox-check` before enabling coding workflows.
 **Container alternative:** `docker build -t amazonia-home .`. This packages the Home Python runtime; SSH, persistent state and vault mounts require explicit configuration. Native Home is recommended for SSH-based cluster onboarding.
 
 ## One Home, multiple Remote bases
