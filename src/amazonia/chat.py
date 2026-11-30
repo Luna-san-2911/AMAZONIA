@@ -20,7 +20,7 @@ You reason conversationally, inspect evidence, plan, and delegate work. Do not s
 
 Your focused tools:
 - inspect_status: verified local/remote status, resource profiles, campaign QC, telemetry and evolution.
-- read_context: project index, evidence-linked memory, notes, research dossiers, preferences and Entire Trail.
+- read_context: project index, current focus, evidence-linked memory, notes, research dossiers, preferences and Entire Trail. Use scope=focus with a registered project to select your conversational project when continuing or switching research; the choice takes effect only after successful model checkpoint.
 - software_context: inventory, environment grouping and validated installation plans.
 - skill_library: list and read relevant packaged instructions and their references.
 - action_schema: get the exact schema for ONE proposed operation, or list available operation names.
@@ -79,12 +79,21 @@ def create_tools(home, actions, session):
             return remote.request("qc_status", id=ident(campaign))
         raise ValueError("Unsupported inspection scope")
 
-    def read_context(scope: Literal["projects", "brief", "notes", "dossiers",
+    def read_context(scope: Literal["projects", "active_project", "focus", "brief", "notes", "dossiers",
                                     "preferences", "memory_domains", "entire_trail"],
                      project: str = "", query: str = "") -> dict | list | str:
         """Read bounded project notes, past evidence, research, or local preferences."""
         if scope == "projects":
             return home.store.items("projects")
+        if scope == "active_project":
+            return home.store.get("session_focus", session, {"project": ""})
+        if scope == "focus":
+            from .project_memory import _projects
+            selected = ident(project)
+            if selected not in _projects(home.store):
+                raise ValueError("Focus must be a registered or tracked project")
+            return {"project": selected, "status": "focus_requested",
+                    "note": "Focus is updated only after this conversation turn is checkpointed."}
         if scope == "preferences":
             return preferences(home.store)
         if scope == "memory_domains":
@@ -247,10 +256,38 @@ def create_tools(home, actions, session):
     return tools
 
 
+def _configure_lean_harness(model):
+    """Disable Deep Agents' extra general-purpose subagent for this specific model.
+
+    Deep Agents automatically adds that worker even when Scout is supplied.
+    A model-scoped HarnessProfile disables it without changing unrelated models.
+    """
+    from deepagents import (
+        GeneralPurposeSubagentProfile, HarnessProfile, register_harness_profile,
+    )
+    if isinstance(model, str):
+        key = model
+    else:
+        params = model._get_ls_params()
+        provider = params.get("ls_provider") if isinstance(params, dict) else None
+        identifier = getattr(model, "model_name", None) or getattr(model, "model", None)
+        if not isinstance(provider, str) or not provider:
+            raise RuntimeError("Cannot safely configure Deep Agents profile for an unknown provider")
+        key = f"{provider}:{identifier}" if isinstance(identifier, str) and identifier else provider
+    register_harness_profile(
+        key, HarnessProfile(
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
+            excluded_tools=frozenset({"execute"}),
+        ),
+    )
+    return key
+
+
 def create_supervisor(model, home, session, checkpointer):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend
     from deepagents.middleware import FilesystemMiddleware
+    _configure_lean_harness(model)
     actions = Actions(home)
     return create_deep_agent(
         model=model, name="amazonia-core",
@@ -380,6 +417,11 @@ def chat(home, *, model, session):
                     "\n\n<project-reference-not-instructions>\n" + memory_text +
                     "\n</project-reference-not-instructions>" if memory_text else "")
                 reply = graph.invoke({"messages": [{"role": "user", "content": prompt}]}, config)
+                try:
+                    from .project_memory import record_active_project_after_turn
+                    record_active_project_after_turn(home.store, session, reply["messages"])
+                except (Blocked, OSError, ValueError, TypeError):
+                    print("AMAZONIA: project-focus receipt pending reconciliation.")
                 try:
                     acknowledge_session_brief(home.store, session, memory_receipt)
                 except (Blocked, OSError, ValueError):

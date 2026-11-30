@@ -48,7 +48,7 @@ def parse():
         if name == "_scientific_qc":
             p.add_argument("--campaign", required=True)
         if name == "_evolve":
-            for option in ("policy", "task-root", "model", "seed", "evaluator"):
+            for option in ("policy", "task-root", "model", "seed", "evaluator", "run-id", "gate"):
                 p.add_argument("--" + option, required=True)
     return parser.parse_args()
 
@@ -154,7 +154,9 @@ def main():
             result = run_shinka(EvolutionPolicy(**rec["policy"]), Path(args.task_root),
                                 model=args.model,
                                 expected_seed_hash=args.seed,
-                                expected_evaluator_hash=args.evaluator)
+                                expected_evaluator_hash=args.evaluator,
+                                store=store, run_id=args.run_id,
+                                gate_receipt_sha256=args.gate)
             print(json.dumps(result))
             return 0
         if args.command == "_scientific_qc":
