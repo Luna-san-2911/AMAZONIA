@@ -106,20 +106,26 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
     # Workers must be linked to one durable, gateway-attested Home launch.
     if store is None or not run_id or not gate_receipt_sha256:
         raise Blocked("Evolution worker requires a registered certified launch")
-    run_record = store.get("evolution_runs", ident(run_id))
-    reservation = store.get("evolution_budget_reservations", policy.id)
-    if (not isinstance(run_record, dict) or not isinstance(reservation, dict)
-            or run_record.get("status") != "executing"
-            or run_record.get("policy") != policy.id
-            or run_record.get("policy_digest") != digest(asdict(policy))
-            or run_record.get("worker_model") != model
-            or run_record.get("seed_sha256") != expected_seed_hash
-            or run_record.get("evaluator_sha256") != expected_evaluator_hash
-            or run_record.get("gate_receipt_sha256") != gate_receipt_sha256
-            or reservation.get("run") != run_id
-            or reservation.get("reserved_usd") != policy.max_api_cost
-            or reservation.get("reserved_evaluations") != policy.max_evaluations):
-        raise Blocked("Evolution worker launch is not authorized by the certified budget reservation")
+    # Claim the single-use worker lease atomically before the first API call.
+    # A repeated _evolve invocation with the same run ID cannot double-spend.
+    with store.transaction("evolution-worker-" + digest(policy.id)[:24]):
+        run_record = store.get("evolution_runs", ident(run_id))
+        reservation = store.get("evolution_budget_reservations", policy.id)
+        if (not isinstance(run_record, dict) or not isinstance(reservation, dict)
+                or run_record.get("status") != "executing"
+                or run_record.get("policy") != policy.id
+                or run_record.get("policy_digest") != digest(asdict(policy))
+                or run_record.get("worker_model") != model
+                or run_record.get("seed_sha256") != expected_seed_hash
+                or run_record.get("evaluator_sha256") != expected_evaluator_hash
+                or run_record.get("gate_receipt_sha256") != gate_receipt_sha256
+                or reservation.get("run") != run_id
+                or reservation.get("reserved_usd") != policy.max_api_cost
+                or reservation.get("reserved_evaluations") != policy.max_evaluations):
+            raise Blocked("Evolution worker launch is not authorized by the certified budget reservation")
+        run_record["status"] = "worker_running"
+        run_record["worker_claimed_at"] = time.time()
+        store.put("evolution_runs", run_id, run_record)
     task_root = Path(task_root).resolve(strict=True)
     seed = contained(task_root, "initial.py")
     evaluator = contained(task_root, "evaluate.py")
