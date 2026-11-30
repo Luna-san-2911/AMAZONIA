@@ -16,6 +16,9 @@ import time
 from pathlib import Path
 from dataclasses import asdict
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from .storage import Blocked, Store, canonical, checksum, digest
 
 REQUIRED_CAPABILITIES = frozenset({
@@ -87,8 +90,6 @@ def verify_gate(store: Store, *, policy, model: str, wrapper: Path,
             or expires <= issued or expires - issued > MAX_ATTESTATION_SECONDS):
         raise Blocked("Evolution gateway certificate has expired or invalid timestamps")
     try:
-        from cryptography.exceptions import InvalidSignature
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         public_key = base64.b64decode(trust["ed25519_public_key_b64"], validate=True)
         proof = base64.b64decode(signature, validate=True)
         if len(public_key) != 32 or len(proof) != 64:
@@ -96,6 +97,6 @@ def verify_gate(store: Store, *, policy, model: str, wrapper: Path,
         Ed25519PublicKey.from_public_bytes(public_key).verify(proof, canonical(contract))
     except InvalidSignature as exc:
         raise Blocked("Invalid independent evolution gate signature") from exc
-    except (ValueError, TypeError, binascii.Error, ImportError) as exc:
+    except (ValueError, TypeError, binascii.Error) as exc:
         raise Blocked("Evolution gateway certificate cannot be verified") from exc
     return digest(receipt)
