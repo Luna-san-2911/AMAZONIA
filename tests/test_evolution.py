@@ -57,6 +57,9 @@ def test_evolution_approval_wrapper_and_technical_receipt(tmp_path, monkeypatch)
                        "printf '%s\\n' '{\"status\":\"candidate_evaluation_complete\",\"results\":\"mock\"}'\n")
     wrapper.chmod(0o700)
     monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    # The external certification contract is tested separately with Ed25519.
+    # Here only the already-verified worker receipt pipeline is exercised.
+    monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
     receipt = launch_experiment(store, **kwargs)
     assert receipt["status"] == "candidates_unverified"
     assert store.get("evolution_runs", receipt["id"])["status"] == "candidates_unverified"
@@ -124,6 +127,7 @@ def test_one_time_approved_evolution_schedule_ticks_once(tmp_path, monkeypatch):
                        "printf '%s\\n' '{\"status\":\"candidate_evaluation_complete\",\"results\":\"mock\"}'\n")
     wrapper.chmod(0o700)
     monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
     scheduled = schedule_experiment(
         store, policy_id=p.id, task_root=str(root), model="model",
         expected_seed_hash=checksum(root / "initial.py"),
@@ -181,6 +185,7 @@ def test_campaign_allowance_cannot_be_reused(tmp_path, monkeypatch):
     save_policy(store, p)
     root = make_task(tmp_path)
     monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", sys.executable)
+    monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
     calls = []
     def fake_run(*args, **kwargs):
         calls.append(1)
@@ -194,3 +199,26 @@ def test_campaign_allowance_cannot_be_reused(tmp_path, monkeypatch):
         launch_experiment(store, **kwargs)
     assert len(calls) == 1
     assert store.get("evolution_budget_reservations", p.id)["reserved_usd"] == p.max_api_cost
+
+
+def test_unverified_wrapper_never_runs_or_spends_budget(tmp_path, monkeypatch):
+    from amazonia.process import Result
+    import amazonia.process
+    store = Store(tmp_path / "state")
+    p = policy()
+    save_policy(store, p)
+    root = make_task(tmp_path)
+    wrapper = tmp_path / "untrusted-wrapper"
+    wrapper.write_text("#!/bin/sh\necho unsafe\n")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    calls = []
+    monkeypatch.setattr(amazonia.process, "run", lambda *args, **kw: calls.append(1))
+    with pytest.raises(Blocked, match="Certified hard-budget"):
+        launch_experiment(
+            store, policy_id=p.id, task_root=str(root), model="test-model",
+            expected_seed_hash=checksum(root / "initial.py"),
+            expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
+    assert not calls
+    assert not store.get("evolution_budget_reservations", p.id)
+    assert store.items("evolution_runs") == []
