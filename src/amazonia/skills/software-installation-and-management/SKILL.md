@@ -2,14 +2,14 @@
 name: software-installation-and-management
 description: Resolve scientific tools, install isolated environments, diagnose dependency conflicts and extend reproducible container recipes.
 ---
-Use the host profile and software_inventory first. Check site modules,
+Use `inspect_status(scope="host")` and `software_context(scope="inventory")` first. Check site modules,
 approved existing tools, and managed recipes before downloading anything.
 An executable on PATH is not proof of version, license, ABI or functionality.
 For new installations prefer a version-pinned Conda recipe or a digest-pinned
 OCI image pulled to a cached Apptainer/Singularity SIF. The Home runtime
 must never be mutated to satisfy scientific software dependencies.
 
-Core can use software_plan to validate a recipe and generate the exact
+Core can use `software_context(scope="recipe")` to validate a recipe and generate the exact
 compute-node command, then request one bounded submit_campaign approval.
 For workstation installation, propose install_software with the exact recipe.
 Both routes retain a technical receipt only after smoke tests pass. Review
@@ -45,7 +45,7 @@ polyploid or multiallelic research.
 
 When several tools are used in a workflow, list each tool's verified Python
 version requirement (e.g. >=3.9,<3.11 or none), exact pinned Conda packages
-and smoke tests. Ask plan_software_environments for a minimum-number candidate
+and smoke tests. Use `software_context(scope="environments")` for a minimum-number candidate
 grouping. A candidate is NOT a confirmed solution: solve on the actual target
 OS/architecture/CPU/GPU, inspect transitive dependencies, then smoke-test and
 register. Assign each command step an immutable validated software_environment
