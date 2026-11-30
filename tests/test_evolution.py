@@ -281,3 +281,27 @@ def test_worker_rejects_isolation_env_without_authorized_run(tmp_path, monkeypat
                    expected_evaluator_hash=checksum(task / "evaluate.py"),
                    store=store, run_id="e-fake",
                    gate_receipt_sha256="forged")
+
+
+def test_forged_evolution_stdout_without_worker_claim_is_not_accepted(tmp_path, monkeypatch):
+    from amazonia.process import Result
+    store = Store(tmp_path / "home")
+    p = policy()
+    save_policy(store, p)
+    task = make_task(tmp_path)
+    wrapper = tmp_path / "fake-receipt-only-wrapper"
+    wrapper.write_text("#!/bin/sh" + chr(10) + "exit 0" + chr(10))
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
+    monkeypatch.setattr("amazonia.evolution_gate.verify_gate",
+                        lambda *a, **kw: "test-gate-receipt")
+    monkeypatch.setattr("amazonia.process.run",
+                        lambda *a, **kw: Result(0, '{"status":"candidate_evaluation_complete"}', ""))
+    with pytest.raises(Blocked, match="did not confirm"):
+        launch_experiment(
+            store, policy_id=p.id, task_root=str(task), model="test-model",
+            expected_seed_hash=checksum(task / "initial.py"),
+            expected_evaluator_hash=checksum(task / "evaluate.py"), timeout=60)
+    runs = store.items("evolution_runs")
+    assert len(runs) == 1 and runs[0]["status"] == "needs_reconciliation"
+    assert store.get("evolution_budget_reservations", p.id)
