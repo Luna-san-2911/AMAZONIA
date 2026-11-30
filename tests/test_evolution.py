@@ -11,6 +11,20 @@ from amazonia.evolution import (EvolutionPolicy, save_policy,
 from amazonia.storage import Store, Blocked, checksum
 
 
+def simulated_certified_worker(store):
+    """Test-only synthetic worker; never constitutes certified isolation."""
+    from amazonia.process import Result
+    def run(argv, **kwargs):
+        job_id = argv[argv.index("--run-id") + 1]
+        recorded = store.get("evolution_runs", job_id)
+        assert recorded["status"] == "executing"
+        recorded["status"] = "worker_running"
+        recorded["worker_claimed_at"] = time.time()
+        store.put("evolution_runs", job_id, recorded)
+        return Result(0, '{"status":"candidate_evaluation_complete","results":"mock"}', "")
+    return run
+
+
 def make_task(tmp_path):
     task = tmp_path / "benchmark"
     task.mkdir()
@@ -60,6 +74,7 @@ def test_evolution_approval_wrapper_and_technical_receipt(tmp_path, monkeypatch)
     # The external certification contract is tested separately with Ed25519.
     # Here only the already-verified worker receipt pipeline is exercised.
     monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
+    monkeypatch.setattr("amazonia.process.run", simulated_certified_worker(store))
     receipt = launch_experiment(store, **kwargs)
     assert receipt["status"] == "candidates_unverified"
     assert store.get("evolution_runs", receipt["id"])["status"] == "candidates_unverified"
@@ -152,6 +167,7 @@ def test_one_time_approved_evolution_schedule_ticks_once(tmp_path, monkeypatch):
     wrapper.chmod(0o700)
     monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", str(wrapper))
     monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
+    monkeypatch.setattr("amazonia.process.run", simulated_certified_worker(store))
     scheduled = schedule_experiment(
         store, policy_id=p.id, task_root=str(root), model="model",
         expected_seed_hash=checksum(root / "initial.py"),
@@ -211,9 +227,10 @@ def test_campaign_allowance_cannot_be_reused(tmp_path, monkeypatch):
     monkeypatch.setenv("AMAZONIA_EVOLUTION_SANDBOX", sys.executable)
     monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
     calls = []
+    simulate = simulated_certified_worker(store)
     def fake_run(*args, **kwargs):
         calls.append(1)
-        return Result(0, '{"status":"candidate_evaluation_complete","results":"mock"}', "")
+        return simulate(*args, **kwargs)
     monkeypatch.setattr(amazonia.process, "run", fake_run)
     kwargs = dict(policy_id=p.id, task_root=str(root), model="test-model",
                   expected_seed_hash=checksum(root / "initial.py"),
