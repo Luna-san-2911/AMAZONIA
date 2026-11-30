@@ -244,6 +244,11 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
                 receipts.append(value)
         if len(receipts) != 1:
             raise Blocked("Missing or ambiguous experiment completion receipt")
+        claimed = store.get("evolution_runs", job_id, {})
+        if (claimed.get("status") != "worker_running"
+                or claimed.get("gate_receipt_sha256") != gate_receipt_sha256
+                or not isinstance(claimed.get("worker_claimed_at"), (int, float))):
+            raise Blocked("Evolution worker did not confirm the certified one-time execution lease")
         if (checksum(root / "evaluate.py") != expected_evaluator_hash
                 or checksum(root / "initial.py") != expected_seed_hash):
             raise Blocked("Protected evaluator or seed changed after the experiment")
