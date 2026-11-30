@@ -90,7 +90,9 @@ def engine_evidence(path: Path) -> dict:
 
 
 def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
-               expected_evaluator_hash: str, expected_seed_hash: str):
+               expected_evaluator_hash: str, expected_seed_hash: str,
+               store: Store | None = None, run_id: str = "",
+               gate_receipt_sha256: str = ""):
     """Run only a trusted isolated benchmark prepared and reviewed by operator.
 
     Shinka's max_api_costs is a soft reservation cap, not a hard spend limit.
@@ -100,6 +102,24 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
     import os
     if os.environ.get("AMAZONIA_EVOLUTION_ISOLATED") != "1":
         raise Blocked("Evolution must execute in an independently verified isolated benchmark environment")
+    # A spoofable environment marker is never sufficient to authorize work.
+    # Workers must be linked to one durable, gateway-attested Home launch.
+    if store is None or not run_id or not gate_receipt_sha256:
+        raise Blocked("Evolution worker requires a registered certified launch")
+    run_record = store.get("evolution_runs", ident(run_id))
+    reservation = store.get("evolution_budget_reservations", policy.id)
+    if (not isinstance(run_record, dict) or not isinstance(reservation, dict)
+            or run_record.get("status") != "executing"
+            or run_record.get("policy") != policy.id
+            or run_record.get("policy_digest") != __import__("amazonia.storage", fromlist=["digest"]).digest(asdict(policy))
+            or run_record.get("worker_model") != model
+            or run_record.get("seed_sha256") != expected_seed_hash
+            or run_record.get("evaluator_sha256") != expected_evaluator_hash
+            or run_record.get("gate_receipt_sha256") != gate_receipt_sha256
+            or reservation.get("run") != run_id
+            or reservation.get("reserved_usd") != policy.max_api_cost
+            or reservation.get("reserved_evaluations") != policy.max_evaluations):
+        raise Blocked("Evolution worker launch is not authorized by the certified budget reservation")
     task_root = Path(task_root).resolve(strict=True)
     seed = contained(task_root, "initial.py")
     evaluator = contained(task_root, "evaluate.py")
@@ -183,10 +203,12 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
         worker_model, credentials = shinka_model(model)
         env = clean_environment()
         env.update(credentials)
+    intent["worker_model"] = worker_model
     argv = [wrapper, str(root), evolution_python(store), "-I", "-m", "amazonia.cli", "_evolve",
             "--state", str(store.root), "--policy", policy_id,
             "--task-root", str(root), "--model", worker_model,
-            "--seed", expected_seed_hash, "--evaluator", expected_evaluator_hash]
+            "--seed", expected_seed_hash, "--evaluator", expected_evaluator_hash,
+            "--run-id", job_id, "--gate", gate_receipt_sha256]
     with store.transaction("evolution"):
         if any(x.get("policy") == policy_id and x.get("status") in {"executing", "needs_reconciliation"}
                for x in store.items("evolution_runs")):
