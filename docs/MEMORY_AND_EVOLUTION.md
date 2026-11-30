@@ -23,7 +23,7 @@ never overwritten. A manually modified generated view is protected and
 requires reconciliation; indexing errors never trigger repetition of an
 already-completed external operation.
 
-When a chat question explicitly names one known project, AMAZONIA injects
+A scoped model tool call to `read_context(scope="focus", project="...")` may select the current conversational project. AMAZONIA commits that choice only after a successful matched tool result and a completed graph checkpoint; no regex-based intent classifier is used. The session focus is separate from memory receipts and cannot grant permissions.\n\nWhen a chat question explicitly names one known project, AMAZONIA injects
 at most **1,400 characters** of evidence-linked project context. Otherwise
 it offers a **short, one-time index of project IDs** (no project details),
 so the LLM can decide what to retrieve using `read_context(scope="brief")`
@@ -107,3 +107,31 @@ implicitly cancelling an already running evaluation.
 
 Optional telemetry writes must not turn successful external effects into
 replayable failures. An independent warning notes diagnostic persistence gaps.
+
+
+## Evolution external enforcement boundary
+
+An AMAZONIA environment variable or executable wrapper path **does not**
+establish a hard API spending limit or a sandbox. The Home launcher now
+requires an Ed25519-signed contract from an **independently trusted external
+enforcement auditor**, bound to the exact approved policy digest, model,
+immutable seed/evaluator SHA256 digests, wrapper SHA256, evaluation ceiling,
+dollar ceiling, signer identity and a 24-hour-or-shorter validity window.
+The signed capabilities must attest provider-side metering, egress restricted
+to that meter, credential isolation, and filesystem/process isolation.
+The public trust key is stored in Home's private
+`evolution_gate_trust/operator` record and the signed contract in
+`evolution_gate_attestations/<policy_id>`. No model-facing action can enroll
+these records. Any missing or mismatched evidence blocks the launcher
+**before it loads credentials or spends model credits**. Internal Shinka
+workers also require the persisted run ID, signed gate receipt, and exact
+reserved campaign allowance; the old isolation environment variable alone
+cannot enable a run.
+
+This is a **verification hook**, not an in-process metering proxy or a
+claim that a provider exposes a hard billing limit. The external auditor,
+credential-scoped model gateway, and certified OS sandbox must exist
+independently before unattended evolution can be enabled. In their absence
+AMAZONIA fails closed, without touching the Shinka candidate pipeline or
+automatically promoting code. Do not create self-signed attestation records
+and describe them as independent certification.
