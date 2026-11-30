@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from typing import Literal
 from .actions import Actions, ACTIONS
 from .storage import Blocked, ident
 from .routing import TaskShape, route
@@ -49,8 +50,6 @@ def create_tools(home, actions, session):
     Back-end actions and validators retain their own authorization checks.
     Each scope is closed and typed to prevent arbitrary RPC dispatch.
     """
-    from typing import Literal
-
     def inspect_status(scope: Literal["overview", "host", "campaign", "input",
                                       "scientific_qc", "activity", "evolution"],
                        host: str = "", campaign: str = "", key: str = "",
@@ -241,7 +240,7 @@ def create_tools(home, actions, session):
 
     tools = [inspect_status, read_context, software_context, skill_library,
              action_schema, propose, action_history]
-    if len({fn.__name__ for fn in tools}) != len(tools) or len(tools) > MAX_MODEL_TOOLS - 8:
+    if len({fn.__name__ for fn in tools}) != len(tools) or len(tools) + len(CORE_SCRATCH_TOOLS) + 8 > MAX_MODEL_TOOLS:
         raise RuntimeError("Supervisor tool budget exceeded or names duplicated")
     return tools
 
@@ -255,7 +254,7 @@ def create_supervisor(model, home, session, checkpointer):
         model=model, name="amazonia-core",
         backend=StateBackend(), checkpointer=checkpointer,
         tools=create_tools(home, actions, session), system_prompt=SYSTEM,
-        middleware=[FilesystemMiddleware(tools=list(CORE_SCRATCH_TOOLS))],
+        middleware=[FilesystemMiddleware(backend=StateBackend(), tools=list(CORE_SCRATCH_TOOLS))],
         subagents=[{"name": "scout",
                     "description": "Independent scientific review of supplied evidence only. "
                                    "Use when specialization or context isolation is useful; "
