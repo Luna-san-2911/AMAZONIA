@@ -105,34 +105,24 @@ def _auth(transport, profile, key, handler):
 
 
 def _challenge(title, instructions, prompts):
-    """Answer only the cluster's real keyboard-interactive challenge.
+    """Relay the verified SSH server's exact MFA challenge to the human.
 
-    If the verified SSH server offers a single numbered Duo Push option,
-    choose it and let the human approve the request on their phone.
-    Never manufacture passwords, passcodes or successful MFA responses.
+    Do not parse authentication text or automatically select a Duo option.
+    Institutional challenge formats change; the operator chooses explicitly,
+    and the SSH transport independently confirms success.
     """
     def clean(value):
-        return "".join(c for c in str(value) if c in "\n\t" or 32 <= ord(c) < 127)[:2000]
+        return "".join(c for c in str(value) if c in "\\n\\t" or 32 <= ord(c) < 127)[:2000]
 
-    notice = clean(title) + "\n" + clean(instructions)
+    notice = clean(title) + "\\n" + clean(instructions)
     if title or instructions:
         print(notice, file=sys.stderr, flush=True)
     answers = []
     for question, echo in prompts:
         prompt = clean(question)
-        options = re.findall(r"(?:^|\n)\s*([1-9][0-9]*)[.)]\s*Duo\s+Push\b",
-                             notice + "\n" + prompt, flags=re.IGNORECASE)
-        if (len(options) == 1
-                and re.search(r"select|choose|passcode|option", notice + "\n" + prompt,
-                              flags=re.IGNORECASE)):
-            print("Requesting the cluster's Duo Push option. "
-                  "Please approve the sign-in on your phone.",
-                  file=sys.stderr, flush=True)
-            answers.append(options[0])
-        else:
-            # The institution may use passcodes or a different MFA challenge;
-            # let the operator answer exactly what the server asks.
-            answers.append(input(prompt) if echo else getpass.getpass(prompt))
+        # Some sites label keyboard-interactive prompts as echo=False;
+        # always delegate to the user without guessing a challenge response.
+        answers.append(input(prompt) if echo else getpass.getpass(prompt))
     return answers
 
 
