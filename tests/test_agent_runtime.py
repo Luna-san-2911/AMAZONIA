@@ -34,11 +34,11 @@ def test_supervisor_invoke_with_local_fake_model(tmp_path):
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
 
-    seen_tool_names = []
+    seen_tool_batches = []
     class ToolCapableFake(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
             names = [getattr(tool, "name", None) for tool in tools]
-            seen_tool_names.extend(names)
+            seen_tool_batches.append(names)
             assert len(names) <= MAX_MODEL_TOOLS, ("Visible agent tool budget exceeded", names)
             assert "execute" not in names, "Core must not have host shell execution"
             return self
@@ -51,5 +51,5 @@ def test_supervisor_invoke_with_local_fake_model(tmp_path):
                              "recursion_limit": 20})
     assert "AMAZONIA" in str(response["messages"][-1].content)
 
-    assert seen_tool_names
-    assert len(set(seen_tool_names)) == len(seen_tool_names)
+    assert seen_tool_batches
+    assert all(len(set(names)) == len(names) for names in seen_tool_batches)
