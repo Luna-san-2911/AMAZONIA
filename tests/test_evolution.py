@@ -130,6 +130,13 @@ def test_shinka_adapter_invokes_protected_bounded_runner(tmp_path, monkeypatch):
     assert calls[0]["evo_config"].options["num_generations"] == 2
     assert calls[0]["max_evaluation_jobs"] == 1
     assert calls[-1] == "run"
+    assert store.get("evolution_runs", "e-test")["status"] == "worker_running"
+    with pytest.raises(Blocked, match="not authorized"):
+        run_shinka(p, task, model="test-model",
+                   expected_seed_hash=seed, expected_evaluator_hash=evaluator,
+                   store=store, run_id="e-test",
+                   gate_receipt_sha256="signed-receipt")
+    assert calls.count("run") == 1
 
 
 
