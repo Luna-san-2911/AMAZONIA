@@ -7,7 +7,7 @@ name = "amazonia-research"
 version = "0.1.0a1"
 description = "Local-first, distributed research and software development ecosystem"
 requires-python = ">=3.11,<3.15"
-dependencies = ["packaging>=24,<27"]
+dependencies = ["packaging>=24,<27", "cryptography>=43,<47"]
 
 [project.optional-dependencies]
 agents = [
