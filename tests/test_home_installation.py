@@ -185,18 +185,25 @@ def test_container_cleanup_failure_is_not_silently_ignored(tmp_path, monkeypatch
         managed.offline_test(store, root, ["python", "-V"], timeout=15)
 
 
-def test_duo_push_is_selected_only_when_server_offers_it(monkeypatch, capsys):
+def test_duo_challenge_requires_explicit_human_selection(monkeypatch, capsys):
     from amazonia.ssh_sessions import _challenge
     prompted = []
-    monkeypatch.setattr("builtins.input", lambda prompt: prompted.append(prompt) or "manual")
+    monkeypatch.setattr("builtins.input", lambda prompt: prompted.append(prompt) or "1")
     monkeypatch.setattr("getpass.getpass", lambda prompt: prompted.append(prompt) or "secret")
-    assert _challenge("Duo two-factor login", "1. Duo Push\n2. Phone call",
+    assert _challenge("Duo two-factor login", "1. Duo Push" + chr(10) + "2. Phone call",
                       [("Select an option: ", True)]) == ["1"]
-    assert "approve" in capsys.readouterr().err.lower()
-    assert not prompted
+    assert "Duo Push" in capsys.readouterr().err
+    assert prompted == ["Select an option: "]
     assert _challenge("Duo verification", "Please check your phone", []) == []
     assert _challenge("Duo verification", "Select a method", [("Passcode: ", False)]) == ["secret"]
-    assert len(prompted) == 1
+    assert prompted == ["Select an option: ", "Passcode: "]
+
+
+def test_duo_challenge_does_not_guess_an_available_option(monkeypatch):
+    from amazonia.ssh_sessions import _challenge
+    monkeypatch.setattr("builtins.input", lambda prompt: "2")
+    assert _challenge("Duo login", "1. Duo Push" + chr(10) + "2. Phone",
+                      [("Select an option: ", True)]) == ["2"]
 
 
 def test_duo_approval_message_and_denial_never_claims_success(tmp_path, capsys):
