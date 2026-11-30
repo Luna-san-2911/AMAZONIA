@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pytest
 pytest.importorskip("deepagents")
 from amazonia.home import Home
-from amazonia.chat import create_supervisor, MAX_MODEL_TOOLS, CORE_SCRATCH_TOOLS
+from amazonia.chat import create_supervisor, MAX_MODEL_TOOLS, CORE_SCRATCH_TOOLS, SCOUT_SCRATCH_TOOLS
 
 
 def test_supervisor_supplies_state_backend_and_scoped_tools(tmp_path):
@@ -22,6 +22,9 @@ def test_supervisor_supplies_state_backend_and_scoped_tools(tmp_path):
     assert set(kwargs["middleware"][0].tools) == set(CORE_SCRATCH_TOOLS)
     assert all(fn.__name__ != "execute" for fn in kwargs["tools"])
     assert kwargs["subagents"][0]["name"] == "scout"
+    assert kwargs["subagents"][0]["tools"] == []
+    assert set(kwargs["subagents"][0]["middleware"][0].tools) == set(SCOUT_SCRATCH_TOOLS)
+    assert len(SCOUT_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
     assert "scientific acceptance" in kwargs["system_prompt"].lower()
 
 
