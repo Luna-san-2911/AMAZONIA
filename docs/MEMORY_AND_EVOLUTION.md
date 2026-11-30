@@ -23,7 +23,9 @@ never overwritten. A manually modified generated view is protected and
 requires reconciliation; indexing errors never trigger repetition of an
 already-completed external operation.
 
-A scoped model tool call to `read_context(scope="focus", project="...")` may select the current conversational project. AMAZONIA commits that choice only after a successful matched tool result and a completed graph checkpoint; no regex-based intent classifier is used. The session focus is separate from memory receipts and cannot grant permissions.\n\nWhen a chat question explicitly names one known project, AMAZONIA injects
+A scoped model tool call to `read_context(scope="focus", project="...")` may select the current conversational project. AMAZONIA commits that choice only after a successful matched tool result and a completed graph checkpoint; no regex-based intent classifier is used. The session focus is separate from memory receipts and cannot grant permissions.
+
+When a chat question explicitly names one known project, AMAZONIA injects
 at most **1,400 characters** of evidence-linked project context. Otherwise
 it offers a **short, one-time index of project IDs** (no project details),
 so the LLM can decide what to retrieve using `read_context(scope="brief")`
