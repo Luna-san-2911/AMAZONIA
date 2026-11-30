@@ -132,7 +132,12 @@ def test_session_context_is_small_and_acknowledged_only_after_success(tmp_path):
     assert session_brief(home, "session", "Resume blueberry project")[0] == context
     acknowledge_session_brief(home.store, "session", receipt)
     assert session_brief(home, "session", "Resume blueberry project") == ("", None)
-    assert session_brief(home, "other", "Unrelated question") == ("", None)
+    index, index_receipt = session_brief(home, "other", "Unrelated question")
+    assert "Known project IDs" in index and "blueberry" in index
+    assert "Lesson:" not in index
+    assert index_receipt["project"] == ""
+    acknowledge_session_brief(home.store, "other", index_receipt)
+    assert session_brief(home, "other", "Another unrelated question") == ("", None)
 
 
 def test_only_matching_project_context_is_exposed(tmp_path):
@@ -145,7 +150,9 @@ def test_only_matching_project_context_is_exposed(tmp_path):
     assert "Project: coffee" in context
     assert "Project: blueberry" not in context
     portfolio, _ = session_brief(home, "portfolio", "What are the current projects?")
-    assert "Project: coffee" in portfolio and "Project: blueberry" in portfolio
+    assert "Known project IDs" in portfolio
+    assert "blueberry" in portfolio and "coffee" in portfolio
+    assert "Project: coffee" not in portfolio
 
 
 def test_remote_outbox_is_project_scoped_and_bounded(tmp_path, monkeypatch):
@@ -258,3 +265,18 @@ def test_failed_preflight_requires_durable_local_test_evidence(tmp_path, monkeyp
     with pytest.raises(Blocked):
         actions.execute(p2["id"], "s", p2["fingerprint"])
     assert home.store.get("project_memory", "coffee")["recent"][-1]["outcome"] == "failed"
+
+def test_project_index_and_exact_name_matching_need_no_regex_or_english_intent(tmp_path):
+    home = _home(tmp_path)
+    observe(home.vault, "blueberry", "proposal:blueberry", "project",
+            "project:blueberry", "registered")
+    observe(home.vault, "coffee", "proposal:coffee", "project",
+            "project:coffee", "registered")
+    from amazonia.project_memory import _mentioned_projects
+    assert _mentioned_projects(["coffee", "blueberry"], "¿Podemos revisar BLUEBERRY?") == ["blueberry"]
+    assert _mentioned_projects(["coffee"], "coffeeshop") == []
+    context, receipt = session_brief(home, "s", "¿Podemos revisar blueberry?")
+    assert "Project: blueberry" in context and receipt["project"] == "blueberry"
+    unknown, index = session_brief(home, "other", "Continue a project we discussed earlier")
+    assert "Known project IDs" in unknown and index["project"] == ""
+    assert "Project: blueberry" not in unknown
