@@ -69,3 +69,5 @@ def test_read_only_scopes_are_separate_from_approval(tmp_path):
         tools["inspect_status"]("campaign")
     with pytest.raises(ValueError):
         tools["software_context"]("recipe")
+    with pytest.raises(ValueError):
+        tools["inspect_status"]("activity", limit=99999)
