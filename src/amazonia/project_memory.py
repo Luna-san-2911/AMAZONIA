@@ -377,7 +377,7 @@ def record_active_project_after_turn(store: Store, session: str, messages: list)
                     and result.get("project") == candidate):
                 confirmed = candidate
     if confirmed is not None:
-        with store.transaction("focus-" + session):
+        with store.transaction("focus-" + digest(session)[:32]):
             store.put("session_focus", session, {"project": confirmed})
     return confirmed
 
