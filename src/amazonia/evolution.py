@@ -161,12 +161,19 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
     wrapper = os.environ.get("AMAZONIA_EVOLUTION_SANDBOX")
     if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
         raise Blocked("Verified external budget-enforcing evolution sandbox required")
+    # Never accept a path or environment marker as an enforcement guarantee.
+    # An external trusted certifier must attest the exact wrapper, model,
+    # immutable evaluation inputs, hard spending ceiling and network isolation.
+    from .evolution_gate import verify_gate
+    gate_receipt_sha256 = verify_gate(
+        store, policy=policy, model=model, wrapper=Path(wrapper),
+        seed_sha256=expected_seed_hash, evaluator_sha256=expected_evaluator_hash)
     job_id = "e-" + uuid.uuid4().hex
     intent = {"id": job_id, "policy": policy_id, "policy_digest": digest(rec["policy"]),
               "task_root": str(root), "seed_sha256": expected_seed_hash,
               "evaluator_sha256": expected_evaluator_hash,
               "model": model, "timeout": timeout, "status": "executing",
-              "started_at": time.time()}
+              "started_at": time.time(), "gate_receipt_sha256": gate_receipt_sha256}
     from .installation import evolution_python
     worker_model = model
     env = None
