@@ -112,9 +112,9 @@ def _challenge(title, instructions, prompts):
     and the SSH transport independently confirms success.
     """
     def clean(value):
-        return "".join(c for c in str(value) if c in "\\n\\t" or 32 <= ord(c) < 127)[:2000]
+        return "".join(c for c in str(value) if c in (chr(10), chr(9)) or 32 <= ord(c) < 127)[:2000]
 
-    notice = clean(title) + "\\n" + clean(instructions)
+    notice = clean(title) + chr(10) + clean(instructions)
     if title or instructions:
         print(notice, file=sys.stderr, flush=True)
     answers = []
