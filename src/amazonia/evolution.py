@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from .storage import Store, Blocked, contained, ident, checksum
+from .storage import Store, Blocked, contained, ident, checksum, digest
 
 TARGETS = {"core", "code", "scout", "evolution", "runtime", "skills"}
 
@@ -111,7 +111,7 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
     if (not isinstance(run_record, dict) or not isinstance(reservation, dict)
             or run_record.get("status") != "executing"
             or run_record.get("policy") != policy.id
-            or run_record.get("policy_digest") != __import__("amazonia.storage", fromlist=["digest"]).digest(asdict(policy))
+            or run_record.get("policy_digest") != digest(asdict(policy))
             or run_record.get("worker_model") != model
             or run_record.get("seed_sha256") != expected_seed_hash
             or run_record.get("evaluator_sha256") != expected_evaluator_hash
