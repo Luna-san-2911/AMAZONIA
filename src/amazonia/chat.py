@@ -41,6 +41,7 @@ Keep scientific Obsidian memory, Entire development history, and telemetry separ
 MAX_MODEL_TOOLS = 20
 # Core has no real shell; virtual scratch remains available.
 CORE_SCRATCH_TOOLS = ("read_file", "write_file", "ls", "grep")
+SCOUT_SCRATCH_TOOLS = ("read_file", "ls")
 
 
 def create_tools(home, actions, session):
@@ -264,7 +265,9 @@ def create_supervisor(model, home, session, checkpointer):
                                      "evidence, method suitability, alternative hypotheses, controls "
                                      "and novelty uncertainty. Do not fabricate citations or execution. "
                                      "Use only provided evidence; request targeted searches from Core.",
-                    "tools": []}])
+                    "tools": [],
+                    "middleware": [FilesystemMiddleware(backend=StateBackend(),
+                                                        tools=list(SCOUT_SCRATCH_TOOLS))]}])
 
 
 def _text(message):
