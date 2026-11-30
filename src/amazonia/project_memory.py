@@ -341,6 +341,47 @@ def _mentioned_projects(projects: list[str], request: str) -> list[str]:
     return matches
 
 
+def record_active_project_after_turn(store: Store, session: str, messages: list) -> str | None:
+    """Commit a model-requested focus only after a completed graph turn.
+
+    Verify a matched, successful read_context focus tool result. Never infer
+    intent from regex, assistant prose, or user-injected text. This separate
+    session state is not a permission or a scientific validation receipt.
+    """
+    import json
+    ident(session)
+    projects = {row["id"] for row in store.items("projects") if "id" in row}
+    projects.update(row["project"] for row in store.items("project_memory") if "project" in row)
+    pending = {}
+    confirmed = None
+    for msg in messages:
+        if getattr(msg, "type", None) == "ai":
+            for call in getattr(msg, "tool_calls", []) or []:
+                if (call.get("name") == "read_context"
+                        and isinstance(call.get("args"), dict)
+                        and call["args"].get("scope") == "focus"
+                        and isinstance(call.get("id"), str)):
+                    candidate = call["args"].get("project")
+                    if isinstance(candidate, str) and candidate in projects:
+                        pending[call["id"]] = candidate
+        elif getattr(msg, "type", None) == "tool":
+            candidate = pending.get(getattr(msg, "tool_call_id", None))
+            if candidate is None or getattr(msg, "status", "success") != "success":
+                continue
+            raw = getattr(msg, "content", "")
+            try:
+                result = json.loads(raw) if isinstance(raw, str) else raw
+            except (ValueError, TypeError):
+                continue
+            if (isinstance(result, dict) and result.get("status") == "focus_requested"
+                    and result.get("project") == candidate):
+                confirmed = candidate
+    if confirmed is not None:
+        with store.transaction("focus-" + session):
+            store.put("session_focus", session, {"project": confirmed})
+    return confirmed
+
+
 def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIEF_CHARS) -> tuple[str, dict | None]:
     """Inject only explicit project context or a one-time, compact project index.
 
@@ -358,6 +399,13 @@ def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIE
     state = home.store.get("memory_sessions", session, {})
     terms = _mentioned_projects(projects, request)
     chosen = terms[0] if len(terms) == 1 else None
+    # Explicit names win. Otherwise the last confirmed conversational focus
+    # provides continuity without parsing "continue"/"resume" or English text.
+    if not chosen and not terms:
+        focus = home.store.get("session_focus", session, {})
+        active = focus.get("project") if isinstance(focus, dict) else None
+        if active in projects:
+            chosen = active
     if chosen:
         snippet = brief(home.store, chosen, limit=limit - 130)
         if not snippet:
