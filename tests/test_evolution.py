@@ -106,9 +106,26 @@ def test_shinka_adapter_invokes_protected_bounded_runner(tmp_path, monkeypatch):
                        "shinka.database": database, "shinka.launch": launch}.items():
         monkeypatch.setitem(sys.modules, key, value)
     monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATED", "1")
+    from dataclasses import asdict
+    from amazonia.storage import digest
+    store = Store(tmp_path / "store")
+    save_policy(store, p)
+    seed = checksum(task / "initial.py")
+    evaluator = checksum(task / "evaluate.py")
+    store.put("evolution_runs", "e-test", {
+        "status": "executing", "policy": p.id,
+        "policy_digest": digest(asdict(p)), "worker_model": "test-model",
+        "seed_sha256": seed, "evaluator_sha256": evaluator,
+        "gate_receipt_sha256": "signed-receipt",
+    })
+    store.put("evolution_budget_reservations", p.id, {
+        "run": "e-test", "reserved_usd": p.max_api_cost,
+        "reserved_evaluations": p.max_evaluations,
+    })
     result = run_shinka(p, task, model="test-model",
-                        expected_seed_hash=checksum(task / "initial.py"),
-                        expected_evaluator_hash=checksum(task / "evaluate.py"))
+                        expected_seed_hash=seed,
+                        expected_evaluator_hash=evaluator, store=store,
+                        run_id="e-test", gate_receipt_sha256="signed-receipt")
     assert result["status"] == "candidate_evaluation_complete"
     assert calls[0]["evo_config"].options["num_generations"] == 2
     assert calls[0]["max_evaluation_jobs"] == 1
@@ -222,3 +239,21 @@ def test_unverified_wrapper_never_runs_or_spends_budget(tmp_path, monkeypatch):
     assert not calls
     assert not store.get("evolution_budget_reservations", p.id)
     assert store.items("evolution_runs") == []
+
+
+def test_worker_rejects_isolation_env_without_authorized_run(tmp_path, monkeypatch):
+    task = make_task(tmp_path)
+    p = policy()
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATED", "1")
+    with pytest.raises(Blocked, match="registered certified launch"):
+        run_shinka(p, task, model="test-model",
+                   expected_seed_hash=checksum(task / "initial.py"),
+                   expected_evaluator_hash=checksum(task / "evaluate.py"))
+    store = Store(tmp_path / "state")
+    save_policy(store, p)
+    with pytest.raises(Blocked, match="not authorized"):
+        run_shinka(p, task, model="test-model",
+                   expected_seed_hash=checksum(task / "initial.py"),
+                   expected_evaluator_hash=checksum(task / "evaluate.py"),
+                   store=store, run_id="e-fake",
+                   gate_receipt_sha256="forged")
