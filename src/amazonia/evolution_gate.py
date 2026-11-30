@@ -14,6 +14,7 @@ import binascii
 import math
 import time
 from pathlib import Path
+from dataclasses import asdict
 
 from .storage import Blocked, Store, canonical, checksum, digest
 
@@ -56,7 +57,7 @@ def verify_gate(store: Store, *, policy, model: str, wrapper: Path,
     if set(contract) != expected_fields:
         raise Blocked("Evolution gate contract has unexpected or missing fields")
     if (contract["policy_id"] != policy.id
-            or contract["policy_sha256"] != digest(__import__("dataclasses").asdict(policy))
+            or contract["policy_sha256"] != digest(asdict(policy))
             or contract["model"] != model
             or contract["wrapper_sha256"] != checksum(Path(wrapper))
             or contract["seed_sha256"] != seed_sha256
@@ -80,17 +81,15 @@ def verify_gate(store: Store, *, policy, model: str, wrapper: Path,
             or expires <= issued or expires - issued > MAX_ATTESTATION_SECONDS):
         raise Blocked("Evolution gateway certificate has expired or invalid timestamps")
     try:
+        from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         public_key = base64.b64decode(trust["ed25519_public_key_b64"], validate=True)
         proof = base64.b64decode(signature, validate=True)
         if len(public_key) != 32 or len(proof) != 64:
             raise ValueError("Invalid Ed25519 key/signature size")
         Ed25519PublicKey.from_public_bytes(public_key).verify(proof, canonical(contract))
+    except InvalidSignature as exc:
+        raise Blocked("Invalid independent evolution gate signature") from exc
     except (ValueError, TypeError, binascii.Error, ImportError) as exc:
         raise Blocked("Evolution gateway certificate cannot be verified") from exc
-    except Exception as exc:
-        from cryptography.exceptions import InvalidSignature
-        if isinstance(exc, InvalidSignature):
-            raise Blocked("Invalid independent evolution gate signature") from exc
-        raise
     return digest(receipt)
