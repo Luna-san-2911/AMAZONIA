@@ -6,41 +6,39 @@ No installers or model calls are performed by this module.
 """
 from __future__ import annotations
 
-import re
+from packaging.specifiers import SpecifierSet, InvalidSpecifier
+from packaging.version import Version
 
 from .software import normalize, recipe_id
 from .storage import Blocked, ident
 
 _PYTHON_VERSIONS = ("3.11", "3.12", "3.10", "3.13", "3.14", "3.15", "3.9")
-_VERSION = re.compile(r"([0-9]+)\.([0-9]+)")
-_CLAUSE = re.compile(r"(>=|<=|==|!=|>|<)([0-9]+)\.([0-9]+)")
+
 
 def _version(value):
-    if not isinstance(value, str) or not _VERSION.fullmatch(value):
+    """Accept exact major.minor candidate versions, without parsing prose."""
+    if not isinstance(value, str):
         raise ValueError("Python candidate must be an explicit major.minor version")
-    return tuple(int(x) for x in value.split("."))
+    parts = value.split(".")
+    if len(parts) != 2 or any(not part.isascii() or not part.isdecimal() for part in parts):
+        raise ValueError("Python candidate must be an explicit major.minor version")
+    return Version(value)
+
 
 def _accepts(requirement, version):
-    """Evaluate a deliberate, bounded subset of Python version specifiers."""
+    """Use the established PEP 440 parser instead of a custom regex interpreter."""
     if requirement == "none":
         return True
     if not isinstance(requirement, str) or not requirement.strip():
         raise ValueError("Provide verified python_requires or 'none' for Python-free tools")
-    clauses = requirement.replace(" ", "").split(",")
-    if not clauses or any(not _CLAUSE.fullmatch(x) for x in clauses):
-        raise ValueError("Use explicit Python specifiers such as >=3.9,<3.11")
-    current = _version(version)
-    for clause in clauses:
-        match = _CLAUSE.fullmatch(clause)
-        operator = match.group(1)
-        expected = (int(match.group(2)), int(match.group(3)))
-        if not {
-            "==": current == expected, "!=": current != expected,
-            ">=": current >= expected, "<=": current <= expected,
-            ">": current > expected, "<": current < expected,
-        }[operator]:
-            return False
-    return True
+    try:
+        parsed = SpecifierSet(requirement)
+    except InvalidSpecifier as exc:
+        raise ValueError("Use PEP 440 Python specifiers such as >=3.9,<3.11") from exc
+    if not str(parsed):
+        raise ValueError("Python constraints must not be empty")
+    return _version(version) in parsed
+
 
 def _normalize_tool(spec, candidates):
     if not isinstance(spec, dict) or set(spec) != {

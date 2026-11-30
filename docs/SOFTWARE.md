@@ -5,7 +5,7 @@ They are examples, not a universal dependency set. Prefer existing software
 and exact site modules; choose Conda, Apptainer/Singularity or Docker only
 when appropriate. Never modify a validated environment in place.
 
-Core has `software_inventory` and `software_plan` tools. Local installation
+Core uses `software_context(scope="inventory")` and `software_context(scope="recipe")`. Local installation
 requires an approved `install_software` proposal. Remote installation is a
 bounded scheduled campaign. Recipes accept version-constrained packages
 from conda-forge/bioconda or an OCI image pinned by SHA256 digest. A resolved
@@ -50,7 +50,7 @@ and container builds are not automatically authorized by a missing command.
 ## Multiple tools requiring incompatible Python versions
 
 AMAZONIA does not assume all software in a pipeline runs in one Python process.
-Use `plan_software_environments` with each tool's declared Python version
+Use `software_context(scope="environments")` with each tool's declared Python version
 constraint and pinned packages. It finds a **candidate minimal grouping** and
 returns separate versioned recipes when constraints conflict. For example,
 a tool requiring `>=3.9,<3.11` and one requiring `>=3.12,<3.14` cannot

@@ -116,3 +116,15 @@ def test_scientific_software_can_plan_python_315_without_changing_home():
     assert plan["environment_count"] == 1
     assert plan["environments"][0]["python"] == "3.15"
     assert plan["environments"][0]["status"] == "candidate_requires_target_host_solve"
+
+
+def test_pep440_python_constraints_use_standard_parser():
+    from amazonia.environment_planning import _version, _accepts
+    assert _accepts("~=3.12.0", "3.12")
+    assert not _accepts("~=3.12.0", "3.13")
+    assert _version("3.12").release == (3, 12)
+    for invalid in ("latest", ">=3.12,broken", ""):
+        with pytest.raises(ValueError):
+            _accepts(invalid, "3.12")
+    with pytest.raises(ValueError):
+        _version("3.12rc1")
