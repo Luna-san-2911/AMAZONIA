@@ -331,7 +331,7 @@ def _mentioned_projects(projects: list[str], request: str) -> list[str]:
     """
     import string
     separators = str.maketrans({char: " " for char in
-                                string.punctuation + "\\t\\r\\n"})
+                                string.punctuation + chr(9) + chr(10) + chr(13)})
     words = (" " + " ".join(request.casefold().translate(separators).split()) + " ")
     matches = []
     for project in projects:
