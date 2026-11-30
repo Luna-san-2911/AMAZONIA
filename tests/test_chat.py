@@ -10,7 +10,14 @@ def test_approval_is_outside_model_tool_boundary(tmp_path):
     actions = Actions(home)
     names = [fn.__name__ for fn in create_tools(home, actions, "test-session")]
     assert "propose" in names
-    assert "action_history" in names\n    assert "inspect_status" in names\n    assert "read_context" in names\n    assert "software_context" in names\n    assert "skill_library" in names\n    assert "action_schema" in names\n    assert len(names) == 7\n    assert len(names) + len(CORE_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
+    assert "action_history" in names
+    assert "inspect_status" in names
+    assert "read_context" in names
+    assert "software_context" in names
+    assert "skill_library" in names
+    assert "action_schema" in names
+    assert len(names) == 7
+    assert len(names) + len(CORE_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
     assert "execute" not in names
     assert "reject" not in names
     p = actions.propose("remember", {"project": "coffee", "text": "Remember preference"},
