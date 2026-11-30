@@ -44,7 +44,7 @@ Core's Deep Agents filesystem is restricted to four virtual scratch tools
 (`read_file`, `write_file`, `ls`, `grep`) and has no host shell.
 The per-agent target and test-enforced ceiling are **20 model-visible tools,
 including harness tools**, not 20 tools per entire ecosystem. Scout uses no
-custom tools. Pi is a separate agent with its own 7 standard coding tools or
+custom tools and only two read-only virtual filesystem tools. Pi is a separate agent with its own 7 standard coding tools or
 2-4 managed workspace tools; it must not inherit Core's tool set.
 
 Project context is selected using exact project names and a short project
