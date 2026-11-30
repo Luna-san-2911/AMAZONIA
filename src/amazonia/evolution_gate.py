@@ -56,6 +56,12 @@ def verify_gate(store: Store, *, policy, model: str, wrapper: Path,
     }
     if set(contract) != expected_fields:
         raise Blocked("Evolution gate contract has unexpected or missing fields")
+    wrapper = Path(wrapper)
+    if wrapper.is_symlink() or not wrapper.is_file() or wrapper.stat().st_nlink != 1:
+        raise Blocked("Evolution wrapper must be an ordinary, non-linked executable")
+    if not isinstance(contract["capabilities"], list) or any(
+            type(capability) is not str for capability in contract["capabilities"]):
+        raise Blocked("Invalid signed evolution gate capability list")
     if (contract["policy_id"] != policy.id
             or contract["policy_sha256"] != digest(asdict(policy))
             or contract["model"] != model
