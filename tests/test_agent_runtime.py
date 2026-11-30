@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pytest
 pytest.importorskip("deepagents")
 from amazonia.home import Home
-from amazonia.chat import create_supervisor
+from amazonia.chat import create_supervisor, MAX_MODEL_TOOLS, CORE_SCRATCH_TOOLS
 
 
 def test_supervisor_supplies_state_backend_and_scoped_tools(tmp_path):
@@ -16,7 +16,10 @@ def test_supervisor_supplies_state_backend_and_scoped_tools(tmp_path):
     kwargs = create.call_args.kwargs
     assert kwargs["name"] == "amazonia-core"
     assert kwargs["checkpointer"] is not None
+    assert len(kwargs["tools"]) == 7
+    assert len(CORE_SCRATCH_TOOLS) == 4
     assert any(fn.__name__ == "propose" for fn in kwargs["tools"])
+    assert set(kwargs["middleware"][0].tools) == set(CORE_SCRATCH_TOOLS)
     assert all(fn.__name__ != "execute" for fn in kwargs["tools"])
     assert kwargs["subagents"][0]["name"] == "scout"
     assert "scientific acceptance" in kwargs["system_prompt"].lower()
@@ -28,8 +31,13 @@ def test_supervisor_invoke_with_local_fake_model(tmp_path):
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
 
+    seen_tool_names = []
     class ToolCapableFake(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
+            names = [getattr(tool, "name", None) for tool in tools]
+            seen_tool_names.extend(names)
+            assert len(names) <= MAX_MODEL_TOOLS, ("Visible agent tool budget exceeded", names)
+            assert "execute" not in names, "Core must not have host shell execution"
             return self
 
     home = Home(tmp_path / "home", tmp_path / "vault")
@@ -39,3 +47,6 @@ def test_supervisor_invoke_with_local_fake_model(tmp_path):
                             {"configurable": {"thread_id": "fake-session"},
                              "recursion_limit": 20})
     assert "AMAZONIA" in str(response["messages"][-1].content)
+
+    assert seen_tool_names
+    assert len(set(seen_tool_names)) == len(seen_tool_names)
