@@ -40,14 +40,14 @@ Core exposes seven custom capabilities: `inspect_status`, `read_context`,
 neither the LLM nor a tool result can execute them without a trusted
 terminal confirmation. Schemas are fetched one operation at a time.
 
-Core's Deep Agents filesystem is restricted to four virtual scratch tools
+Deep Agents' built-in general-purpose subagent is explicitly disabled by a model-scoped harness profile. Only Scout is an explicit Deep Agents subagent; Pi is a separately authorized coding harness.\n\nCore's Deep Agents filesystem is restricted to four virtual scratch tools
 (`read_file`, `write_file`, `ls`, `grep`) and has no host shell.
 The per-agent target and test-enforced ceiling are **20 model-visible tools,
 including harness tools**, not 20 tools per entire ecosystem. Scout uses no
 custom tools and only two read-only virtual filesystem tools. Pi is a separate agent with its own 7 standard coding tools or
 2-4 managed workspace tools; it must not inherit Core's tool set.
 
-Project context is selected using exact project names and a short project
+Project focus is a separate session record that is set only after an acknowledged, successful scoped read_context focus tool call and model checkpoint. Exact named projects override previous focus. It never authorizes actions.\n\nProject context is selected using exact project names and a short project
 ID index that the model can use for explicit scoped retrieval. No regex
 or English phrase matcher determines the user's intent. Identifiers, hashes,
 resource contracts and vetted machine diagnostics still use deterministic
