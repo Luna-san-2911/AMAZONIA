@@ -75,6 +75,10 @@ def _interpreter(command: str) -> tuple[str, str]:
     base = Path(wanted).name.lower()
     if base.endswith(".exe"):
         base = base[:-4]
+    if (base in {"python", "python3"} or
+            (base.startswith("python3.") and
+             all(part.isdigit() for part in base[8:].split(".") if part))):
+        base = "python"
     if base not in SUPPORTED:
         raise Blocked("Supported script interpreters: Rscript, Python, Julia, bash or sh")
     if Path(wanted).is_absolute():
@@ -96,7 +100,7 @@ def _interpreter(command: str) -> tuple[str, str]:
         if not resolved:
             raise Blocked("Script interpreter is not installed; install it or supply its absolute path")
         path = Path(resolved).resolve(strict=True)
-    if not path.is_file() or path.name.lower().removesuffix(".exe") not in SUPPORTED:
+    if not path.is_file():
         raise Blocked("Script interpreter is not an installed supported executable")
     return base, str(path)
 
@@ -126,6 +130,10 @@ def validate_local_script(parameters: dict, *, workspace: Path,
     kind, executable = _interpreter(
         parameters.get("interpreter_path") or parameters["interpreter"])
     requested_name = Path(parameters["interpreter"]).name.lower().removesuffix(".exe")
+    if requested_name in {"python3", "python"} or (
+            requested_name.startswith("python3.") and
+            all(part.isdigit() for part in requested_name[8:].split(".") if part)):
+        requested_name = "python"
     if kind != requested_name:
         raise Blocked("Script interpreter selection changed")
     if script.suffix.lower() not in SUPPORTED[kind]:
