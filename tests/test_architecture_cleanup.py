@@ -3,6 +3,7 @@ import importlib.util
 
 import pytest
 
+from amazonia.storage import Blocked
 from amazonia.home import Home
 from amazonia.actions import Actions, ACTIONS
 from amazonia.chat import create_tools, CORE_SCRATCH_TOOLS, MAX_MODEL_TOOLS
@@ -48,6 +49,6 @@ def test_dispatch_remains_behind_human_approval(tmp_path):
     rec = actions.propose("remember", {"project": "coffee", "text": "test"}, "session")
     assert rec["status"] == "pending"
     assert home.store.items("knowledge_outbox") == []
-    with pytest.raises(Exception):
+    with pytest.raises(Blocked):
         actions.execute(rec["id"], "session", "wrong fingerprint")
     assert actions.pending("session")[0]["id"] == rec["id"]
