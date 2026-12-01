@@ -305,6 +305,17 @@ def brief(store: Store, project: str, *, limit: int = BRIEF_CHARS) -> str:
         label = "independently verified" if event["independently_verified"] else "not scientific QC"
         lines.append("Event: " + event["kind"] + "/" + event["outcome"] + " " +
                      event["scope"] + " [" + label + ", " + event["source"] + "]")
+    # A tiny method index helps Core reuse approved work without loading
+    # complete literature or private Obsidian notes into every conversation.
+    from .method_memory import list_methods
+    methods = list_methods(store, project)[:4]
+    if methods:
+        summary = ", ".join(
+            item["method"] + "=" + (
+                "current" if item["reuse_allowed"]
+                else "recheck" if item["review_due"] else "candidate")
+            for item in methods)
+        lines.append("Method index (scope/revision must be checked): " + summary)
     for lesson in reversed(row.get("lessons", [])[-2:]):
         lines.append("Lesson: " + lesson["scope"] +
                      " had repeated failures then an independently verified recovery; "
