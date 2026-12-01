@@ -307,10 +307,12 @@ def create_supervisor(model, home, session, checkpointer):
     _configure_lean_harness(model)
     actions = Actions(home)
 
-    def review_evidence(project: str, dossier_id: str, method: str = "") -> dict:
-        """Inspect one approved scientific dossier and optional method, without network or writes."""
+    def review_evidence(project: str, dossier_id: str, method: str = "",
+                        limit: int = 8, include_abstracts: bool = False) -> dict:
+        """Read an approved scoped dossier and optional short abstract excerpts; no web or writes."""
         from .research import review_material
-        return review_material(home.store, project, dossier_id, method=method)
+        return review_material(home.store, project, dossier_id, method=method,
+                               limit=limit, include_abstracts=include_abstracts)
 
     return create_deep_agent(
         model=model, name="amazonia-core",
