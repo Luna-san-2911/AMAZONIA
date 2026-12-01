@@ -68,6 +68,10 @@ class Actions:
             from .method_memory import validate_method_request
             parameters = validate_method_request(self.store, parameters)
         elif action == "code_task":
+            # Entire's native Pi capture includes prompts; never export an
+            # Obsidian scientific method record into development history.
+            if "method" in parameters and parameters.get("capture_entire") is True:
+                raise Blocked("Entire capture is disabled for scientific method reuse; research memory stays in Obsidian")
             if "method" in parameters:
                 from .method_memory import reusable_method, scope_applies
                 project = ident(parameters["project"])
