@@ -2,6 +2,27 @@
 
 ## Local account setup and readiness
 
+The Home operator uses `amazonia setup` to configure the vault and accounts,
+`amazonia ssh` for SSH-key-only connection and approved SLURM Remote
+installation, and `amazonia chat` for all scientific and coding requests.
+The separate `setup vault` and `setup ssh` shortcuts have been retired.
+The cluster's host fingerprint must already match the user's verified
+OpenSSH `known_hosts`; no automatic key enrollment or Duo flow is offered
+by `amazonia ssh`. An SSH connection can be verified without an available
+SLURM scheduler, but Remote installation then remains unavailable.
+An installation with a SLURM job receipt is **submitted**, not yet certified
+ready; later host status reconciles actual completion.
+
+For local R work, Core proposes a hash-pinned `run_local_r` with script,
+working directory, argv and time limit. The operator authorizes it **once**
+in the trusted terminal; model text cannot authorize local code execution.
+Rscript runs under the Home OS account, not in a container or protected
+sandbox. Do not run untrusted scripts. Credentials matching token/secret
+environment variable names are scrubbed, but arbitrary script access to the
+user filesystem cannot be prevented by this mechanism.
+The output receipt is local; R execution alone never proves scientific QC.
+
+
 AMAZONIA uses **one guided setup** instead of a separate general check command:
 
 - `amazonia setup` displays the **current Obsidian vault path** before asking
