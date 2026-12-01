@@ -2,28 +2,31 @@
 
 ## Local account setup and readiness
 
-The Home setup and diagnostic commands are deliberately separated:
+AMAZONIA uses **one guided setup** instead of a separate general check command:
 
-- `amazonia setup` configures a model and, with separate explicit consent,
-  installs the pinned GitHub CLI, Obsidian Headless and Entire CLI if missing
-  or unhealthy. Each optional account setup continues even if another step
-  fails; no account password is received by AMAZONIA.
-- An existing cloud-model selection with a missing API key is repaired
-  interactively through the OS credential store. A present key is reported
-  as **configured**, not **authenticated**.
-- `amazonia check` is offline by default. It prints the installed package
-  version, current Python path and Git source revision if accessible. It
-  verifies actual account CLI execution and reports unhealthy tools.
-- `amazonia check --live` performs an opt-in network test. OpenAI and
-  Anthropic model-list checks validate provider authentication. Ollama Cloud's
-  public catalog only establishes connectivity; it **does not** validate a
-  cloud API key. Local Ollama needs no key.
-- `amazonia check --live --inference` requires interactive confirmation and
-  makes one bounded, potentially billable inference request. No cloud call is
-  performed by installation, normal setup, or offline check.
-- Local Markdown memory works without an Obsidian account. Successful
-  Obsidian Headless login never enables Sync automatically; Entire account
-  login never enables project capture automatically.
+- `amazonia setup` displays the **current Obsidian vault path** before asking
+  whether to change it. If a new path is confirmed, the previous folder is
+  preserved. Previously acknowledged scientific notes block an unreviewed
+  vault migration.
+- It configures the selected model and can offer to install and connect the
+  pinned GitHub CLI, Obsidian Headless and Entire CLI with separate consent.
+  Each optional account setup continues even if another fails; AMAZONIA
+  never receives account passwords.
+- The final setup stage automatically verifies dependency imports, package
+  compatibility, selected model credentials, local Git, installed Pi and
+  ShinkaEvolve runtimes, and the Obsidian vault. Missing essential components
+  make setup exit nonzero. SSH and isolated offline tests are reported
+  separately because they may be optional for local-only workflows.
+- Setup performs a **bounded, read-only** provider connectivity probe using
+  the selected model's provider. OpenAI and Anthropic model-list checks can
+  authenticate, but Ollama Cloud's public catalog only establishes
+  connectivity—it **does not** validate the user's API key. A transient
+  provider/network failure is a warning, not proof of invalid credentials.
+  **No model inference or potentially billable request is sent during setup.**
+- Existing cloud keys can be reused from the operating system's credential
+  vault and are shown only as **configured**, not as authenticated. Local
+  Markdown memory needs no Obsidian account. Obsidian Sync and Entire session
+  capture remain off until separately authorized.
 
 Managed GitHub and Entire CLI downloads are pinned and checksum verified.
 Failed or interrupted binary promotions restore an executable backup when
