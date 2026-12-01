@@ -14,14 +14,11 @@ def parse():
     parser = argparse.ArgumentParser(prog="amazonia")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "setup", "sandbox-check"):
-        help_text = {"check": "Check Home installation", "setup": "Configure model and connected accounts", "sandbox-check": "Probe the operator-installed Pi sandbox"}
+    for name in ("setup", "sandbox-check"):
+        help_text = {"setup": "Configure accounts and verify Home readiness",
+                     "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    sub.choices["check"].add_argument("--live", action="store_true",
-                                       help="Opt in to a provider connectivity/authentication probe")
-    sub.choices["check"].add_argument("--inference", action="store_true",
-                                       help="Opt in to one potentially billable inference probe; requires --live")
     sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "ssh", "vault", "sandbox"), default=None)
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -66,15 +63,8 @@ def main():
         if args.command == "install":
             from .installation import install
             return install(args.state)
-        if args.command in {"check", "setup", "chat", "sandbox-check", "models", "use-model"}:
-            from .onboarding import check, setup, load_home
-            if args.command == "check":
-                if args.inference:
-                    if not sys.stdin.isatty():
-                        raise Blocked("Potentially billable inference requires interactive approval")
-                    if input("Run one live model inference (may use API credits)? [y/N]: ").strip().lower() not in ("y", "yes"):
-                        raise Blocked("Live inference not authorized")
-                return check(args.state, live=args.live, inference=args.inference)
+        if args.command in {"setup", "chat", "sandbox-check", "models", "use-model"}:
+            from .onboarding import setup, load_home
             if args.command == "sandbox-check":
                 from .sandbox import inspect
                 print(json.dumps(inspect()))
@@ -94,7 +84,11 @@ def main():
                     return setup_vault(args.state)
                 from .account_setup import all_accounts, obsidian, github, entire, summary
                 if args.component == "model":
-                    return setup(args.state)
+                    result = setup(args.state)
+                    if result:
+                        return result
+                    from .onboarding import verify_runtime
+                    return verify_runtime(args.state, probe_provider=True)
                 if args.component == "obsidian":
                     return 0 if obsidian(args.state) in {"local-only", "connected: sync not enabled"} else 1
                 if args.component == "github":
