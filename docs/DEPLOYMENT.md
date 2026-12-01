@@ -13,14 +13,24 @@ SLURM scheduler, but Remote installation then remains unavailable.
 An installation with a SLURM job receipt is **submitted**, not yet certified
 ready; later host status reconciles actual completion.
 
-For local R work, Core proposes a hash-pinned `run_local_r` with script,
-working directory, argv and time limit. The operator authorizes it **once**
-in the trusted terminal; model text cannot authorize local code execution.
-Rscript runs under the Home OS account, not in a container or protected
-sandbox. Do not run untrusted scripts. Credentials matching token/secret
-environment variable names are scrubbed, but arbitrary script access to the
-user filesystem cannot be prevented by this mechanism.
-The output receipt is local; R execution alone never proves scientific QC.
+For trusted local code work, the researcher starts `amazonia chat` in the
+relevant folder (or uses `--workspace /path/to/project`). This grants one
+**session-only, workspace-scoped authority** for a maximum of 12 local actions,
+1,800 seconds reserved time, and 600 seconds per task. Core reasons about the
+request and may propose a generic `run_local_script` or eligible Pi `code_task`.
+The trusted Home control plane executes those scoped operations without another
+per-task approval and retains exact script SHA, argv and outcomes. No natural-
+language phrase/regex selects tools or grants authority. Each session permission
+expires when chat exits and cannot be extended by model/tool output.
+
+Other effects (HPC, software installation, account changes, outside-workspace
+code, publication and scientific acceptance) retain their separate approval
+boundaries. `amazonia chat --read-only` disables automatic local execution.
+Scripts execute with the Home OS user's permissions, **not in an isolated
+sandbox**. The environment forwards only a minimal list of operational variables
+and excludes provider/SSH credentials, but a trusted local script can still
+access the user's files or make network requests under their OS permissions.
+Never run untrusted local scripts. A script receipt is not scientific QC.
 
 
 AMAZONIA uses **one guided setup** instead of a separate general check command:
