@@ -237,10 +237,19 @@ def create_supervisor(model, home, session, checkpointer):
         return review_material(home.store, project, dossier_id, method=method,
                                limit=limit, include_abstracts=include_abstracts)
 
+    permission = getattr(home, "local_work_permission", None)
+    local_scope = (
+        "\nTrusted Home workspace for this chat: " + str(permission.root) +
+        ". The researcher granted a bounded local execution session by launching "
+        "AMAZONIA in this workspace. You may prepare relevant local script and "
+        "coding actions within it without a separate approval; Home enforces "
+        "time, path, action count and privacy constraints."
+        if permission is not None else
+        "\nNo automatic local execution authority in this chat.")
     return create_deep_agent(
         model=model, name="amazonia-core",
         backend=StateBackend(), checkpointer=checkpointer,
-        tools=create_tools(home, actions, session), system_prompt=SYSTEM,
+        tools=create_tools(home, actions, session), system_prompt=SYSTEM + local_scope,
         middleware=[FilesystemMiddleware(backend=StateBackend(), tools=list(CORE_SCRATCH_TOOLS))],
         subagents=[{"name": "scout",
                     "description": "Independent evidence reviewer for new, materially uncertain, "
