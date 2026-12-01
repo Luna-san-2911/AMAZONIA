@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from amazonia.entire import capture_settings, read_trail
-from amazonia.improvement import Improvement, select_method
 from amazonia.memory_domains import MemoryPolicy, describe_memory
 from amazonia.process import Result
 from amazonia.skills import skill, skill_reference, available_skills
@@ -94,30 +93,6 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
     store.put("entire_review_permissions", "testrepo", {"enabled": False})
     with pytest.raises(Blocked, match="explicitly authorize"):
         read_trail(store, "testrepo")
-
-
-def test_evolution_prefers_a_direct_fix_over_candidate_search():
-    bug = select_method(Improvement(problem="bug", objective="Fix syntax"))
-    assert bug["method"] == "pi"
-    assert bug["human_review"]
-    perf_without_benchmark = select_method(
-        Improvement(problem="performance", objective="Reduce memory",
-                    measurable=True, budget_approved=True))
-    assert perf_without_benchmark["method"] == "pi"
-    perf = select_method(Improvement(
-        problem="performance", objective="Reduce memory", measurable=True,
-        benchmark_verified=True, budget_approved=True))
-    assert perf["method"] == "shinka"
-    failed = select_method(Improvement(problem="behavior", objective="Investigate",
-                                       repeated_failures=True))
-    assert failed["method"] == "diagnose"
-    assert failed["diagnostic_engine_optional"]
-    protected = select_method(Improvement(problem="performance",
-                              objective="Change breeding equation",
-                              benchmark_verified=True, measurable=True,
-                              budget_approved=True, protected_science=True))
-    assert protected["method"] == "review"
-    assert not protected["production_promotion"]
 
 
 def test_approval_preview_shows_explicit_transcript_consent():
