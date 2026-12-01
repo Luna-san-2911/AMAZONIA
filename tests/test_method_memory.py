@@ -193,6 +193,9 @@ def test_pi_reuse_is_revision_locked_and_does_not_research_again(tmp_path, monke
     with pytest.raises(Blocked, match="scope"):
         actions.propose("code_task", {**task,
                         "task_id": "mismatch", "method_scope": "diploid Arabidopsis"}, "s")
+    with pytest.raises(Blocked, match="Entire capture is disabled"):
+        actions.propose("code_task", {**task, "task_id": "leaky",
+                        "capture_entire": True}, "s")
     row = get_method(home.store, "blueberry", params["method"])
     key = "m-" + digest(["blueberry", params["method"]])[:40]
     row["reviewed_at"] = time.time() - 90 * 86400
