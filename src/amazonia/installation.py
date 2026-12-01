@@ -151,19 +151,22 @@ def vault_path(state):
     return Path(rec.get("path", Path.home() / "AMAZONIA_Vault")).expanduser().resolve()
 
 
-def setup_vault(state):
+def setup_vault(state, *, show_current=True):
     if not sys.stdin.isatty():
         raise Blocked("Vault setup requires an interactive terminal")
     store = Store(state)
     old = vault_path(state)
     default = (Path.home() / "AMAZONIA_Vault").resolve()
+    if show_current:
+        print("Current Obsidian vault directory: " + str(old))
     if old.name.lower() in {"y", "yes", "n", "no"}:
         print("The current vault path ends in '" + old.name +
               "'. This may have been entered accidentally.")
         print("AMAZONIA will not move or delete any files in that folder.")
-    print("Press Enter to keep the displayed folder, or type 'default' for " + str(default))
+    print("Enter a new folder path, or type 'default' to use " + str(default))
+    print("Press Enter to keep the current vault unchanged.")
     while True:
-        raw = input("Obsidian vault directory [" + str(old) + "]: ").strip().strip('"')
+        raw = input("New Obsidian vault directory: ").strip().strip('"')
         if raw.lower() in {"y", "yes", "n", "no"}:
             print("Please enter a folder path, 'default', or press Enter.")
             continue
@@ -246,7 +249,7 @@ def install(state, *, repository=None):
     if not provision_tests(store):
         print("Docker not running: managed editing is available; offline tests need amazonia setup sandbox.")
     print("Home, Pi, ShinkaEvolve and local Obsidian-compatible memory installed.")
-    print("Run amazonia setup for model credentials; amazonia check reports execution readiness.")
+    print("Run amazonia setup to configure accounts and verify runtime readiness.")
     return 0
 
 
