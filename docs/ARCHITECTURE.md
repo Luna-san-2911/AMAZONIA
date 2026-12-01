@@ -35,13 +35,24 @@ conversation checkpointer.
 
 ## Single user-facing assistant
 
-The user speaks only to AMAZONIA Home. Core selects internal capabilities and
-reports results without requiring the researcher to know about Pi/Scout,
-tool schema names or fingerprints. Existing .R scripts can run locally through
-a hash-pinned, bounded `run_local_r` action using the system Rscript executable.
-It runs with operator permissions after **one** explicit trusted-terminal
-confirmation and **does not** require a Git project or Pi. Code edits, fixes
-and scientific method reviews continue through the existing internal agents.
+The user speaks only to AMAZONIA Home. Core reasons about the user's request,
+selects internal capabilities, and reports results without requiring the
+researcher to understand Pi/Scout or action schemas. **No natural-language
+regex/keyword router** chooses the worker. A user-launched chat grants a
+finite, *session-only* local-work authority in its current directory or an
+explicit `--workspace` directory. Existing R, Python, Julia and shell scripts
+can run through the generic `run_local_script` capability with a pinned
+script SHA, interpreter, working directory and runtime. Eligible Pi coding
+operations can also use the existing session authority. Those bounded local
+actions **do not require a repetitive per-task approval**. Home validates
+action scope, task/time budget, and protected paths deterministically; Core
+still chooses the task based on semantic reasoning. Other side effects retain
+their separate approval and scientific-QC safeguards.
+
+Trusted local scripts execute with the operator's OS privileges, not an OS
+sandbox. `--read-only` disables automatic local operations. Remote campaigns,
+publication, external account changes and new trust scope are never authorized
+by arbitrary model output or retrieved files.
 
 The `amazonia ssh` command establishes a verified key-only SSH connection and,
 when SLURM and explicitly approved project roots/resources are present, stages
