@@ -50,7 +50,7 @@ For example:
 - "Check my cluster job and recover it within its approved limits."
 - "Remember this decision for my blueberry project."
 
-Speak directly to AMAZONIA; you do not need to know which internal agent or tool does the work. A local R script runs directly through the existing approved execution path (no Git repository or Pi setup required). Real-world actions require **one clear confirmation** in your terminal, after AMAZONIA shows the target, limits and risks. A script runs under your Windows/Linux account and may change files; it is not a sandbox. Actual results and errors are reported, not invented.
+Speak directly to AMAZONIA; you don't need to know which internal agent does the work. **Core reasons about your request** and selects the appropriate capability—there is no keyword/regex intent router. In `amazonia chat`, the current directory is a **trusted local workspace** for that session; you can specify another with `--workspace PATH`. Local R, Python, Julia and shell scripts and eligible Pi coding tasks run within its fixed time/task limits **without repeated per-task approvals**. Other effects, including remote cluster submissions and software installation, still require separately reviewed authority. Local scripts run with your OS user permissions, **not** in an operating-system sandbox: keep untrusted scripts out of trusted workspaces. Use `amazonia chat --read-only` to disable automatic local execution.
 
 ## How Obsidian memory works
 
@@ -98,7 +98,9 @@ Run these using your system's AMAZONIA executable (the same one used for `chat` 
 |---|---|
 | `amazonia setup` | Configure accounts, choose the Obsidian vault and verify Home |
 | `amazonia ssh` | Connect to an SSH host and install its approved HPC Remote |
-| `amazonia chat` | Ask AMAZONIA to perform your work |
+| `amazonia chat` | Ask AMAZONIA to perform work within the current trusted directory |
+| `amazonia chat --workspace PATH` | Use a chosen local project directory for session-scoped work |
+| `amazonia chat --read-only` | Chat without automatic local code execution |
 
 Run `amazonia ssh` once from your Home terminal. Provide the SSH hostname, username and path to an existing private key. AMAZONIA verifies the server using your **previously trusted `known_hosts`**, then asks for an existing remote project directory and approved SLURM partition/resource limits before submitting the pinned Remote installer on a compute node. This setup is **SSH key-only**; Duo support is deferred. An installation submitted to SLURM is not called ready until its completion is independently verified. The host configuration is saved locally and summarized in the private Obsidian vault, **never the private key itself**. Docker is optional for local isolated Pi code tests.
 
