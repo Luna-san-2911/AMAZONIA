@@ -92,9 +92,9 @@ def test_switch_cloud_model_keeps_provider_and_file_secret_free(tmp_path, monkey
     assert read_json(config_path(tmp_path)) == {"model": "ollama-cloud:gpt-oss:120b"}
     assert "secret" not in config_path(tmp_path).read_text()
 
-def test_ollama_model_check_local_is_offline(tmp_path, monkeypatch, capsys):
+def test_ollama_setup_verification_local_is_offline(tmp_path, monkeypatch, capsys):
     from amazonia.storage import write_json
-    from amazonia.onboarding import check
+    from amazonia.onboarding import verify_runtime
     write_json(config_path(tmp_path), {"model": "ollama-local:llama3.2"})
     monkeypatch.setenv("OLLAMA_API_KEY", "")
     import amazonia.onboarding as onboarding
@@ -106,8 +106,9 @@ def test_ollama_model_check_local_is_offline(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("amazonia.installation.component_status",
                         lambda state: {"Pi": "installed", "ShinkaEvolve": "installed",
                                        "Obsidian vault": str(tmp_path)})
-    assert check(tmp_path) == 0
-    assert "does not require an API key" in capsys.readouterr().out
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: tmp_path)
+    assert verify_runtime(tmp_path, probe_provider=False) == 0
+    assert "no API key required" in capsys.readouterr().out
 
 def test_existing_provider_adapter_uses_keyring_for_api_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
