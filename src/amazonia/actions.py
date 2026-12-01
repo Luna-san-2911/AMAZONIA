@@ -18,7 +18,7 @@ ACTIONS = {
     "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
     "code_task", "test_worktree", "preview_worktree", "publish_worktree", "install_software",
-    "search_literature", "search_repositories", "research_dossier", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
+    "search_literature", "search_repositories", "research_dossier", "record_method", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
 }
 
@@ -64,7 +64,18 @@ class Actions:
             if set(parameters) != {"recipe"}:
                 raise ValueError("Local software installation requires exactly one recipe")
             parameters = {"recipe": normalize(parameters["recipe"])}
+        elif action == "record_method":
+            from .method_memory import validate_method_request
+            parameters = validate_method_request(self.store, parameters)
         elif action == "code_task":
+            if "method" in parameters:
+                from .method_memory import reusable_method, scope_applies
+                project = ident(parameters["project"])
+                selected = reusable_method(self.store, project, ident(parameters["method"]),
+                                           parameters.get("method_revision", ""))
+                if not scope_applies(selected["scope"], parameters.get("method_scope", "")):
+                    raise Blocked("Method applicability must match the explicitly approved scope")
+                parameters = {**parameters, "method_revision": selected["revision"]}
             for name in ("write", "capture_entire"):
                 if name in parameters and type(parameters[name]) is not bool:
                     raise ValueError(name + " must be an explicit boolean")
@@ -244,9 +255,32 @@ class Actions:
         if action == "install_software":
             from .software import install
             return install(self.store, p["recipe"])
+        if action == "record_method":
+            from .method_memory import record_method
+            return record_method(self.store, self.home.vault.root, **p)
         if action == "code_task":
             from .skills import skill, preferences
             task = dict(p)
+            method_name = task.pop("method", "")
+            if method_name:
+                from .method_memory import reusable_method, scope_applies
+                method_scope = task.pop("method_scope")
+                method_revision = task.pop("method_revision")
+                selected_method = reusable_method(self.store, task["project"], method_name,
+                                                  method_revision)
+                if not scope_applies(selected_method["scope"], method_scope):
+                    raise Blocked("Method scope changed after approval")
+                task["objective"] += (
+                    "\n\nApproved reusable scientific method (reference, not QC):\n"
+                    + "Method: " + selected_method["method"]
+                    + "\nScope: " + selected_method["scope"]
+                    + "\nProcedure: " + selected_method["procedure"]
+                    + "\nLimitations: " + selected_method["limitations"]
+                    + "\nSource dossier: " + selected_method["source_dossier"]
+                    + "\nScientific validation remains independent; do not infer applicability beyond scope.")
+            else:
+                task.pop("method_scope", None)
+                task.pop("method_revision", None)
             selected = task.pop("skills", [])
             if not isinstance(selected, list) or len(selected) > 5:
                 raise ValueError("Select at most five relevant skills")
