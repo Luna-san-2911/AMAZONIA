@@ -6,7 +6,6 @@ persisted, approved contracts and explicit accounting evidence.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import time
@@ -19,7 +18,7 @@ from .discovery import compute_only, refresh
 from .memory import acknowledge
 from .models import Campaign, Resources
 from .slurm import Slurm, job_id, write_script
-from .storage import Blocked, Store, digest, ident, lock, read_json, write_json
+from .storage import Blocked, Store, digest, ident, read_json
 from .remote_transport import Host, Remote, absolute_posix, ssh
 
 
