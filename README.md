@@ -34,7 +34,7 @@ python3.12 -m venv .amazonia-home
 ./.amazonia-home/bin/amazonia chat
 ```
 
-On Ubuntu, install Python 3.12 and its `venv` package first. The `install` command prepares the agent components (including Pi and ShinkaEvolve) and a local memory vault. `setup` asks you to choose a model and can offer optional GitHub, Obsidian Headless and Entire CLI installation. You approve each external account connection.
+On Ubuntu, install Python 3.12 and its `venv` package first. The `install` command prepares the agent components (including Pi and ShinkaEvolve) and a local memory vault. `setup` shows your current Obsidian vault path before offering to change it, configures your AI model, and offers optional GitHub, Obsidian Headless and Entire CLI connections. It also verifies runtime readiness and performs a read-only model connectivity probe without sending a billable inference request. You approve each external account connection.
 
 Already installed? Run `git pull origin main` and reinstall with the same `pip install -e ".[agents]"` command to update.
 
@@ -94,11 +94,8 @@ Run these using your system's AMAZONIA executable (the same one used for `chat` 
 
 | Command | Purpose |
 |---|---|
-| `amazonia setup` | Guided configuration |
-| `amazonia setup vault` | Choose your local notes folder |
-| `amazonia check` | Offline installation checks |
-| `amazonia check --live` | Optional provider connectivity check |
-| `amazonia check --live --inference` | One confirmed, potentially billable inference test |
+| `amazonia setup` | Guided configuration and automatic runtime verification |
+| `amazonia setup vault` | Display and optionally change your vault location without moving data |
 | `amazonia chat` | Start a conversation |
 
 For a cluster connection, start chat and type `/ssh-setup`. Confirm the cluster's official SSH host key and use your own authorized SSH key; Duo approval is supported when required. Docker is optional for local isolated code tests, but is needed for those tests.

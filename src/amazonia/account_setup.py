@@ -120,8 +120,10 @@ def obsidian(state, *, interactive=True):
     if interactive:
         _interactive()
     from .installation import setup_vault, vault_path
-    if interactive and _yes("Choose or change the local Obsidian vault directory?"):
-        setup_vault(state)
+    current = vault_path(state)
+    print("Current Obsidian vault directory: " + str(current))
+    if interactive and _yes("Change this vault directory?"):
+        setup_vault(state, show_current=False)
     path = vault_path(state)
     if not path.is_dir():
         print("Obsidian: local vault missing. Run amazonia install or setup vault.")
@@ -212,7 +214,7 @@ def all_accounts(state):
     change_model = not selected or _yes("Change the AI provider/model?")
     try:
         if change_model:
-            print("\n[1/4] AI provider")
+            print("\n[1/5] AI provider")
             setup_model(state)
             steps["AI provider"] = "configured"
         else:
@@ -227,17 +229,17 @@ def all_accounts(state):
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["AI provider"] = "pending: " + str(exc)
         print("AI provider setup incomplete; continuing with optional accounts.")
-    print("\n[2/4] Obsidian")
+    print("\n[2/5] Obsidian")
     try:
         steps["Obsidian"] = obsidian(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["Obsidian"] = "pending: " + str(exc)
-    print("\n[3/4] GitHub")
+    print("\n[3/5] GitHub")
     try:
         steps["GitHub"] = github(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["GitHub"] = "pending: " + str(exc)
-    print("\n[4/4] Entire")
+    print("\n[4/5] Entire")
     try:
         steps["Entire"] = entire(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -245,7 +247,17 @@ def all_accounts(state):
     print("\nSetup summary:")
     for name, status in steps.items():
         print("  " + name + ": " + status)
-    print("Run 'amazonia check' to verify the installed runtime.")
-    print("Optional live probes: amazonia check --live (read-only);")
-    print("amazonia check --live --inference (one potentially billable request).")
-    return 0
+    print("\n[5/5] Runtime verification")
+    # All essential offline checks and one read-only provider probe happen
+    # inside setup. Never make an inference request or spend model credits.
+    from .onboarding import verify_runtime
+    try:
+        ready = verify_runtime(state, probe_provider=True)
+    except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+        print("FAIL  Runtime validation could not complete: " + str(exc))
+        ready = 1
+    if ready:
+        print("Setup needs attention. Existing vaults and account settings were preserved.")
+    else:
+        print("Setup complete. Start AMAZONIA with: amazonia chat")
+    return ready

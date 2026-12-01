@@ -1,17 +1,16 @@
-"""Home-only provider setup and offline diagnostics (no paid API calls)."""
+"""Home model setup and internal readiness checks (no billable inference)."""
 from __future__ import annotations
 
 import getpass
 import importlib
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 from .providers import KEYS, PROVIDERS, available_models, parse_model, read_credential, save_credential
-from .storage import atomic_bytes, read_json, write_json, Blocked
+from .storage import read_json, write_json, Blocked
 
 def config_path(state):
     return Path(state).expanduser() / "home-config.json"
@@ -109,7 +108,7 @@ def setup(state):
     parse_model(selected)
     write_json(path, {"model": selected})
     print(f"Default model saved: {selected}")
-    print("Run amazonia check; API authentication and inference were not tested.")
+    print("Credentials are configured; guided setup will verify runtime and read-only connectivity.")
     return 0
 
 def model_list(state, provider=None):
@@ -162,82 +161,104 @@ def installation_identity():
     return installed, revision or "not available (packaged or non-Git installation)"
 
 
-def check(state, model=None, *, live=False, inference=False):
-    if inference and not live:
-        raise Blocked("Inference verification requires --live and explicit consent.")
-    selected = load_home(state, model)
+def verify_runtime(state, *, probe_provider=True) -> int:
+    """Verify runtime readiness as part of setup, never as an extra CLI command.
+
+    Tests installed components, credentials, imports and package compatibility.
+    A bounded provider probe is read-only and optional; it never calls a model,
+    spends inference credits, enables synchronization, or captures Pi sessions.
+    A network outage is reported as uncertainty, not as proof of bad credentials.
+    """
     version, revision = installation_identity()
-    print(f"INFO  AMAZONIA installed version: {version}")
-    print(f"INFO  Source revision: {revision}")
-    print(f"INFO  Python executable: {sys.executable}")
+    print("INFO  AMAZONIA version: " + version + " (source " + revision + ")")
+    print("INFO  Python: " + sys.executable)
     failures = []
-    for name in ("deepagents", "langgraph.checkpoint.sqlite"):
-        try:
-            importlib.import_module(name)
-            print(f"PASS  {name}")
-        except ImportError:
-            failures.append(name)
-            print(f"FAIL  {name}")
+
+    def outcome(label, ready, detail=""):
+        print(("PASS  " if ready else "FAIL  ") + label
+              + (": " + detail if detail else ""))
+        if not ready:
+            failures.append(label)
+
+    selected = None
+    provider = None
+    credentials_ready = False
     try:
-        provider, _ = parse_model(selected)
-    except Blocked:
-        provider = None
+        selected = load_home(state)
+        if selected:
+            provider, _ = parse_model(selected)
+    except (Blocked, ValueError) as exc:
+        print("FAIL  Model selection: " + str(exc))
         failures.append("model")
-        print("FAIL  Choose a model with amazonia setup")
+    if provider is None:
+        if not selected:
+            outcome("AI provider", False, "choose a model in guided setup")
+    else:
+        outcome("AI provider", True, selected)
+
+    requirements = ["deepagents", "langgraph.checkpoint.sqlite"]
     if provider:
-        module = "langchain_anthropic" if provider == "anthropic" else "langchain_openai"
+        requirements.append("langchain_anthropic" if provider == "anthropic"
+                            else "langchain_openai")
+    for module in requirements:
         try:
             importlib.import_module(module)
-            print(f"PASS  {module}")
-        except ImportError:
-            failures.append(module)
-            print(f"FAIL  {module}")
+            outcome("Python dependency " + module, True)
+        except (ImportError, OSError) as exc:
+            outcome("Python dependency " + module, False, type(exc).__name__)
+
+    if provider:
         key = KEYS.get(provider)
-        if provider == "ollama-local":
-            print("PASS  Local Ollama does not require an API key (server not contacted)")
-        elif key and (read_credential(provider) or (config_path(state).parent / (key + ".secret")).exists()):
-            print(f"PASS  {key} configured (not authenticated)")
+        if key is None:
+            credentials_ready = True
+            print("PASS  Local Ollama: no API key required")
         else:
-            failures.append("model credentials")
-            print("FAIL  Model API key missing; run amazonia setup")
-    for exe in ("git", "ssh"):
-        if not shutil.which(exe):
-            failures.append(exe)
-            print(f"FAIL  {exe}")
-        else:
-            print(f"PASS  {exe}")
-    for exe in ("pi", "conda", "mamba", "apptainer", "singularity", "docker", "ollama"):
-        print(f"INFO  {exe}: {'available' if shutil.which(exe) else 'not on PATH'}")
-    for name in ("AMAZONIA_PI_SANDBOX", "AMAZONIA_EVOLUTION_SANDBOX"):
-        print(f"INFO  {name}: {'configured, not certified' if os.environ.get(name) else 'not configured'}")
-    try:
-        result = subprocess.run([sys.executable, "-m", "pip", "check"],
-                                capture_output=True, text=True, timeout=60)
-        pip_ok = result.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        pip_ok = False
-    if not pip_ok:
-        failures.append("pip check")
-    print("PASS  pip check" if pip_ok else "FAIL  pip check")
-    from .installation import component_status
-    for component, status in component_status(state).items():
-        missing = status.startswith("missing") and component in {"Pi", "ShinkaEvolve", "Obsidian vault"}
-        if missing:
-            failures.append(component)
-        print(f"{'FAIL' if missing else 'INFO'}  {component}: {status}")
-    if live:
-        if not selected:
-            failures.append("live model")
-            print("FAIL  Cannot verify provider without a selected model")
-        else:
-            from .live_check import verify_model
-            try:
-                result = verify_model(selected, inference=inference)
-                prefix = "INFO" if selected.startswith("ollama-cloud:") and not inference else "PASS"
-                print(prefix + "  " + result)
-            except Blocked as exc:
-                failures.append("live model")
-                print("FAIL  " + str(exc))
+            # Never display secret values, even in debugging output.
+            legacy = config_path(state).parent / (key + ".secret")
+            credentials_ready = bool(read_credential(provider) or legacy.is_file())
+            outcome("Model credentials", credentials_ready,
+                    "configured, not authenticated" if credentials_ready
+                    else "missing; re-run guided setup")
+
+    outcome("Git executable", shutil.which("git") is not None,
+            "needed for Pi development work")
+    if shutil.which("ssh"):
+        print("PASS  SSH executable")
     else:
-        print("Offline only; cloud credentials, local server, tool support, and HPC unverified.")
-    return int(bool(failures))
+        print("INFO  SSH executable not found; HPC connection is unavailable until configured")
+
+    try:
+        completed = subprocess.run([sys.executable, "-m", "pip", "check"],
+                                   capture_output=True, text=True,
+                                   timeout=60, check=False)
+        pip_ready = completed.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        pip_ready = False
+    outcome("Python package compatibility", pip_ready)
+
+    from .installation import component_status, vault_path
+    statuses = component_status(state)
+    for name in ("Pi", "ShinkaEvolve"):
+        status = statuses.get(name, "missing")
+        outcome(name, status == "installed", status)
+    vault = vault_path(state)
+    outcome("Obsidian local vault", vault.is_dir(), str(vault))
+    print("INFO  Isolated offline tests: " + statuses.get("Offline tests", "not checked"))
+    print("INFO  Entire session capture and Obsidian Sync remain opt-in.")
+
+    if provider and credentials_ready and probe_provider:
+        from .live_check import verify_model
+        try:
+            result = verify_model(selected, inference=False)
+            print("INFO  Provider connectivity: " + result)
+        except (Blocked, ValueError) as exc:
+            print("WARN  Provider connectivity not verified: " + str(exc))
+            print("      Local configuration is preserved; retry setup when connectivity returns.")
+    elif provider:
+        print("INFO  Provider connectivity not tested.")
+
+    if failures:
+        print("FAIL  Setup verification: " + ", ".join(failures))
+        return 1
+    print("PASS  Core runtime ready. No billable model inference was sent.")
+    return 0
