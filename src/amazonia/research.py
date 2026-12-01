@@ -103,3 +103,66 @@ def summary(store: Store, project: str):
     return [{k: item[k] for k in ("id", "status", "novelty", "observed_at")}
             for item in store.items("research_dossiers")
             if item["request"]["project"] == project]
+
+
+def review_material(store: Store, project: str, dossier_id: str,
+                    *, method: str = "", limit: int = 8,
+                    include_abstracts: bool = False) -> dict:
+    """Bounded, read-only evidence packet for Scout, never a live web search.
+
+    A dossier is a recorded metadata search, not independently reviewed primary
+    literature. This function exposes DOI/URLs and limitations so Scout can
+    compare the supplied evidence without giving the subagent network or write
+    authority. A different project's dossier is never disclosed.
+    """
+    ident(project)
+    ident(dossier_id)
+    if type(limit) is not int or not 1 <= limit <= 12:
+        raise ValueError("Review at most 12 preapproved source records")
+    if type(include_abstracts) is not bool:
+        raise ValueError("Abstract review toggle must be a boolean")
+    row = store.get("research_dossiers", dossier_id)
+    if not isinstance(row, dict) or row.get("request", {}).get("project") != project:
+        raise Blocked("Unknown approved dossier in this project")
+    entries = []
+    for source in row.get("records", [])[:limit]:
+        if not isinstance(source, dict):
+            continue
+        entry = {
+            "title": str(source.get("title") or "")[:200],
+            "doi": str(source.get("doi") or "")[:100],
+            "url": str(source.get("url") or "")[:250],
+            "year": source.get("year"),
+            "source": source.get("source"),
+            "found_in_queries": source.get("found_in_queries", [])[:5],
+        }
+        if include_abstracts:
+            entry["abstract_excerpt"] = str(source.get("abstract") or "")[:1200]
+        entries.append(entry)
+    request = row["request"]
+    result = {
+        "project": project,
+        "dossier_id": dossier_id,
+        "question": request.get("question", "")[:1000],
+        "scope": request.get("scope", "")[:600],
+        "queries": request.get("queries", [])[:5],
+        "observed_at": row.get("observed_at"),
+        "status": row.get("status"),
+        "scientific_validation": row.get("scientific_validation", "pending"),
+        "novelty": "undetermined",
+        "errors": row.get("errors", [])[:10],
+        "sources": entries,
+        "total_sources": len(row.get("records", [])),
+        "returned_sources": len(entries),
+        "limitations": "Metadata and bibliographic records only. No independent full-text verification. An old dossier is not a live search. For new literature Core must obtain terminal approval.",
+    }
+    if method:
+        from .method_memory import get_method
+        entry = get_method(store, project, ident(method))
+        if entry["source_dossier"] != dossier_id:
+            raise Blocked("Selected method does not cite the supplied scoped dossier")
+        result["method"] = {k: entry[k] for k in (
+            "method", "revision", "scope", "procedure", "limitations",
+            "state", "review_due", "review_due_at", "reuse_allowed",
+            "scientifically_validated")}
+    return result

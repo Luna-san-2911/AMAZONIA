@@ -66,6 +66,15 @@ AMAZONIA_Vault/
             └── Status.md  # generated project progress and evidence references
 ```
 
+**Scientific method reuse:** Scout can independently review an approved literature
+dossier when a method is new, outside its known organism/ploidy scope, or due
+for review. Once the researcher has approved a scoped method and Pi has
+independently passing code tests, Core can reuse its pinned revision without
+searching the same literature again. Method notes remain in Obsidian, not in
+GitHub or Entire. New internet searches require explicit terminal approval;
+there is no always-on literature monitor. Passing technical tests never
+constitutes scientific validation.
+
 **When is it used?**
 
 - **Remember:** When you approve saving a useful project observation or decision, AMAZONIA creates a note under `Observations/`.

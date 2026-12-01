@@ -59,6 +59,30 @@ validation; these are safety checks, not conversational reasoning. SSH
 keyboard-interactive authentication always presents the server challenge to
 the operator, rather than guessing Duo menu options from text.
 
+## Scout evidence and method reuse
+
+Core remains the only scientific supervisor. Scout is an optional independent
+reviewer for new biology, changed species/ploidy, consequential methodological
+choices and overdue evidence. It has **one** custom tool:
+`review_evidence`, which reads a single previously authorized, project-scoped
+research dossier (and optional registered method); its two virtual scratch
+tools remain read-only. It cannot browse, install, run code, modify scientific
+memory or approve actions.
+
+For fresh external evidence, Core uses the existing immutable, terminal-
+approved `research_dossier`, `search_literature` or `search_repositories`
+actions, then asks Scout to review the returned sources. No always-on polling
+or independent Scout search scheduler is introduced.
+
+Methods can be registered using the existing `propose` tool's
+`record_method` action. Home stores versioned methods in its private Store
+and a project-specific Obsidian `Methods/` note, never the coding repo or
+Entire. Only records with a project-matched passed Pi test, current dossier
+and precise applicability may be referenced through a revision-pinned Pi
+`code_task`. The technical test and bibliographic metadata are **not**
+independent biological validation. A stale or mismatched record is blocked
+until a fresh scientific review and explicit approval.
+
 ## Task-dependent agent scaling
 
 Sequential stateful coding -> one Code instance; established scheduler checks

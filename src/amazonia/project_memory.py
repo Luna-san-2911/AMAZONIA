@@ -30,7 +30,7 @@ def action_scope(store: Store, action: str, parameters: dict) -> tuple[str, str]
     """Derive project and retry scope from durable, approved identifiers."""
     if action == "register_project":
         return ident(parameters["project"]), "project:" + ident(parameters["project"])
-    if action in {"remember", "research_dossier", "code_task", "register_remote_project"}:
+    if action in {"remember", "research_dossier", "record_method", "code_task", "register_remote_project"}:
         project = ident(parameters["project"])
         if action == "code_task":
             return project, "code:" + ident(parameters["task_id"])
@@ -207,6 +207,7 @@ def track_action(home, proposal: dict) -> dict | None:
         "register_remote_project": ("project", "registered"),
         "remember": ("decision", "saved"),
         "research_dossier": ("research", "collected"),
+        "record_method": ("research", "saved"),
         "submit_campaign": ("campaign", "submitted"),
         "resume_campaign": ("campaign", "submitted"),
         "pause_campaign": ("campaign", "observed"),
@@ -305,6 +306,17 @@ def brief(store: Store, project: str, *, limit: int = BRIEF_CHARS) -> str:
         label = "independently verified" if event["independently_verified"] else "not scientific QC"
         lines.append("Event: " + event["kind"] + "/" + event["outcome"] + " " +
                      event["scope"] + " [" + label + ", " + event["source"] + "]")
+    # A tiny method index helps Core reuse approved work without loading
+    # complete literature or private Obsidian notes into every conversation.
+    from .method_memory import list_methods
+    methods = list_methods(store, project)[:4]
+    if methods:
+        summary = ", ".join(
+            item["method"] + "=" + (
+                "current" if item["reuse_allowed"]
+                else "recheck" if item["review_due"] else "candidate")
+            for item in methods)
+        lines.append("Method index (scope/revision must be checked): " + summary)
     for lesson in reversed(row.get("lessons", [])[-2:]):
         lines.append("Lesson: " + lesson["scope"] +
                      " had repeated failures then an independently verified recovery; "

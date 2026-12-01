@@ -94,6 +94,28 @@ External integrations and privacy settings are opt-in. Native Entire capture
 requires real CLI credentials and sandbox verification, not just mirroring
 the GitHub repository to entire.com.
 
+## Scientific methods and Scout freshness
+
+Home stores approved scientific methods in
+`Projects/<project>/Methods/<method>-<revision>.md`, together with small
+private Store records. Each captures exact species/ploidy/data applicability,
+reviewed procedure, limitations, source dossier, review interval, and optional
+independently passing Pi-test receipt. Records without verified technical
+execution remain candidates. A tested record may be reused by Pi only when
+Core supplies an exact applicability scope and locked current revision,
+and the underlying literature review has not expired.
+
+Scout reviews a bounded, read-only packet from an existing approved dossier.
+Scout cannot initiate arbitrary web searches or update the vault; Core
+requests a new, explicitly approved search when evidence is missing, stale,
+or materially changed. These checks are **on demand** when needed, not a
+background literature-monitoring service. Bibliographic metadata and test
+results do not replace scientific QC or researcher acceptance.
+
+Scientific notes and method history stay local in Home/Obsidian; they are not
+automatically copied to the Git repo, Entire, or remote clusters. Entire is
+still opt-in for native Pi development troubleshooting only.
+
 ## Monitoring and policy integrity
 
 Entire CLI supports agent session capture for **supported coding harnesses**
