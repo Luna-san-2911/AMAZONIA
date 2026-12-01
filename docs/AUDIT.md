@@ -46,7 +46,7 @@ simulated-test record, **not** evidence of live deployment certification.
 
 ## Release decision
 
-PR #1 can be reviewed as preproduction source code after the final current-head
-GitHub Actions result is successful. That is distinct from authorization to run
+The current reviewed source can be considered preproduction only after its
+exact-commit GitHub Actions run is successful. That is distinct from authorization to run
 unattended scientific campaigns on institutional HPC. Production readiness
 requires the external acceptance checks above.
