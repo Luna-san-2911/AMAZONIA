@@ -1,0 +1,225 @@
+"""One key-only SSH onboarding command for Home and a scheduled Remote branch.
+
+The operator provides hostname, username and an existing private-key *path*.
+The SSH server key must already match a verified known_hosts entry. The
+scientific Remote needs an explicitly approved SLURM partition, project root
+and site resource ceilings; these are never guessed from hostname or hardware.
+No Duo/password flow, login-node installation, hidden sudo, or raw SSH agent
+shell is added by this command.
+"""
+from __future__ import annotations
+
+import getpass
+import re
+import sys
+from dataclasses import asdict
+from pathlib import Path, PurePosixPath
+
+from .bootstrap_package import source_checkout
+from .home import Home
+from .installation import vault_path
+from .models import Resources
+from .process import checked
+from .remote import Host, absolute_posix
+from .ssh_sessions import SSHProfile
+from .storage import Blocked, Store, digest, ident
+
+
+def _answer(message: str, default: str = "") -> str:
+    value = input(message + (f" [{default}]" if default else "") + ": ").strip()
+    return value or default
+
+
+def _positive(label: str, default: int, max_value: int) -> int:
+    raw = _answer(label, str(default))
+    try:
+        value = int(raw)
+    except ValueError:
+        raise Blocked(label + " must be an integer") from None
+    if not 1 <= value <= max_value:
+        raise Blocked(label + f" must be between 1 and {max_value}")
+    return value
+
+
+def _confirm(question: str) -> bool:
+    return input(question + " [y/N]: ").strip().lower() in {"y", "yes"}
+
+
+def _local_checkout() -> tuple[Path, str]:
+    """Never build the Remote from uncommitted or a foreign Git source."""
+    root = Path.cwd().resolve()
+    candidate = source_checkout(str(root))
+    checkout = Path(candidate)
+    revision = checked(["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                       timeout=20).strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise Blocked("Cannot identify a pinned AMAZONIA Git commit")
+    return checkout, revision
+
+
+def _save_profile(store: Store, profile: SSHProfile) -> None:
+    current = store.get("ssh_profiles", profile.alias)
+    record = asdict(profile)
+    if current and current != record:
+        if any(row.get("host", {}).get("ssh_alias") == profile.alias
+               for row in store.items("hosts")):
+            raise Blocked("SSH alias belongs to a registered Remote; migrate explicitly")
+        if not _confirm("Replace the existing connection settings for " + profile.alias + "?"):
+            raise Blocked("Connection profile unchanged")
+    if not current or current != record:
+        store.put("ssh_profiles", profile.alias, record)
+
+
+def _record_connection(home: Home, profile: SSHProfile, *, status: str,
+                       remote_root: str = "", revision: str = "",
+                       job_id: str = "") -> None:
+    """Keep metadata in local technical memory and a private Obsidian note.
+
+    Never persist the private key bytes, local key path, passphrase,
+    credentials or raw host terminal output in the vault.
+    """
+    identity = ["ssh", profile.alias, profile.hostname, profile.username,
+                profile.port, status, remote_root, revision, job_id]
+    text = "\n".join([
+        "SSH connection: " + profile.alias,
+        "Hostname: " + profile.hostname,
+        "Remote username: " + profile.username,
+        "SSH port: " + str(profile.port),
+        "Authentication: existing operator-owned SSH key (no key material saved).",
+        "Host-key trust: verified via the user's known_hosts during connection.",
+        "Remote branch status: " + status,
+        "Remote installation directory: " + (remote_root or "not configured"),
+        "Pinned AMAZONIA Git revision: " + (revision or "not configured"),
+        "Bootstrap Slurm job: " + (job_id or "not submitted"),
+        "Status is an observation, not proof of installation or scientific validation.",
+    ])
+    home.vault.import_update({
+        "id": "ssh-" + digest(identity)[:40], "project": "infrastructure",
+        "source": "operator_verified_ssh",
+        "text": text,
+    })
+
+
+def _profile_from_terminal() -> SSHProfile:
+    hostname = _answer("SSH hostname (cluster login host)")
+    username = _answer("SSH username", getpass.getuser())
+    default_key = str(Path.home() / ".ssh" / "id_ed25519")
+    key = Path(_answer("Existing private key file", default_key).strip('"')).expanduser()
+    if not key.is_absolute() or key.is_symlink() or not key.is_file() or key.name.endswith(".pub"):
+        raise Blocked("Select an existing absolute private-key file path (not a .pub file)")
+    port = _positive("SSH port", 22, 65535)
+    suggested_alias = re.sub(r"[^a-zA-Z0-9_.-]", "-", hostname)[:70]
+    alias = ident(_answer("Connection name", suggested_alias))
+    # Key authentication only. Duo/keyboard-interactive is intentionally not
+    # available in the new public onboarding command.
+    return SSHProfile(alias, hostname, username, str(key.resolve()), "key", port)
+
+
+def _read_remote(home: Home, alias: str, argv: list[str], *, label: str) -> str:
+    reply = home.ssh_sessions.request(alias, argv, timeout=30)
+    if reply.code:
+        raise Blocked(label + " could not be verified on the remote host")
+    return reply.stdout.strip()
+
+
+def _installation_contract(home: Home, alias: str, remote_home: str) -> dict:
+    import pprint
+    raw = _read_remote(home, alias, ["sinfo", "-h", "-o", "%P"],
+                       label="SLURM partition inventory")
+    partitions = sorted(set(p.rstrip("*") for p in raw.splitlines() if p.strip()))
+    if not partitions:
+        raise Blocked("No SLURM partitions were reported; cannot install a compute-node Remote")
+    print("Available SLURM partitions: " + ", ".join(partitions[:25]))
+    partition = ident(_answer("Partition for Remote installation", partitions[0]))
+    if partition not in partitions:
+        raise Blocked("Choose a partition confirmed by the remote scheduler")
+    account = _answer("SLURM account (Enter for site default)")
+    qos = _answer("SLURM QoS (Enter for site default)")
+    if account:
+        ident(account)
+    if qos:
+        ident(qos)
+    project_root = absolute_posix(_answer("Authorized remote project directory (absolute POSIX path)"))
+    remote_root = absolute_posix(_answer(
+        "Remote installation directory", str(PurePosixPath(remote_home) / ".amazonia-remote")))
+    if (project_root == remote_root or PurePosixPath(project_root) in PurePosixPath(remote_root).parents
+            or PurePosixPath(remote_root) in PurePosixPath(project_root).parents):
+        raise Blocked("Remote installation and scientific project directories must be separate")
+    _read_remote(home, alias, ["test", "-d", project_root], label="Project directory")
+
+    print("Enter the site-approved limits for AMAZONIA jobs on this partition.")
+    print("Do not enter limits higher than your institution authorizes.")
+    maximum_cpus = _positive("Maximum CPUs per job", 4, 1024)
+    maximum_memory = _positive("Maximum memory per job (MB)", 8192, 16_000_000)
+    maximum_minutes = _positive("Maximum walltime per job (minutes)", 120, 100_000)
+    maximum_gpus = _answer("Maximum GPUs per job", "0")
+    try:
+        gpus = int(maximum_gpus)
+    except ValueError:
+        raise Blocked("GPU limit must be an integer") from None
+    if not 0 <= gpus <= 256:
+        raise Blocked("GPU ceiling must be between 0 and 256")
+    # Reserve a small CPU-only allocation for the Remote installation.
+    resources = Resources(partition, 1, min(maximum_memory, 2048),
+                          min(maximum_minutes, 30), account=account, qos=qos)
+    policy = {"partitions": {partition: {
+        "cpus": maximum_cpus, "memory_mb": maximum_memory,
+        "minutes": maximum_minutes, "gpus": gpus,
+        "accounts": [account], "qos": [qos]}}}
+    return {"project_root": project_root, "remote_root": remote_root,
+            "resources": resources, "policy": policy}
+
+
+def setup_remote(state: Path) -> int:
+    """Connect, register Home SSH metadata, and submit a reviewed Remote install."""
+    if not sys.stdin.isatty():
+        raise Blocked("Run amazonia ssh from your own interactive terminal")
+    from .storage import Store
+    home = Home(Path(state), vault_path(state))
+    try:
+        print("\nAMAZONIA — SSH connection (SSH-key authentication only)")
+        profile = _profile_from_terminal()
+        _save_profile(home.store, profile)
+        print("Verifying the SSH host key against your existing known_hosts.")
+        home.ssh_sessions.connect(profile.alias)
+        print("PASS  SSH identity and user verified: " + profile.alias)
+        # The SSH profile is durable, but research memory is added only after
+        # a real, verified connection, not on an attempted login.
+        _record_connection(home, profile, status="ssh_verified")
+
+        remote_home = _read_remote(home, profile.alias, ["pwd"],
+                                   label="Remote login directory")
+        remote_home = absolute_posix(remote_home)
+        try:
+            details = _installation_contract(home, profile.alias, remote_home)
+        except Blocked as exc:
+            print("SSH connected. Remote installation not submitted: " + str(exc))
+            print("This Remote requires SLURM and an explicitly approved project root and resource policy.")
+            return 1
+        checkout, revision = _local_checkout()
+        host = Host(profile.alias, profile.alias, details["remote_root"], revision)
+        print("\nRemote installation review:")
+        print("  Verified SSH host: " + profile.hostname)
+        print("  Remote install root: " + host.root)
+        print("  Authorized project root: " + details["project_root"])
+        print("  Git revision: " + revision)
+        print("  Bootstrap CPU allocation: " + str(asdict(details["resources"])))
+        print("  Approved site ceilings: " + str(details["policy"]))
+        print("  Installation runs on a scheduled compute node, not the SSH login node.")
+        if not _confirm("Submit this pinned AMAZONIA Remote installation"):
+            print("No installation submitted; verified SSH connection was saved.")
+            return 0
+        rec = home.register_host(host, roots=[details["project_root"]],
+                                 resources=details["resources"], policy=details["policy"])
+        status = rec.get("status", "unknown")
+        job = str(rec.get("bootstrap_job_id", ""))
+        _record_connection(home, profile, status=status, remote_root=host.root,
+                           revision=revision, job_id=job)
+        print("Remote installation: " + status + (", SLURM job " + job if job else ""))
+        print("AMAZONIA knows this connection locally and in your private Obsidian vault.")
+        if status == "bootstrap_submitted":
+            print("Installation was submitted, not yet verified ready. "
+                  "The next host-status query will reconcile its completion.")
+        return 0
+    finally:
+        home.ssh_sessions.close()
