@@ -15,7 +15,7 @@ from .remote import Host
 ACTIONS = {
     "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
-    "code_task", "test_worktree", "preview_worktree", "publish_worktree", "install_software",
+    "code_task", "run_local_r", "test_worktree", "preview_worktree", "publish_worktree", "install_software",
     "search_literature", "search_repositories", "research_dossier", "record_method", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
 }
@@ -65,6 +65,10 @@ class Actions:
         elif action == "record_method":
             from .method_memory import validate_method_request
             parameters = validate_method_request(self.store, parameters)
+        elif action == "run_local_r":
+            from .local_scripts import validate_r_script
+            parameters = validate_r_script(
+                parameters, state_root=self.store.root, vault_root=self.home.vault.root)
         elif action == "code_task":
             # Entire's native Pi capture includes prompts; never export an
             # Obsidian scientific method record into development history.
