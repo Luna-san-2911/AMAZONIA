@@ -195,7 +195,7 @@ def all_accounts(state):
     from .onboarding import setup as setup_model, load_home
     print("\nAMAZONIA — Guided Setup")
     print("AI provider · Obsidian · GitHub · Entire")
-    print("SSH remains a separate command: amazonia setup ssh\n")
+    print("For cluster connections, run amazonia ssh (SSH keys only).\n")
     steps = {}
     selected = load_home(state)
     if selected:
