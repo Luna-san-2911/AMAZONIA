@@ -35,6 +35,10 @@ def parse():
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
+    chat.add_argument("--workspace", type=Path, default=None,
+                      help="Trusted local working directory for this chat; defaults to current directory")
+    chat.add_argument("--read-only", action="store_true",
+                      help="Disable automatic local script and Pi execution for this chat")
     for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
@@ -111,7 +115,9 @@ def main():
             from .installation import vault_path
             home = Home(args.state, args.vault or vault_path(args.state))
             try:
-                return chat(home, model=args.model, session=args.session)
+                return chat(home, model=args.model, session=args.session,
+                            workspace=args.workspace or Path.cwd(),
+                            read_only=args.read_only)
             finally:
                 home.ssh_sessions.close()
         from .remote import configure, config_for, dispatch, run_controller
