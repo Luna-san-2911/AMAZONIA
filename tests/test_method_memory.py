@@ -182,3 +182,39 @@ def test_pi_reuse_is_revision_locked_and_does_not_research_again(tmp_path, monke
     home.store.put("methods", key, row)
     with pytest.raises(Blocked, match="review"):
         actions.propose("code_task", {**task, "task_id": "expired"}, "s")
+
+
+def test_project_brief_contains_only_small_method_index(tmp_path):
+    from amazonia.project_memory import observe, brief
+    home, paper, params = home_and_dossier(tmp_path)
+    observe(home.vault, "blueberry", "proposal:method-index", "project",
+            "project:blueberry", "registered")
+    record_method(home.store, home.vault.root, **params)
+    output = brief(home.store, "blueberry")
+    assert "Method index" in output
+    assert "tetraploid-genotype=candidate" in output
+    assert "Use a pinned variant caller" not in output
+    assert "10.1000/a" not in output
+    assert len(output) <= 1200
+
+
+def test_method_revision_change_blocks_previously_approved_pi_execution(tmp_path, monkeypatch):
+    home, paper, params = home_and_dossier(tmp_path)
+    params["validation_proposal"] = validated_code_receipt(home)
+    original = record_method(home.store, home.vault.root, **params)
+    actions = Actions(home)
+    task = {"project": "blueberry", "task_id": "pinned-before-revision",
+            "objective": "Refactor existing method", "write": True,
+            "method": params["method"], "method_scope": params["scope"]}
+    pending = actions.propose("code_task", task, "session")
+    assert pending["parameters"]["method_revision"] == original["revision"]
+    new = record_method(home.store, home.vault.root,
+                        **{**params, "procedure": params["procedure"] + " Update."})
+    assert new["revision"] != original["revision"]
+    called = []
+    monkeypatch.setattr("amazonia.code.pi_worker",
+                        lambda *a, **kw: called.append(True))
+    with pytest.raises(Blocked, match="revised"):
+        actions.execute(pending["id"], "session", pending["fingerprint"])
+    assert not called
+    assert home.store.get("proposals", pending["id"])["status"] == "needs_reconciliation"
