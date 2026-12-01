@@ -76,7 +76,7 @@ def test_method_candidate_cannot_be_reused_without_verified_code_evidence(tmp_pa
         reusable_method(home.store, "blueberry", params["method"])
     assert list_methods(home.store, "switchgrass") == []
     note = (home.vault.root / result["note"]).read_text()
-    assert "Scientific" not in note or "scientific correctness" in note
+    assert "Technical test does not establish scientific correctness." in note
     assert "10.1000/a" in note
     assert not (home.vault.root / "Projects" / "blueberry" / "Methods" / "latest.py").exists()
 
@@ -120,6 +120,14 @@ def test_expired_methods_are_not_silently_used_as_current_science(tmp_path):
     store.put("methods", key, row)
     with pytest.raises(Blocked, match="review"):
         reusable_method(store, "blueberry", params["method"])
+
+
+def test_method_registration_rejects_cross_species_dossier_scope(tmp_path):
+    home, paper, params = home_and_dossier(tmp_path)
+    params["scope"] = "Arabidopsis, diploid, short reads"
+    with pytest.raises(Blocked, match="dossier species/ploidy/data scope"):
+        record_method(home.store, home.vault.root, **params)
+    assert list_methods(home.store, "blueberry") == []
 
 
 def test_method_registration_rejects_unverified_technical_evidence(tmp_path):
