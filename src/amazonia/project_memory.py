@@ -30,7 +30,7 @@ def action_scope(store: Store, action: str, parameters: dict) -> tuple[str, str]
     """Derive project and retry scope from durable, approved identifiers."""
     if action == "register_project":
         return ident(parameters["project"]), "project:" + ident(parameters["project"])
-    if action in {"remember", "research_dossier", "code_task", "register_remote_project"}:
+    if action in {"remember", "research_dossier", "record_method", "code_task", "register_remote_project"}:
         project = ident(parameters["project"])
         if action == "code_task":
             return project, "code:" + ident(parameters["task_id"])
@@ -207,6 +207,7 @@ def track_action(home, proposal: dict) -> dict | None:
         "register_remote_project": ("project", "registered"),
         "remember": ("decision", "saved"),
         "research_dossier": ("research", "collected"),
+        "record_method": ("research", "saved"),
         "submit_campaign": ("campaign", "submitted"),
         "resume_campaign": ("campaign", "submitted"),
         "pause_campaign": ("campaign", "observed"),
