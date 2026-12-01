@@ -1,8 +1,8 @@
-"""Opt-in live readiness probes for the selected model.
+"""Bounded provider connectivity probes used by guided setup.
 
-This module is deliberately separate from the offline `amazonia check` path.
-Read-only probes never submit a prompt. Inference probes send exactly one tiny
-request and can incur provider charges; callers must obtain explicit consent.
+Guided setup requests only a read-only probe; it never submits a prompt.
+The inference helper remains available to approved internal callers, but
+potentially billable inference requires separate explicit authorization.
 No provider response body, token, or credential is printed or persisted.
 """
 from __future__ import annotations
@@ -82,7 +82,7 @@ def verify_model(selected: str, *, inference: bool = False, timeout: int = TIMEO
             if not isinstance(result.get("models"), list):
                 raise Blocked("Ollama Cloud model catalog was not recognized.")
             return ("Ollama Cloud reachable; the catalog does not prove API-key "
-                    "acceptance. Use --inference for an authenticated request.")
+                    "acceptance. Authentication requires a separately authorized inference request.")
         if not isinstance(result.get("data"), list):
             raise Blocked("Provider returned no recognized model list.")
         return "Provider authenticated (model-list endpoint)."
