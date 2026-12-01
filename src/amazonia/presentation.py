@@ -101,15 +101,14 @@ def describe(record: dict) -> str:
         for test in recipe["tests"]:
             rows.append("    Smoke test: " + json.dumps(test))
         rows.append("Third-party installation executes code; site policy and trust must be reviewed.")
-    elif action == "run_local_r":
-        rows += [f"R script: {payload['script']}",
+    elif action == "run_local_script":
+        rows += [f"Local script: {payload['script']}",
+                 f"Interpreter: {payload['interpreter_path']}",
                  f"Script SHA256: {payload['script_sha256']}",
-                 f"Working directory: {payload['working_dir']}",
-                 f"Executable: {payload['rscript_executable']}",
+                 f"Workspace: {payload['workspace']}",
                  f"Arguments: {json.dumps(payload['args'])}",
-                 f"Time limit: {payload['timeout']} seconds",
-                 "Runs on this computer with your user account permissions, not in a sandbox.",
-                 "The script may modify local files; review its contents before approving."]
+                 f"Time budget: {payload['timeout']} seconds",
+                 "Runs with local OS user permissions, not in a sandbox."]
     elif action == "code_task":
         rows += [f"Project: {payload['project']}",
                  f"Goal: {payload['objective'][:300]}",
