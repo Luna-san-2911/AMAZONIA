@@ -100,9 +100,11 @@ The lightweight Home approval state machine is in `actions.py`. Reviewed
 operation adapters live in `action_dispatch.py`; operation help text is read
 on demand from `action_contracts.py`, without adding model-visible tools.
 Remote's `Host`/`Remote` interface remains import-compatible while SSH and
-compute-node bootstrap now live in `remote_transport.py`. Campaign scheduling,
-recovery, project memory, scientific QC and all approved execution contracts
-remain distinct deterministic components, not additional agents.
+compute-node bootstrap now live in `remote_transport.py`. The approved
+compute-node Pi worker lives in `remote_agent_worker.py`, behind the unchanged
+`remote.run_agent_step` entrypoint. Campaign scheduling, recovery, project
+memory, scientific QC and all execution contracts remain distinct deterministic
+components, not additional agents.
 
 ## Experimental integrations
 
