@@ -22,7 +22,10 @@ def test_supervisor_supplies_state_backend_and_scoped_tools(tmp_path):
     assert {tool.name for tool in kwargs["middleware"][0].tools} == set(CORE_SCRATCH_TOOLS)
     assert all(fn.__name__ != "execute" for fn in kwargs["tools"])
     assert kwargs["subagents"][0]["name"] == "scout"
-    assert kwargs["subagents"][0]["tools"] == []
+    # One read-only evidence reader. Scout cannot access a shell or internet.
+    assert [tool.__name__ for tool in kwargs["subagents"][0]["tools"]] == ["review_evidence"]
+    assert len(kwargs["subagents"][0]["tools"]) + len(SCOUT_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
+    assert "terminal-approved search" in kwargs["subagents"][0]["system_prompt"]
     assert {tool.name for tool in kwargs["subagents"][0]["middleware"][0].tools} == set(SCOUT_SCRATCH_TOOLS)
     assert len(SCOUT_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
     assert "scientific acceptance" in kwargs["system_prompt"].lower()
@@ -127,3 +130,33 @@ def test_offline_proposal_is_not_execution(tmp_path):
     pending = Actions(home).pending("approval-session")
     assert len(pending) == 1 and pending[0]["status"] == "pending"
     assert home.store.get("project_memory", "coffee") is None
+
+
+def test_scoped_scout_tool_can_only_read_preapproved_dossiers(tmp_path):
+    from amazonia.storage import Blocked
+    from amazonia.research import dossier
+    home = Home(tmp_path / "home", tmp_path / "vault")
+    with patch("deepagents.create_deep_agent") as make:
+        create_supervisor("fake:test", home, "session1", object())
+    spec = make.call_args.kwargs["subagents"][0]
+    assert len(spec["tools"]) == 1
+    review = spec["tools"][0]
+    with pytest.raises(Blocked, match="Unknown approved dossier"):
+        review(project="blueberry", dossier_id="rd-unapproved")
+    # No HTTP requests can result from Scout reading an already-approved dossier.
+    with patch("amazonia.scout.search_literature", side_effect=AssertionError("network called")):
+        from unittest.mock import patch as mock_patch
+        with mock_patch("amazonia.research.search_literature", side_effect=AssertionError("network called")):
+            home.store.put("research_dossiers", "rd-existing", {
+                "id": "rd-existing", "request": {
+                    "project": "blueberry", "question": "Genome assembly method?",
+                    "scope": "autotetraploid", "queries": ["genome assembly"]},
+                "records": [{"title": "Documented method",
+                             "doi": "10.1000/existing", "source": "Europe PMC"}],
+                "status": "metadata_collected", "novelty": "undetermined",
+            })
+            result = review(project="blueberry", dossier_id="rd-existing")
+    assert result["total_sources"] == 1
+    assert result["sources"][0]["doi"] == "10.1000/existing"
+    with pytest.raises(Blocked):
+        review(project="diploid", dossier_id="rd-existing")
