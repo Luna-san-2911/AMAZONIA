@@ -1,17 +1,16 @@
-"""Home-only provider setup and offline diagnostics (no paid API calls)."""
+"""Home model setup and internal readiness checks (no billable inference)."""
 from __future__ import annotations
 
 import getpass
 import importlib
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 from .providers import KEYS, PROVIDERS, available_models, parse_model, read_credential, save_credential
-from .storage import atomic_bytes, read_json, write_json, Blocked
+from .storage import read_json, write_json, Blocked
 
 def config_path(state):
     return Path(state).expanduser() / "home-config.json"
