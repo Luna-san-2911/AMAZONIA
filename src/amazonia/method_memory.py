@@ -49,6 +49,45 @@ def _technical_evidence(store: Store, project: str, proposal_id: str) -> bool:
     return False
 
 
+def scope_applies(saved_scope: str, requested_scope: str) -> bool:
+    """Require an explicit exact match: no speculative biology/ploidy expansion."""
+    return (isinstance(saved_scope, str) and isinstance(requested_scope, str)
+            and bool(saved_scope.strip())
+            and saved_scope.strip() == requested_scope.strip())
+
+
+def validate_method_request(store: Store, parameters: dict) -> dict:
+    """Validate new method claims before asking the operator for approval."""
+    required = {"project", "method", "title", "scope", "procedure",
+                "limitations", "source_dossier"}
+    optional = {"review_interval_days", "validation_proposal"}
+    if not isinstance(parameters, dict) or not required <= parameters.keys() or not set(parameters) <= required | optional:
+        raise ValueError("Method registration requires explicit scope, sources, procedure and limitations")
+    request = {**parameters}
+    request.setdefault("review_interval_days", 30)
+    request.setdefault("validation_proposal", "")
+    project, method, dossier_id = map(ident, (
+        request["project"], request["method"], request["source_dossier"]))
+    for field, limit in (("title", 120), ("scope", 500),
+                         ("procedure", 5000), ("limitations", 1500)):
+        request[field] = _text(request[field], field, limit)
+    interval = request["review_interval_days"]
+    if type(interval) is not int or not 7 <= interval <= MAX_REVIEW_DAYS:
+        raise ValueError("Review interval must be 7-180 days")
+    source = store.get("research_dossiers", dossier_id)
+    if not isinstance(source, dict) or source.get("request", {}).get("project") != project:
+        raise Blocked("A project-scoped research dossier must exist before method registration")
+    validation = request["validation_proposal"]
+    if validation:
+        ident(validation)
+        if (source.get("status") != "metadata_collected" or not source.get("records")
+                or type(source.get("observed_at")) not in (int, float)
+                or not 0 <= time.time() - source["observed_at"] <= interval * 86400
+                or not _technical_evidence(store, project, validation)):
+            raise Blocked("Method needs fresh scientific sources and independently passing code tests")
+    return request
+
+
 def record_method(store: Store, vault_root: Path, *, project: str, method: str,
                   title: str, scope: str, procedure: str, limitations: str,
                   source_dossier: str, review_interval_days: int = 30,
@@ -60,27 +99,21 @@ def record_method(store: Store, vault_root: Path, *, project: str, method: str,
     a separate, successful technical test receipt; human review is required
     by Actions.execute. Biological QC remains an independent requirement.
     """
-    project, method, source_dossier = map(ident, (project, method, source_dossier))
-    title = _text(title, "title", 120)
-    scope = _text(scope, "applicability scope", 500)
-    procedure = _text(procedure, "procedure", 5000)
-    limitations = _text(limitations, "limitations", 1500)
-    if type(review_interval_days) is not int or not 7 <= review_interval_days <= MAX_REVIEW_DAYS:
-        raise ValueError("Review interval must be 7-180 days")
-    if validation_proposal:
-        ident(validation_proposal)
+    request_fields = validate_method_request(store, {
+        "project": project, "method": method, "title": title, "scope": scope,
+        "procedure": procedure, "limitations": limitations,
+        "source_dossier": source_dossier, "review_interval_days": review_interval_days,
+        "validation_proposal": validation_proposal,
+    })
+    project, method, source_dossier = (
+        request_fields["project"], request_fields["method"], request_fields["source_dossier"])
+    title, scope = request_fields["title"], request_fields["scope"]
+    procedure, limitations = request_fields["procedure"], request_fields["limitations"]
 
     source = store.get("research_dossiers", source_dossier)
     if (not isinstance(source, dict) or not isinstance(source.get("request"), dict)
             or source["request"].get("project") != project):
         raise Blocked("Method requires an existing project-scoped approved research dossier")
-    evidence_fresh = (type(source.get("observed_at")) in (int, float)
-                      and 0 <= time.time() - source["observed_at"] <= review_interval_days * 86400)
-    if validation_proposal and (
-            source.get("status") != "metadata_collected"
-            or not source.get("records") or not evidence_fresh
-            or not _technical_evidence(store, project, validation_proposal)):
-        raise Blocked("Implementation-ready method needs fresh literature and a verified project test")
     state = "implementation_ready" if validation_proposal else "candidate"
     request = {
         "project": project, "method": method, "title": title, "scope": scope,
@@ -138,8 +171,12 @@ def record_method(store: Store, vault_root: Path, *, project: str, method: str,
 def _status(record: dict, now: float | None = None) -> dict:
     current = time.time() if now is None else now
     due = record["reviewed_at"] + record["review_interval_days"] * 86400
-    return {**record, "review_due_at": due, "review_due": current >= due,
-            "reuse_allowed": record["state"] == "implementation_ready" and current < due}
+    source_age_due = (current >= record["source_observed_at"]
+                      + record["review_interval_days"] * 86400)
+    overdue = current >= due or source_age_due
+    return {**record, "review_due_at": min(due, record["source_observed_at"] + record["review_interval_days"] * 86400),
+            "review_due": overdue,
+            "reuse_allowed": record["state"] == "implementation_ready" and not overdue}
 
 
 def get_method(store: Store, project: str, method: str) -> dict:
