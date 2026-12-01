@@ -75,8 +75,12 @@ def validate_method_request(store: Store, parameters: dict) -> dict:
     if type(interval) is not int or not 7 <= interval <= MAX_REVIEW_DAYS:
         raise ValueError("Review interval must be 7-180 days")
     source = store.get("research_dossiers", dossier_id)
-    if not isinstance(source, dict) or source.get("request", {}).get("project") != project:
+    if (not isinstance(source, dict)
+            or not isinstance(source.get("request"), dict)
+            or source["request"].get("project") != project):
         raise Blocked("A project-scoped research dossier must exist before method registration")
+    if not scope_applies(source["request"].get("scope", ""), request["scope"]):
+        raise Blocked("Method applicability must exactly match approved dossier species/ploidy/data scope")
     validation = request["validation_proposal"]
     if validation:
         ident(validation)
