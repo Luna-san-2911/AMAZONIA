@@ -173,6 +173,17 @@ class Actions:
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
+            # A user-launched chat can grant a bounded workspace authority once.
+            # It is not model-created, and applying the budget is independent of
+            # the model's natural-language interpretation of the request.
+            permission = getattr(self.home, "local_work_permission", None)
+            if rec["action"] == "run_local_script":
+                if permission is None:
+                    raise Blocked("No active trusted workspace for local execution")
+                permission.reserve(rec, self.store)
+            elif (rec["action"] == "code_task" and permission is not None
+                  and permission.covers(rec, self.store)):
+                permission.reserve(rec, self.store)
             rec["status"] = "executing"
             rec["started_at"] = time.time()
             self.store.put("proposals", key, rec)
