@@ -15,6 +15,7 @@ class Terminal(io.StringIO):
 
 
 def test_missing_existing_credential_recovers_without_changing_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(onboarding, "verify_runtime", lambda *a, **kw: 0)
     write_json(config_path(tmp_path), {"model": "ollama-cloud:glm-5.3-flash"})
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.setattr("amazonia.providers.read_credential", lambda p: None)
@@ -39,6 +40,7 @@ def test_missing_credential_can_be_deferred(tmp_path, monkeypatch, capsys):
 
 
 def test_optional_steps_continue_after_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(onboarding, "verify_runtime", lambda *a, **kw: 0)
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.setattr("amazonia.onboarding.setup", lambda state: None)
     monkeypatch.setattr(account_setup, "obsidian",
@@ -110,11 +112,14 @@ def test_live_http_errors_redact_provider_body(code, message, monkeypatch):
     assert "SECRET" not in str(exc.value)
 
 
-def test_inference_requires_explicit_cli_authorization(monkeypatch):
+def test_removed_check_commands_cannot_run_billed_inference(monkeypatch):
     from amazonia import cli
-    monkeypatch.setattr("sys.argv", ["amazonia", "check", "--inference"])
-    monkeypatch.setattr("sys.stdin", io.StringIO())
-    assert cli.main() == 1
+    for arguments in (["check"], ["check", "--live"],
+                      ["check", "--live", "--inference"]):
+        monkeypatch.setattr("sys.argv", ["amazonia", *arguments])
+        with pytest.raises(SystemExit) as exc:
+            cli.parse()
+        assert exc.value.code == 2
 
 
 def test_version_report_uses_installed_interpreter(monkeypatch):
@@ -151,6 +156,7 @@ def test_interrupted_managed_release_recovers_verified_previous_binary(tmp_path,
 
 
 def test_optional_accounts_survive_provider_configuration_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(onboarding, "verify_runtime", lambda *a, **kw: 0)
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.setattr("amazonia.onboarding.setup",
                         lambda state: (_ for _ in ()).throw(Blocked("provider unavailable")))
@@ -163,9 +169,14 @@ def test_optional_accounts_survive_provider_configuration_error(tmp_path, monkey
     assert "provider unavailable" in capsys.readouterr().out
 
 
-def test_live_check_offline_mode_remains_network_free(tmp_path, monkeypatch):
+def test_setup_offline_verification_does_not_send_model_requests(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    vault.mkdir()
     monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
-    monkeypatch.setattr("amazonia.installation.component_status", lambda state: {})
+    monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
+        "Pi": "installed", "ShinkaEvolve": "installed",
+        "Obsidian vault": str(vault), "Offline tests": "available"})
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(onboarding, "load_home", lambda *args: "ollama-local:llama3.2")
     monkeypatch.setattr(onboarding, "importlib",
                         SimpleNamespace(import_module=lambda name: object()))
@@ -173,5 +184,29 @@ def test_live_check_offline_mode_remains_network_free(tmp_path, monkeypatch):
     monkeypatch.setattr(onboarding.subprocess, "run",
                         lambda *args, **kw: SimpleNamespace(returncode=0))
     monkeypatch.setattr(live_check, "_request",
-                        lambda *args, **kw: pytest.fail("Offline check made a live request"))
-    assert onboarding.check(tmp_path) == 0
+                        lambda *args, **kw: pytest.fail("Offline setup made a network request"))
+    assert onboarding.verify_runtime(tmp_path, probe_provider=False) == 0
+
+
+def test_setup_connectivity_probe_is_read_only_and_never_billable(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
+    monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
+        "Pi": "installed", "ShinkaEvolve": "installed",
+        "Obsidian vault": str(vault), "Offline tests": "available"})
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
+    monkeypatch.setattr(onboarding, "load_home",
+                        lambda *args: "ollama-cloud:glm-5.3-flash")
+    monkeypatch.setattr(onboarding, "read_credential", lambda provider: "configured")
+    monkeypatch.setattr(onboarding, "importlib",
+                        SimpleNamespace(import_module=lambda name: object()))
+    monkeypatch.setattr(onboarding.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(onboarding.subprocess, "run",
+                        lambda *args, **kw: SimpleNamespace(returncode=0))
+    requests = []
+    monkeypatch.setattr(live_check, "verify_model",
+                        lambda selected, inference=False:
+                        requests.append((selected, inference)) or "Catalog reached")
+    assert onboarding.verify_runtime(tmp_path, probe_provider=True) == 0
+    assert requests == [("ollama-cloud:glm-5.3-flash", False)]
