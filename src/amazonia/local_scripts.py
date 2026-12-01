@@ -41,6 +41,9 @@ def _plain_file(raw: str, *, kind: str) -> Path:
         raise Blocked(f"Use an absolute {kind} path within the trusted workspace")
     if candidate.is_symlink():
         raise Blocked(f"Refuse symlinked {kind}")
+    for parent in candidate.parents:
+        if parent.is_symlink():
+            raise Blocked(f"Refuse {kind} through symlinked directories")
     resolved = candidate.resolve(strict=True)
     if not resolved.is_file():
         raise Blocked(f"{kind} must be an existing file")
@@ -120,7 +123,11 @@ def validate_local_script(parameters: dict, *, workspace: Path,
         raise Blocked("Script must be an ordinary file inside the trusted workspace")
     if not 0 < script.stat().st_size <= MAX_SCRIPT_BYTES:
         raise Blocked("Script must be nonempty and at most 25 MB")
-    kind, executable = _interpreter(parameters["interpreter"])
+    kind, executable = _interpreter(
+        parameters.get("interpreter_path") or parameters["interpreter"])
+    requested_name = Path(parameters["interpreter"]).name.lower().removesuffix(".exe")
+    if kind != requested_name:
+        raise Blocked("Script interpreter selection changed")
     if script.suffix.lower() not in SUPPORTED[kind]:
         raise Blocked("Script type does not match its chosen interpreter")
     if "interpreter_path" in parameters and parameters["interpreter_path"] != executable:
@@ -157,8 +164,11 @@ class LocalWorkPermission:
     """
     def __init__(self, root: Path, *, max_actions: int = 12,
                  max_total_seconds: int = 1800):
-        self.root = Path(root).expanduser().resolve(strict=True)
-        if not self.root.is_dir() or self.root.is_symlink():
+        candidate = Path(root).expanduser()
+        if candidate.is_symlink() or any(p.is_symlink() for p in candidate.parents):
+            raise Blocked("Trusted workspace must not use symlinked directories")
+        self.root = candidate.resolve(strict=True)
+        if not self.root.is_dir():
             raise Blocked("Select an existing ordinary local workspace directory")
         self.remaining_actions = max_actions
         self.remaining_seconds = max_total_seconds
