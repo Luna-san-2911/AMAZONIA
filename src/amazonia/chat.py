@@ -308,6 +308,44 @@ def _confirm_action(home, actions, session, rec):
     return result
 
 
+def _execute_prepared(home, actions, session, records):
+    """Honor the session's preapproved local budget, not natural-language rules.
+
+    Core chose the tasks. The local control plane checks effect type and
+    authority scope, and automatically executes eligible bounded work.
+    """
+    from .presentation import describe
+    awaiting = []
+    executed = []
+    for record in records:
+        rec = actions.get(record["id"], session)
+        permission = getattr(home, "local_work_permission", None)
+        if permission is not None and permission.covers(rec, home.store):
+            print("Working in trusted workspace.")
+            try:
+                result = actions.execute(rec["id"], session, rec["fingerprint"])
+                executed.append({"action": rec["action"], "result": result})
+                print(render(result))
+            except (Blocked, OSError, ValueError) as exc:
+                print("AMAZONIA: " + str(exc))
+        elif rec["action"] == "run_local_script":
+            # This action is only meaningful within a live trusted-workspace
+            # grant. Do not ask for a misleading approval it cannot fulfill.
+            actions.reject(rec["id"], session)
+            print("The local-work session limit was reached. Start a new chat "
+                  "with a trusted workspace for further local execution.")
+        else:
+            awaiting.append(rec)
+    if len(awaiting) == 1:
+        _confirm_action(home, actions, session, awaiting[0])
+    elif len(awaiting) > 1:
+        print("Actions outside the session grant require separate review:")
+        for rec in awaiting:
+            print("\n" + describe(rec))
+        print("Type approve <id> to review an action.")
+    return executed
+
+
 def chat(home, *, model, session, workspace=None, read_only=False):
     from .forest import banner, green
     from pathlib import Path
@@ -365,9 +403,6 @@ def chat(home, *, model, session, workspace=None, read_only=False):
                     home.ssh_sessions.disconnect(user.split(maxsplit=1)[1])
                     print("SSH session closed. Submitted jobs continue remotely.")
                     continue
-                if user.lower() in {"status", "what are you working on right now?"}:
-                    print(render(home.hosts()))
-                    continue
                 pending = actions.pending(session)
                 selection = None
                 if user.lower() in {"yes", "approve", "proceed"} and len(pending) == 1:
@@ -411,29 +446,9 @@ def chat(home, *, model, session, workspace=None, read_only=False):
                 print("\n" + green("AMAZONIA > ") + _text(reply["messages"][-1]))
                 newly_prepared = [rec for rec in actions.pending(session)
                                   if rec["id"] not in before]
-                needs_review = []
-                for rec in newly_prepared:
-                    permission = home.local_work_permission
-                    if permission is not None and permission.covers(rec, home.store):
-                        # Session trust was established by the researcher's CLI
-                        # launch. Actions.execute independently reserves budget
-                        # and verifies the immutable request before dispatch.
-                        print("Running in trusted workspace: " + rec["action"])
-                        try:
-                            result = actions.execute(rec["id"], session, rec["fingerprint"])
-                            print(render(result))
-                        except (Blocked, OSError, ValueError) as exc:
-                            print("AMAZONIA: " + str(exc))
-                    else:
-                        needs_review.append(rec)
-                if len(needs_review) == 1:
-                    _confirm_action(home, actions, session, needs_review[0])
-                elif len(needs_review) > 1:
-                    print("Actions outside the session grant require separate review:")
-                    for rec in needs_review:
-                        print("\n" + describe(rec))
-                    print("Type approve <id> to review an action.")
-                elif not newly_prepared and actions.pending(session):
+                if newly_prepared:
+                    _execute_prepared(home, actions, session, newly_prepared)
+                elif actions.pending(session):
                     print("Earlier actions remain pending. Type pending to review them.")
             except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
                 print(f"AMAZONIA: {exc}")
