@@ -19,7 +19,9 @@ def parse():
                      "sandbox-check": "Probe the operator-installed Pi sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "ssh", "vault", "sandbox"), default=None)
+    sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "sandbox"), default=None)
+    ssh = sub.add_parser("ssh", help="Connect with an existing SSH key and install a Remote")
+    ssh.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models = sub.add_parser("models", help="List Ollama models available to select")
@@ -63,6 +65,9 @@ def main():
         if args.command == "install":
             from .installation import install
             return install(args.state)
+        if args.command == "ssh":
+            from .ssh_onboarding import setup_remote
+            return setup_remote(args.state)
         if args.command in {"setup", "chat", "sandbox-check", "models", "use-model"}:
             from .onboarding import setup, load_home
             if args.command == "sandbox-check":
@@ -70,18 +75,12 @@ def main():
                 print(json.dumps(inspect()))
                 return 0
             if args.command == "setup":
-                if args.component == "ssh":
-                    from .ssh_sessions import setup_ssh
-                    return setup_ssh(Store(args.state))
                 if args.component == "sandbox":
                     from .managed_code import provision_tests
                     if not provision_tests(Store(args.state)):
                         raise Blocked("Start a Linux Docker engine (Docker Desktop on Windows), then retry")
                     print("Offline test sandbox prepared")
                     return 0
-                if args.component == "vault":
-                    from .installation import setup_vault
-                    return setup_vault(args.state)
                 from .account_setup import all_accounts, obsidian, github, entire, summary
                 if args.component == "model":
                     result = setup(args.state)
