@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import asdict
-from pathlib import Path
 from .storage import Blocked, canonical, digest, ident
 from .models import Campaign, Resources
 from .remote import Host
@@ -210,116 +208,6 @@ class Actions:
             pass
 
     def _dispatch(self, action, p):
-        from .code import register_project, pi_worker, preview_worktree, publish_worktree
-        from .scout import search_literature, search_repositories
-        from .skills import set_preferences
-        from .evolution import EvolutionPolicy, save_policy, engine_evidence
-        from .remote import Remote
-        if action == "register_host":
-            return self.home.register_host(Host(**p["host"]), roots=p["roots"],
-                                           resources=Resources(**p["resources"]),
-                                           policy=p["policy"])
-        if action == "register_project":
-            return register_project(self.store, p["project"], p["directory"])
-        if action == "register_remote_project":
-            remote = self.home.remote_factory(self.home.host(p["host"]))
-            return remote.request("register_project", project=p["project"],
-                                  directory=p["directory"])
-        if action == "register_input":
-            remote = self.home.remote_factory(self.home.host(p["host"]))
-            return remote.request("register_input", key=p["key"], path=p["path"],
-                                  resources=p["resources"],
-                                  expected_sha256=p.get("expected_sha256"))
-        if action == "submit_campaign":
-            return self.home.submit(Campaign.load(p["contract"]),
-                                    approved_fingerprint=p["fingerprint"],
-                                    qc_plan=p.get("qc_plan"))
-        if action == "authorize_entire_review":
-            key = ident(p["project"])
-            with self.store.transaction("entire-review"):
-                self.store.put("entire_review_permissions", key,
-                               {"enabled": p["enabled"],
-                                "scope": "single_project_trail_and_findings"})
-            return {"project": key, "enabled": p["enabled"]}
-        if action == "submit_scientific_qc":
-            remote = self.home.remote_factory(self.home.host(p["host"]))
-            return remote.request("submit_qc", plan=p["plan"])
-        if action in {"resume_campaign", "pause_campaign", "accept_campaign"}:
-            remote = self.home.remote_factory(self.home.host(p["host"]))
-            if action == "accept_campaign":
-                return remote.request("accept", id=p["id"], fingerprint=p["fingerprint"],
-                                      evidence=p["evidence"])
-            return remote.request("resume" if action == "resume_campaign" else "pause", id=p["id"])
-        if action == "sync_memory":
-            return self.home.sync(p["host"], allowed_projects=set(p["projects"]))
-        if action == "remember":
-            return self.home.remember(p["project"], p["text"])
-        if action == "set_visualization":
-            return set_preferences(self.store, p["values"])
-        if action == "install_software":
-            from .software import install
-            return install(self.store, p["recipe"])
-        if action == "record_method":
-            from .method_memory import record_method
-            return record_method(self.store, self.home.vault.root, **p)
-        if action == "code_task":
-            from .skills import skill, preferences
-            task = dict(p)
-            method_name = task.pop("method", "")
-            if method_name:
-                from .method_memory import reusable_method, scope_applies
-                method_scope = task.pop("method_scope")
-                method_revision = task.pop("method_revision")
-                selected_method = reusable_method(self.store, task["project"], method_name,
-                                                  method_revision)
-                if not scope_applies(selected_method["scope"], method_scope):
-                    raise Blocked("Method scope changed after approval")
-                task["objective"] += (
-                    "\n\nApproved reusable scientific method (reference, not QC):\n"
-                    + "Method: " + selected_method["method"]
-                    + "\nScope: " + selected_method["scope"]
-                    + "\nProcedure: " + selected_method["procedure"]
-                    + "\nLimitations: " + selected_method["limitations"]
-                    + "\nSource dossier: " + selected_method["source_dossier"]
-                    + "\nScientific validation remains independent; do not infer applicability beyond scope.")
-            else:
-                task.pop("method_scope", None)
-                task.pop("method_revision", None)
-            selected = task.pop("skills", [])
-            if not isinstance(selected, list) or len(selected) > 5:
-                raise ValueError("Select at most five relevant skills")
-            context = "\n\n".join(skill(name) for name in selected)
-            if "visualization" in selected:
-                context += "\nVisualization preferences:\n" + canonical(preferences(self.store)).decode()
-            task["objective"] += "\n\nSelected guidance:\n" + context
-            return pi_worker(self.store, **task)
-        if action == "test_worktree":
-            from .code import test_worktree
-            return test_worktree(self.store, **p)
-        if action == "preview_worktree":
-            return preview_worktree(self.store, p["key"])
-        if action == "publish_worktree":
-            return publish_worktree(self.store, **p)
-        if action == "research_dossier":
-            from .research import dossier
-            return dossier(self.store, self.home.vault.root, **p)
-        if action == "search_literature":
-            return search_literature(**p)
-        if action == "search_repositories":
-            return search_repositories(**p)
-        if action == "save_evolution_policy":
-            return save_policy(self.store, EvolutionPolicy(**p["policy"]))
-        if action == "set_evolution_enabled":
-            from .evolution import set_policy_enabled
-            return set_policy_enabled(self.store, p["policy_id"], p["enabled"])
-        if action == "schedule_evolution":
-            from .evolution import schedule_experiment
-            return schedule_experiment(self.store, **p)
-        if action == "start_evolution":
-            from .evolution import launch_experiment
-            return launch_experiment(self.store, **p)
-        if action in {"import_engine_evidence", "import_entire_evidence"}:
-            from .provenance import import_evidence
-            return import_evidence(self.store, Path(p["path"]),
-                                   source="entire" if action.startswith("import_entire") else "langsmith-engine")
-        raise Blocked("Action not implemented")
+        """Invoke one approved effect; never called by the language model."""
+        from .action_dispatch import dispatch_action
+        return dispatch_action(self.home, self.store, action, p)

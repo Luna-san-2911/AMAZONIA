@@ -1,245 +1,25 @@
-"""Compute-node bootstrap and a narrow SSH RPC control plane.
+"""Remote-side campaign RPC, controller recovery and worker verification.
 
-Only bounded JSON metadata and scheduler operations execute on login nodes.
-SSH authenticates the operator; model output never becomes an SSH command.
-An installation and its state directory must be writable only by the user.
+SSH transport and Home-side bootstrap are in remote_transport. This module
+remains the versioned Remote RPC facade; all scheduler effects require
+persisted, approved contracts and explicit accounting evidence.
 """
 from __future__ import annotations
 
-import json
 import os
-import base64
 import re
-import shlex
-import sys
 import time
-from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath
-from . import __version__, PROTOCOL
+from dataclasses import asdict
+from pathlib import Path
+
+from . import PROTOCOL
 from .campaign import Runner, approve, load_contract, controller
 from .discovery import compute_only, refresh
 from .memory import acknowledge
 from .models import Campaign, Resources
-from .process import checked, run
 from .slurm import Slurm, job_id, write_script
-from .storage import Blocked, Store, canonical, digest, ident, lock, read_json, write_json
-
-REPOSITORY = "https://github.com/Luna-san-2911/AMAZONIA.git"
-
-
-def absolute_posix(value: str) -> str:
-    p = PurePosixPath(value)
-    if not p.is_absolute() or ".." in p.parts or p == PurePosixPath("/") or any(ord(x) < 32 for x in value):
-        raise ValueError("Expected a non-root absolute remote path")
-    return str(p)
-
-
-@dataclass(frozen=True)
-class Host:
-    id: str
-    ssh_alias: str
-    root: str
-    revision: str
-    headquarters_id: str = ""
-    bootstrap_python: str = "python3"
-
-    def __post_init__(self):
-        ident(self.id)
-        # Use preconfigured SSH aliases, not arbitrary options or host commands.
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", self.ssh_alias):
-            raise ValueError("Use an existing SSH config alias")
-        absolute_posix(self.root)
-        if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
-            raise ValueError("A full Git commit SHA is required")
-        if self.bootstrap_python != "python3":
-            absolute_posix(self.bootstrap_python)
-        if self.headquarters_id:
-            ident(self.headquarters_id)
-
-    @property
-    def state(self):
-        return str(PurePosixPath(self.root) / "state")
-
-    @property
-    def python(self):
-        return str(PurePosixPath(self.root) / "revisions" / self.revision / ".venv/bin/python")
-
-
-def ssh(host: Host, argv: list[str], data: str | None = None, *, timeout=60, runner=run):
-    # OpenSSH passes a shell command to the server. Quote every argument.
-    return runner(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-                   "-o", "StrictHostKeyChecking=yes", host.ssh_alias, shlex.join(argv)],
-                  data=data, timeout=timeout, limit=2_000_000)
-
-
-class Remote:
-    def __init__(self, host: Host, runner=run, sessions=None):
-        self.host = host
-        self.runner = runner
-        self.sessions = sessions
-
-    def _ssh(self, argv, data=None, *, timeout=60):
-        if self.sessions is not None and self.sessions.profile(self.host.ssh_alias):
-            return self.sessions.request(self.host.ssh_alias, argv, data, timeout=timeout)
-        return ssh(self.host, argv, data, timeout=timeout, runner=self.runner)
-
-    def request(self, operation: str, **payload):
-        request = {"protocol": PROTOCOL, "operation": operation, "payload": payload}
-        if len(canonical(request)) > 500_000:
-            raise Blocked("Remote request exceeds size limit")
-        r = self._ssh([self.host.python, "-m", "amazonia.cli", "_rpc",
-                            "--state", self.host.state],
-                canonical(request).decode())
-        if r.code:
-            raise Blocked(f"Remote operation not confirmed ({r.code}); reconcile before retry: {r.stderr[-1000:]}")
-        try:
-            response = json.loads(r.stdout)
-        except json.JSONDecodeError as exc:
-            raise Blocked("Invalid remote response") from exc
-        if response.get("protocol") != PROTOCOL or response.get("version") != __version__:
-            raise Blocked("Home/Remote version or protocol mismatch")
-        if response.get("revision") != self.host.revision:
-            raise Blocked("Home/Remote pinned Git revision mismatch; explicit deployment migration required")
-        if response.get("state_schema") != 1:
-            raise Blocked("Remote state schema is unsupported; perform explicit migration")
-        if (self.host.headquarters_id and
-                response.get("headquarters_id") != self.host.headquarters_id):
-            raise Blocked("Remote belongs to another Home headquarters; do not use it")
-        if not response.get("ok"):
-            raise Blocked(response.get("error", "Remote request failed"))
-        return response["result"]
-
-    def bootstrap_status(self, jid: str) -> dict:
-        """Read one already-submitted installer job without Remote Python."""
-        from .slurm import job_id, normalized_state, FAILED, ACTIVE
-        jid = job_id(jid)
-        r = self._ssh(["sacct", "-X", "-nP", "-j", jid,
-                            "-o", "JobIDRaw,State,ExitCode"],
-                timeout=60)
-        if r.code:
-            return {"job_id": jid, "state": "UNKNOWN", "source": "sacct_unavailable"}
-        rows = [line.split("|") for line in r.stdout.splitlines()]
-        exact = [parts for parts in rows if len(parts) >= 3 and parts[0] == jid]
-        if len(exact) != 1:
-            return {"job_id": jid, "state": "UNKNOWN", "source": "ambiguous_accounting"}
-        state, exit_code = normalized_state(exact[0][1]), exact[0][2]
-        if state not in ACTIVE | FAILED | {"COMPLETED", "PREEMPTED"}:
-            state = "UNKNOWN"
-        return {"job_id": jid, "state": state, "exit_code": exit_code,
-                "success": state == "COMPLETED" and exit_code == "0:0",
-                "source": "sacct"}
-
-    def stage_bundle(self, bundle: dict) -> dict:
-        """Home sends a small SHA256-pinned wheel over the configured SSH alias.
-
-        No Git credentials, interactive agent shell, or arbitrary upload path.
-        The receiver performs bounded atomic metadata staging only; compute
-        allocations perform environment creation and actual installation.
-        """
-        from .bootstrap_package import RECEIVE_CODE, staged_relative_path
-        from .storage import checksum
-        relative = staged_relative_path(bundle)
-        if bundle["revision"] != self.host.revision:
-            raise Blocked("Home installer wheel differs from the selected cluster revision")
-        supplied = Path(bundle["path"]).expanduser()
-        if supplied.is_symlink():
-            raise Blocked("Refuse symlinked local installer wheel")
-        path = supplied.resolve(strict=True)
-        if (not path.is_file() or path.name != bundle["name"]
-                or path.stat().st_size != bundle["size_bytes"]
-                or checksum(path) != bundle["sha256"]):
-            raise Blocked("Home wheel no longer matches its approved installation receipt")
-        payload = base64.b64encode(path.read_bytes()).decode("ascii")
-        args = [self.host.bootstrap_python, "-c", RECEIVE_CODE, self.host.root, relative,
-                bundle["sha256"], str(bundle["size_bytes"])]
-        reply = self._ssh(args, payload, timeout=180)
-        if reply.code:
-            raise Blocked("Remote package transfer unconfirmed; inspect the staged package before retry")
-        try:
-            ack = json.loads(reply.stdout)
-        except (ValueError, TypeError) as exc:
-            raise Blocked("Invalid remote package receipt; reconcile transfer") from exc
-        target = str(PurePosixPath(self.host.root) / relative)
-        if (ack.get("path") != target or ack.get("sha256") != bundle["sha256"]
-                or ack.get("size_bytes") != bundle["size_bytes"]):
-            raise Blocked("Remote installation package receipt differs from approved bytes")
-        return ack
-
-    def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict,
-                  bundle: dict):
-
-        # Bootstrap resource request is explicitly approved before this method.
-        # No network or environment installation is done on the login node.
-        if resources.gpus:
-            raise Blocked("Bootstrap must use a CPU allocation")
-        # Discovery is unavailable until bootstrap, but operator-approved
-        # ceilings must still restrict the initial allocation.
-        allowed = policy.get("partitions", {}).get(resources.partition)
-        if not isinstance(allowed, dict):
-            raise Blocked("Bootstrap partition has no approved site policy")
-        for key in ("cpus", "memory_mb", "minutes"):
-            limit = allowed.get(key)
-            if type(limit) is not int or getattr(resources, key) > limit:
-                raise Blocked("Bootstrap resource exceeds approved " + key)
-        if (resources.account not in allowed.get("accounts", [])
-                or resources.qos not in allowed.get("qos", [])):
-            raise Blocked("Bootstrap account or QOS not authorized")
-        config = {"id": self.host.id, "roots": [absolute_posix(x) for x in roots],
-                  "policy": policy, "revision": self.host.revision,
-                  "python": self.host.python}
-        if self.host.headquarters_id:
-            config["headquarters_id"] = self.host.headquarters_id
-        if not roots:
-            raise ValueError("Authorized project roots required")
-        from .bootstrap_package import staged_relative_path
-        relative = staged_relative_path(bundle)
-        if bundle["revision"] != self.host.revision:
-            raise Blocked("Bootstrap wheel revision differs from selected Remote base")
-        remote_wheel = str(PurePosixPath(self.host.root) / relative)
-        root = shlex.quote(self.host.root)
-        revision = self.host.revision
-        checkout = shlex.quote(str(PurePosixPath(self.host.root) / "revisions" / revision))
-        package = shlex.quote(remote_wheel)
-        expected = shlex.quote(bundle["sha256"])
-        # All installation commands are executed by the approved CPU SLURM
-        # allocation. Login-node SSH only stages the small wheel and submits.
-        # A partial install is preserved for operator reconciliation, never
-        # automatically removed or overwritten.
-        script = "\n".join([
-            "#!/bin/bash", "set -euo pipefail", "umask 077",
-            f"root={root}", f"checkout={checkout}", f"package={package}",
-            'mkdir -p "$root/revisions" "$root/state"',
-            'mkdir "$root/.bootstrap-lock"',
-            'trap \'rmdir "$root/.bootstrap-lock"\' EXIT',
-            'test -f "$package" && test ! -L "$package"',
-            f'printf "%s  %s\\n" {expected} "$package" | sha256sum -c -',
-            'if [ -e "$checkout" ]; then',
-            '  echo "Preexisting Remote revision; reconcile before installing" >&2',
-            '  exit 2',
-            'fi',
-            shlex.quote(self.host.bootstrap_python) + ' -c ' + shlex.quote('import sys; assert (3,11) <= sys.version_info[:2] < (3,15), "Remote requires Python 3.11-3.14"'),
-            'mkdir "$checkout"',
-            shlex.quote(self.host.bootstrap_python) + ' -m venv "$checkout/.venv"',
-            'export PIP_NO_INDEX=1 PYTHONNOUSERSITE=1',
-            '"$checkout/.venv/bin/python" -m pip install --no-index --no-deps "$package"',
-            # Existing configuration and scientific state cannot be rewritten.
-            f'printf %s {shlex.quote(canonical(config).decode())} | '
-            f'{shlex.quote(self.host.python)} -m amazonia.cli _configure --state {shlex.quote(self.host.state)}',
-            f'{shlex.quote(self.host.python)} -m amazonia.cli _discover --state {shlex.quote(self.host.state)}',
-            "",
-        ])
-        argv = ["sbatch", "--parsable", "--job-name=amazonia-bootstrap", "--nodes=1",
-                "--ntasks=1", f"--cpus-per-task={resources.cpus}",
-                f"--mem={resources.memory_mb}M", f"--time={resources.minutes}",
-                f"--partition={resources.partition}"]
-        if resources.account:
-            argv.append(f"--account={resources.account}")
-        if resources.qos:
-            argv.append(f"--qos={resources.qos}")
-        r = self._ssh(argv, script)
-        if r.code:
-            raise Blocked("Bootstrap submission uncertain; inspect scheduler before retry")
-        return job_id(r.stdout.strip().split(";")[0])
+from .storage import Blocked, Store, digest, ident, read_json
+from .remote_transport import Host, Remote, absolute_posix, ssh
 
 
 def config_for(store: Store) -> dict:
@@ -745,68 +525,6 @@ def run_controller(store: Store, cid: str):
 
 
 def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
-    """Execute a contract-bound Pi worker *inside a scheduled allocation*."""
-    from .registry import Registry
-    from .storage import contained, checksum, digest
-    compute_only()
-    c = load_contract(store, campaign_id)
-    step = next((s for s in c.steps if s.id == step_id), None)
-    if step is None or step.kind != "code":
-        raise Blocked("No approved Code agent step")
-    config = config_for(store)
-    if c.host != config["id"]:
-        raise Blocked("Agent step assigned to a different host")
-    registry = Registry(store, config["roots"])
-    state = store.get("states", c.id)
-    if not state:
-        raise Blocked("No campaign execution receipt")
-    rec = state["steps"].get(step.id)
-    if not rec or not rec["attempts"] or rec["status"] != "active":
-        raise Blocked("No active agent attempt")
-    attempt = rec["attempts"][-1]
-    current = os.environ["SLURM_JOB_ID"]
-    if not current.isdigit():
-        raise Blocked("Invalid scheduled job ID")
-    # An sbatch job may start before the controller receives the job ID.
-    # Compare the persisted unique name first, then wait a bounded interval
-    # for the durable submit receipt rather than invent an identity.
-    if os.environ.get("SLURM_JOB_NAME") != attempt["name"]:
-        raise Blocked("Job name does not match the approved attempt")
-    for _ in range(15):
-        state = store.get("states", c.id)
-        attempt = state["steps"][step.id]["attempts"][-1]
-        if attempt.get("job_id") is not None:
-            break
-        time.sleep(2)
-    if attempt.get("job_id") != current:
-        raise Blocked("Agent worker job is not registered or receipt is incomplete")
-    work = registry.path(attempt["work"])
-    if Path.cwd().resolve() != work:
-        raise Blocked("Agent worker has an unexpected working directory")
-    manifest = contained(work, ".amazonia-inputs.json")
-    rows = read_json(manifest)
-    if not isinstance(rows, list):
-        raise Blocked("Missing or invalid input manifest")
-    for row in rows:
-        path = registry.path(row["path"])
-        if not path.is_file() or checksum(path) != row["sha256"]:
-            raise Blocked("Code worker input was modified")
-    from .code import pi_worker
-    from .skills import preferences, skill
-    guidance = "\n\n".join(skill(name) for name in step.agent_skills)
-    if "visualization" in step.agent_skills:
-        guidance += "\nUser visualization preferences: " + json.dumps(
-            preferences(store), sort_keys=True)
-    objective = (step.agent_objective + "\n\nApproved source context:\n" + c.context
-                 + "\n\n" + guidance + "\n\nInput manifest: "
-                 + str(manifest) + "\nDo not alter unapproved scientific contracts.")
-    result = pi_worker(store, project=step.agent_project,
-                       task_id="run-" + digest([c.fingerprint, step.id, attempt["number"]])[:40],
-                       objective=objective, model=step.agent_model,
-                       timeout=min(max(60, step.resources.minutes * 60 - 60), 3600),
-                       write=True)
-    # Persist technical evidence; independent scientific review comes later.
-    output = {"campaign": c.id, "step": step.id, "attempt": attempt["number"],
-              "result": result, "scientifically_validated": False}
-    write_json(work / "result.json", output)
-    return {"output": str(work / "result.json"), "status": "technical_result"}
+    """Preserve the versioned CLI/Remote API while isolating Pi execution."""
+    from .remote_agent_worker import run_agent_step as execute_agent_step
+    return execute_agent_step(store, campaign_id, step_id)

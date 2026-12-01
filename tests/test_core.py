@@ -3,22 +3,10 @@ from dataclasses import replace
 from pathlib import Path
 import pytest
 from amazonia.storage import Store, Blocked, ident, contained, write_json, read_json, lock
-from amazonia.routing import TaskShape, route
 from amazonia.models import Campaign, Step, Resources
 from amazonia.memory import Vault, acknowledge
 from amazonia.skills import preferences, set_preferences, skill, available_skills
 from amazonia.evolution import EvolutionPolicy, save_policy, due_policies
-
-
-def test_routes_single_agent_first():
-    assert route(TaskShape("status")).workers == 0
-    assert route(TaskShape("code", independent_parts=8, sequential=False)).workers == 1
-    assert route(TaskShape("research", independent_parts=5, sequential=False),
-                 worker_budget=3).workers == 3
-    assert route(TaskShape("research", independent_parts=5, sequential=False,
-                           tool_heavy=True)).workers == 1
-    assert route(TaskShape("research", independent_parts=5,
-                           sequential=True)).workers == 1
 
 
 def test_path_and_crash_safe_storage(tmp_path):

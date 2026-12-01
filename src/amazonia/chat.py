@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import sys
 from typing import Literal
-from .actions import Actions, ACTIONS
+from .actions import Actions
 from .storage import Blocked, ident
 from .skills import preferences, skill
 from .evolution import due_policies
@@ -178,93 +178,9 @@ def create_tools(home, actions, session):
         raise ValueError("Unsupported history scope")
 
     def action_schema(action: str = "") -> dict:
-        """Get the input schema for real-world action proposals."""
-        from dataclasses import fields
-        from .models import Campaign, Step, Resources
-        from .remote import Host
-        from .evolution import EvolutionPolicy
-        def fieldnames(cls):
-            return [f.name for f in fields(cls)]
-        schemas = {
-            "install_software": {"recipe": "normalized software_plan recipe; Home only"},
-            "register_host": {"host": fieldnames(Host), "resources": fieldnames(Resources),
-                              "roots": ["absolute remote paths"], "policy": {
-                                  "partitions": {"partition-name": {"cpus": "int",
-                                      "memory_mb": "int", "minutes": "int", "gpus": "int",
-                                      "accounts": ["confirmed account, or empty string"],
-                                      "qos": ["confirmed qos, or empty string"]}}}},
-            "register_project": {"project": "id", "directory": "existing git root"},
-            "register_remote_project": {"host": "registered host ID", "project": "id",
-                                        "directory": "authorized remote Git root"},
-            "register_input": {"host": "remote host ID", "key": "permanent source ID",
-                               "path": "existing read-only source file under authorized root",
-                               "expected_sha256": "optional known SHA256",
-                               "resources": "approved CPU Resources fields"},
-            "submit_campaign": {"contract": fieldnames(Campaign),
-                                "nested_step_fields": fieldnames(Step),
-                                "nested_resource_fields": fieldnames(Resources)},
-            "resume_campaign": {"host": "id", "id": "campaign"},
-            "pause_campaign": {"host": "id", "id": "campaign"},
-            "accept_campaign": {"host": "id", "id": "campaign", "fingerprint": "exact",
-                                "evidence": "reviewer/user evidence and limitations"},
-            "sync_memory": {"host": "id", "projects": ["authorized project IDs"]},
-            "remember": {"project": "id", "text": "user-approved knowledge"},
-            "set_visualization": {"values": "mapping of preference fields"},
-            "code_task": {"project": "id", "task_id": "id", "objective": "text",
-                          "method": "optional project-scoped approved method ID",
-                          "method_scope": "exact applicability scope when method selected",
-                          "method_revision": "automatically pinned to approved current revision",
-                          "write": "bool", "model": "optional", "timeout": "seconds",
-                          "skills": ["optional relevant skills"],
-                          "preflight_tests": [["reviewed sandbox test argv, up to 12 commands"]],
-                          "preflight_timeout": "seconds reserved from total code task timeout",
-                          "max_preflight_repairs": "0-3 automatic repair loops within budget",
-                          "capture_entire": "false by default; per-task approval and vetted extension required"},
-            "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
-                              "timeout": "seconds"},
-            "preview_worktree": {"key": "worktree id"},
-            "publish_worktree": {"key": "worktree id", "title": "text", "body": "text",
-                                 "expected_diff": "reviewed digest"},
-            "search_literature": {"query": "public query", "limit": "1-20"},
-            "research_dossier": {"project": "project ID",
-                                 "question": "biological research question",
-                                 "queries": ["approved public literature queries"],
-                                 "scope": "organism/data/ploidy context",
-                                 "depth": "targeted or deep"},
-            "record_method": {"project": "id", "method": "id", "title": "concise name",
-                              "scope": "exact organism/ploidy/data applicability description",
-                              "procedure": "reviewed methodological procedure",
-                              "limitations": "known biological and software limitations",
-                              "source_dossier": "approved research dossier ID",
-                              "review_interval_days": "7-180; 30 default",
-                              "validation_proposal": "optional completed passing Pi/test proposal ID; "
-                                                     "otherwise candidate method"},
-            "search_repositories": {"query": "public query", "limit": "1-20"},
-            "save_evolution_policy": {"policy": fieldnames(EvolutionPolicy)},
-            "set_evolution_enabled": {"policy_id": "immutable approved policy ID",
-                                      "enabled": "true to resume or false to pause future experiments"},
-            "schedule_evolution": {"policy_id": "approved policy ID",
-                                   "task_root": "trusted benchmark root",
-                                   "model": "model", "expected_seed_hash": "SHA256",
-                                   "expected_evaluator_hash": "SHA256",
-                                   "timeout": "60–21600 seconds"},
-            "start_evolution": {"policy_id": "approved policy ID",
-                                "task_root": "trusted local benchmark directory",
-                                "model": "model identifier",
-                                "expected_seed_hash": "SHA256 of initial.py",
-                                "expected_evaluator_hash": "SHA256 of evaluate.py",
-                                "timeout": "60–21600 seconds"},
-            "import_engine_evidence": {"path": "approved JSON export"},
-            "import_entire_evidence": {"path": "approved JSON export"},
-            "authorize_entire_review": {"project": "registered Git project",
-                                        "enabled": "true for read-only Trail review; false to revoke"},
-            "submit_scientific_qc": {"host": "registered host", "id": "campaign", "plan": "validated scientific QC plan"},
-        }
-        if action:
-            if action not in ACTIONS:
-                raise ValueError("Unknown action")
-            return {"action": action, "parameters": schemas[action]}
-        return {"available_actions": sorted(ACTIONS)}
+        """Get the approved operation schema without exposing extra tools."""
+        from .action_contracts import describe_action
+        return describe_action(action)
 
     tools = [inspect_status, read_context, software_context, skill_library,
              action_schema, propose, action_history]
