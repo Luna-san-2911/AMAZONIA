@@ -1,7 +1,8 @@
 # AMAZONIA architecture
 
-One Python package installs Home and Remote components. Core is the global
-conversation supervisor; Code, Scout and Evolution are specialist capabilities.
+One Python package installs Home and Remote components. Core is the sole
+conversation supervisor, Pi is the coding agent, and Scout is the optional
+scientific evidence reviewer. Evolution is an on-demand, bounded capability.
 Remote compute-node controllers may continue finite approved campaigns while
 Home is offline. There is **no always-running login-node LLM agent**.
 
@@ -40,14 +41,16 @@ Core exposes seven custom capabilities: `inspect_status`, `read_context`,
 neither the LLM nor a tool result can execute them without a trusted
 terminal confirmation. Schemas are fetched one operation at a time.
 
-Deep Agents' built-in general-purpose subagent is explicitly disabled by a model-scoped harness profile. Only Scout is an explicit Deep Agents subagent; Pi is a separately authorized coding harness.
+Deep Agents' built-in general-purpose subagent is disabled by a model-scoped
+harness profile. Scout is the only explicit Deep Agents subagent; Pi is the
+separately authorized coding harness.
 
 Core's Deep Agents filesystem is restricted to four virtual scratch tools
 (`read_file`, `write_file`, `ls`, `grep`) and has no host shell.
 The per-agent target and test-enforced ceiling are **20 model-visible tools,
-including harness tools**, not 20 tools per entire ecosystem. Scout uses no
-custom tools and only two read-only virtual filesystem tools. Pi is a separate agent with its own 7 standard coding tools or
-2-4 managed workspace tools; it must not inherit Core's tool set.
+including harness tools**, not 20 tools per entire ecosystem. Scout uses
+one read-only evidence tool plus two virtual scratch tools; Pi uses its
+existing coding tools, without inheriting Core's tool set.
 
 Project focus is a separate session record that is set only after an acknowledged, successful scoped read_context focus tool call and model checkpoint. Exact named projects override previous focus. It never authorizes actions.
 
@@ -83,12 +86,23 @@ and precise applicability may be referenced through a revision-pinned Pi
 independent biological validation. A stale or mismatched record is blocked
 until a fresh scientific review and explicit approval.
 
-## Task-dependent agent scaling
+## Task-dependent delegation
 
-Sequential stateful coding -> one Code instance; established scheduler checks
--> deterministic runtime; independent paper searches -> bounded Scout workers
-with synthesis; substantial scientific claims -> fresh independent critique.
-Extra agent instances are not inherently beneficial.
+Core reasons about the requested objective and available evidence. Ordinary
+coding uses one Pi worker; established scheduler checks run deterministically;
+new or consequential scientific methods may involve optional Scout critique.
+No static keyword/router or improvement-method classifier selects agent roles.
+Extra agents and persistent literature crawlers are intentionally absent.
+
+## Implementation boundaries
+
+The lightweight Home approval state machine is in `actions.py`. Reviewed
+operation adapters live in `action_dispatch.py`; operation help text is read
+on demand from `action_contracts.py`, without adding model-visible tools.
+Remote's `Host`/`Remote` interface remains import-compatible while SSH and
+compute-node bootstrap now live in `remote_transport.py`. Campaign scheduling,
+recovery, project memory, scientific QC and all approved execution contracts
+remain distinct deterministic components, not additional agents.
 
 ## Experimental integrations
 
