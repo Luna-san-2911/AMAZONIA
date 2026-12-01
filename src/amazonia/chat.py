@@ -59,6 +59,7 @@ def create_tools(home, actions, session):
             raise ValueError("Status history limit must be 1-30")
         if scope == "overview":
             return {"headquarters": home.headquarters, "hosts": home.hosts(),
+                    "ssh_connections": home.ssh_sessions.inventory(),
                     "local_projects": home.store.items("projects")}
         if scope == "activity":
             from .telemetry import recent_activity
@@ -292,7 +293,8 @@ def chat(home, *, model, session):
         graph = create_supervisor(resolved_model, home, session, cp)
         config = {"configurable": {"thread_id": session}, "recursion_limit": 30}
         print(banner())
-        print("AMAZONIA Home. /ssh-setup, /ssh-list, /ssh-connect ALIAS, /ssh-disconnect ALIAS; exit to close.")
+        print("AMAZONIA ready. Ask for what you want to accomplish. Type exit to close.")
+        print("For a new cluster connection, run amazonia ssh in another terminal.")
         while True:
             try:
                 user = input("\n" + green("you > ")).strip()
@@ -305,10 +307,6 @@ def chat(home, *, model, session):
                 continue
             try:
                 # No model calls for status inventory or approval decisions.
-                if user == "/ssh-setup":
-                    from .ssh_sessions import setup_ssh
-                    setup_ssh(home.store, sessions=home.ssh_sessions)
-                    continue
                 if user == "/ssh-list":
                     print(render(home.ssh_sessions.inventory()))
                     continue
