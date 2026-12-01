@@ -106,7 +106,8 @@ def summary(store: Store, project: str):
 
 
 def review_material(store: Store, project: str, dossier_id: str,
-                    *, method: str = "") -> dict:
+                    *, method: str = "", limit: int = 8,
+                    include_abstracts: bool = False) -> dict:
     """Bounded, read-only evidence packet for Scout, never a live web search.
 
     A dossier is a recorded metadata search, not independently reviewed primary
@@ -116,21 +117,28 @@ def review_material(store: Store, project: str, dossier_id: str,
     """
     ident(project)
     ident(dossier_id)
+    if type(limit) is not int or not 1 <= limit <= 12:
+        raise ValueError("Review at most 12 preapproved source records")
+    if type(include_abstracts) is not bool:
+        raise ValueError("Abstract review toggle must be a boolean")
     row = store.get("research_dossiers", dossier_id)
     if not isinstance(row, dict) or row.get("request", {}).get("project") != project:
         raise Blocked("Unknown approved dossier in this project")
     entries = []
-    for source in row.get("records", [])[:30]:
+    for source in row.get("records", [])[:limit]:
         if not isinstance(source, dict):
             continue
-        entries.append({
+        entry = {
             "title": str(source.get("title") or "")[:200],
             "doi": str(source.get("doi") or "")[:100],
             "url": str(source.get("url") or "")[:250],
             "year": source.get("year"),
             "source": source.get("source"),
             "found_in_queries": source.get("found_in_queries", [])[:5],
-        })
+        }
+        if include_abstracts:
+            entry["abstract_excerpt"] = str(source.get("abstract") or "")[:1200]
+        entries.append(entry)
     request = row["request"]
     result = {
         "project": project,
@@ -145,6 +153,7 @@ def review_material(store: Store, project: str, dossier_id: str,
         "errors": row.get("errors", [])[:10],
         "sources": entries,
         "total_sources": len(row.get("records", [])),
+        "returned_sources": len(entries),
         "limitations": "Metadata and bibliographic records only. No independent full-text verification. An old dossier is not a live search. For new literature Core must obtain terminal approval.",
     }
     if method:
