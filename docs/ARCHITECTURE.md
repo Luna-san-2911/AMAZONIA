@@ -33,6 +33,24 @@ these atomicity semantics across their particular shared storage; SQLite WAL
 is never used on a distributed filesystem. Home alone uses a local SQLite
 conversation checkpointer.
 
+## Single user-facing assistant
+
+The user speaks only to AMAZONIA Home. Core selects internal capabilities and
+reports results without requiring the researcher to know about Pi/Scout,
+tool schema names or fingerprints. Existing .R scripts can run locally through
+a hash-pinned, bounded `run_local_r` action using the system Rscript executable.
+It runs with operator permissions after **one** explicit trusted-terminal
+confirmation and **does not** require a Git project or Pi. Code edits, fixes
+and scientific method reviews continue through the existing internal agents.
+
+The `amazonia ssh` command establishes a verified key-only SSH connection and,
+when SLURM and explicitly approved project roots/resources are present, stages
+the immutable Home-built wheel and submits the existing Remote bootstrap job
+on a compute node. Installation submission is not treated as successful
+installation. The connection record is stored in Home, with non-secret
+metadata summarized in local Obsidian infrastructure notes. Duo setup is not
+offered in this command.
+
 ## Lean agent tool boundary
 
 Core exposes seven custom capabilities: `inspect_status`, `read_context`,
