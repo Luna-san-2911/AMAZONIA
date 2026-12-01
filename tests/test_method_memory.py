@@ -67,6 +67,23 @@ def test_scout_reads_only_approved_project_scoped_evidence(tmp_path):
         review_material(home.store, "blueberry", "rd-unknown")
 
 
+def test_scout_abstract_excerpts_are_opt_in_bounded_and_read_only(tmp_path):
+    home, paper, params = home_and_dossier(tmp_path)
+    source = home.store.get("research_dossiers", paper["id"])
+    source["records"][0]["abstract"] = "A" * 20000
+    home.store.put("research_dossiers", paper["id"], source)
+    brief = review_material(home.store, "blueberry", paper["id"], limit=1)
+    assert brief["returned_sources"] == 1
+    assert "abstract_excerpt" not in brief["sources"][0]
+    detail = review_material(home.store, "blueberry", paper["id"],
+                             limit=1, include_abstracts=True)
+    assert len(detail["sources"][0]["abstract_excerpt"]) == 1200
+    with pytest.raises(ValueError, match="at most 12"):
+        review_material(home.store, "blueberry", paper["id"], limit=200)
+    with pytest.raises(ValueError, match="boolean"):
+        review_material(home.store, "blueberry", paper["id"], include_abstracts="yes")
+
+
 def test_method_candidate_cannot_be_reused_without_verified_code_evidence(tmp_path):
     home, paper, params = home_and_dossier(tmp_path)
     result = record_method(home.store, home.vault.root, **params)
