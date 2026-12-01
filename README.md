@@ -44,11 +44,13 @@ For example:
 
 - "Review this genome assembly workflow and identify risks."
 - "Help me plan variant calling for my samples."
+- "Run C:\\Users\\me\\research\\analysis.R on my computer."
+- "Fix the error in this R script and test the changes."
 - "Work on this Git repository and show me the proposed changes."
-- "Connect to my HPC cluster and check an approved campaign."
+- "Check my cluster job and recover it within its approved limits."
 - "Remember this decision for my blueberry project."
 
-It can research and propose work, but actions that change projects, install software or use cluster resources require approval.
+Speak directly to AMAZONIA; you do not need to know which internal agent or tool does the work. A local R script runs directly through the existing approved execution path (no Git repository or Pi setup required). Real-world actions require **one clear confirmation** in your terminal, after AMAZONIA shows the target, limits and risks. A script runs under your Windows/Linux account and may change files; it is not a sandbox. Actual results and errors are reported, not invented.
 
 ## How Obsidian memory works
 
@@ -94,11 +96,11 @@ Run these using your system's AMAZONIA executable (the same one used for `chat` 
 
 | Command | Purpose |
 |---|---|
-| `amazonia setup` | Guided configuration and automatic runtime verification |
-| `amazonia setup vault` | Display and optionally change your vault location without moving data |
-| `amazonia chat` | Start a conversation |
+| `amazonia setup` | Configure accounts, choose the Obsidian vault and verify Home |
+| `amazonia ssh` | Connect to an SSH host and install its approved HPC Remote |
+| `amazonia chat` | Ask AMAZONIA to perform your work |
 
-For a cluster connection, start chat and type `/ssh-setup`. Confirm the cluster's official SSH host key and use your own authorized SSH key; Duo approval is supported when required. Docker is optional for local isolated code tests, but is needed for those tests.
+Run `amazonia ssh` once from your Home terminal. Provide the SSH hostname, username and path to an existing private key. AMAZONIA verifies the server using your **previously trusted `known_hosts`**, then asks for an existing remote project directory and approved SLURM partition/resource limits before submitting the pinned Remote installer on a compute node. This setup is **SSH key-only**; Duo support is deferred. An installation submitted to SLURM is not called ready until its completion is independently verified. The host configuration is saved locally and summarized in the private Obsidian vault, **never the private key itself**. Docker is optional for local isolated Pi code tests.
 
 ## More detail (only when needed)
 
