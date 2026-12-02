@@ -1,5 +1,27 @@
 # Deployment checklist — NOT production-certified
 
+## Current scope: remote HPC only
+
+AMAZONIA's Home computer hosts Core, Scout, Pi orchestration and private
+research memory; scientific pipeline execution is currently deployed only
+to registered HPC Remotes. `amazonia ssh` collects the SSH host, user,
+existing key path and approved SLURM project root, partition and resource
+ceiling. The server host key must already be trusted in the user's OpenSSH
+`known_hosts`. The installer stages a pinned release wheel and submits the
+existing Remote bootstrap on a **compute node**, never on the login node.
+The state `bootstrap_submitted` is not equivalent to verified readiness.
+
+The SSH wizard currently supports **SSH keys only**, not Duo or interactive
+password challenges. It stores connection metadata privately and records a
+non-secret connection note in Obsidian. It never saves the private key contents
+or credentials to scientific memory. The obsolete `setup ssh` and
+`setup vault` shortcuts are not part of the CLI; change the vault through
+`amazonia setup`.
+
+No Home script runner, trusted-local-workspace permission system or automatic
+local execution is included. Existing bounded campaign authorization and
+independent scientific QC remain unchanged.
+
 ## Local account setup and readiness
 
 AMAZONIA uses **one guided setup** instead of a separate general check command:

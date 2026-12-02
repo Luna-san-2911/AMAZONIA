@@ -2,7 +2,7 @@
 
 **A research assistant for genomics, coding, and HPC.**
 
-AMAZONIA runs on your computer (the **Home**). It helps you research a question, plan analyses, work on code, and coordinate approved jobs on remote clusters. It keeps useful scientific notes locally so you can return to a project later.
+AMAZONIA runs on your computer (the **Home**) as a single conversational assistant. It researches, plans, and coordinates scientific work **on remote HPC clusters**, including code execution through the existing Remote workflow. It keeps useful scientific notes locally so you can return to a project later.
 
 > **Early alpha:** Tests are not a guarantee that it is ready for unattended scientific or HPC work. Review proposed actions, costs, and scientific results before accepting them.
 
@@ -44,11 +44,12 @@ For example:
 
 - "Review this genome assembly workflow and identify risks."
 - "Help me plan variant calling for my samples."
-- "Work on this Git repository and show me the proposed changes."
-- "Connect to my HPC cluster and check an approved campaign."
+- "Investigate why my cluster analysis failed and recover it."
+- "Implement the variant calling workflow on my HPC cluster."
+- "Review the results and check whether they pass scientific QC."
 - "Remember this decision for my blueberry project."
 
-It can research and propose work, but actions that change projects, install software or use cluster resources require approval.
+You talk only to AMAZONIA. Core decides how to use its existing capabilities; there is no new keyword router, local execution permission system, or separate local-script runner. A bounded HPC campaign is approved as a whole; its authorized jobs and recoveries run within that contract. Actions outside its scope require separate review. Local research-script execution is deferred.
 
 ## How Obsidian memory works
 
@@ -94,11 +95,11 @@ Run these using your system's AMAZONIA executable (the same one used for `chat` 
 
 | Command | Purpose |
 |---|---|
-| `amazonia setup` | Guided configuration and automatic runtime verification |
-| `amazonia setup vault` | Display and optionally change your vault location without moving data |
-| `amazonia chat` | Start a conversation |
+| `amazonia setup` | Configure accounts, Obsidian vault and runtime |
+| `amazonia ssh` | Connect with an SSH key and submit the HPC Remote installation |
+| `amazonia chat` | Talk to AMAZONIA about your scientific and cluster work |
 
-For a cluster connection, start chat and type `/ssh-setup`. Confirm the cluster's official SSH host key and use your own authorized SSH key; Duo approval is supported when required. Docker is optional for local isolated code tests, but is needed for those tests.
+Run `amazonia ssh` for a new cluster. Provide its SSH hostname, username and the path to your existing private key. AMAZONIA verifies the host against your trusted `known_hosts`, then asks for your approved SLURM partition, project directory and job limits before installing its Remote through a compute-node job. The connection is recorded locally and summarized in Obsidian without storing private-key material. **Duo is not handled by this setup yet.**
 
 ## More detail (only when needed)
 

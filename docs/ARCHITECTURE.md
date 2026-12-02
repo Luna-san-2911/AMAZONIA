@@ -33,6 +33,28 @@ these atomicity semantics across their particular shared storage; SQLite WAL
 is never used on a distributed filesystem. Home alone uses a local SQLite
 conversation checkpointer.
 
+## Cluster-only operating scope
+
+Home is the sole user-facing assistant. Core reasons about scientific goals
+and delegates optional evidence reviews to Scout and code tasks to Pi; it does
+not route requests using natural-language keyword or regex rules. Scientific
+execution currently takes place on registered HPC Remote installations.
+There is **no Home local-script runner, auto-execution trust workspace,
+or additional permission framework**.
+
+Use `amazonia ssh` to authenticate with an existing SSH key, verify the
+server against the operator's trusted `known_hosts`, and register/install a
+pinned Remote through a reviewed SLURM compute allocation. This onboarding
+command is key-only; Duo support is deferred. Host connection metadata is
+stored locally and summarized privately in Obsidian, not in Git/Entire.
+Submitting an installation job is not evidence that installation succeeded.
+
+Cluster campaign approval remains at the campaign level: approved steps,
+bounded retries and validated recovery can proceed within the existing
+resource and scientific contracts. New scope, changed resource ceilings,
+ambiguous submission outcomes and scientific acceptance retain their
+existing review and verification boundaries.
+
 ## Lean agent tool boundary
 
 Core exposes seven custom capabilities: `inspect_status`, `read_context`,
