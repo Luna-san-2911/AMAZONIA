@@ -5,10 +5,14 @@
 AMAZONIA's Home computer hosts Core, Scout, Pi orchestration and private
 research memory; scientific pipeline execution is currently deployed only
 to registered HPC Remotes. `amazonia ssh` collects the SSH host, user,
-existing key path and approved SLURM project root, partition and resource
-ceiling. The server host key must already be trusted in the user's OpenSSH
-`known_hosts`. The installer stages a pinned release wheel and submits the
-existing Remote bootstrap on a **compute node**, never on the login node.
+existing key path and (immediately after SSH verification) asks for the
+**HPC-side AMAZONIA Remote installation directory**, distinct from the
+existing research-data project root. It then collects the approved SLURM
+partition and resource ceiling. The server host key must already be trusted
+in the user's OpenSSH `known_hosts`. After one explicit installation review,
+the installer stages a pinned release wheel and submits the existing Remote
+bootstrap on a **compute node**, never on the login node. No manual second
+installation command is needed after successful wizard submission.
 For sites where non-interactive SSH omits the SLURM module from `PATH`,
 the wizard accepts a verified absolute SLURM executable directory; it checks
 `sinfo`, `sbatch`, `squeue` and `sacct` on the host, then prepends that

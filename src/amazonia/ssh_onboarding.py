@@ -170,7 +170,7 @@ def _slurm_partitions(home: Home, alias: str) -> list[str]:
                       if p.strip()))
 
 
-def _installation_contract(home: Home, alias: str, remote_home: str) -> dict:
+def _installation_contract(home: Home, alias: str, remote_root: str) -> dict:
     partitions = _slurm_partitions(home, alias)
     if not partitions:
         raise Blocked("No SLURM partitions were reported; cannot install a compute-node Remote")
@@ -184,9 +184,8 @@ def _installation_contract(home: Home, alias: str, remote_home: str) -> dict:
         ident(account)
     if qos:
         ident(qos)
-    project_root = absolute_posix(_answer("Authorized remote project directory (absolute POSIX path)"))
-    remote_root = absolute_posix(_answer(
-        "Remote installation directory", str(PurePosixPath(remote_home) / ".amazonia-remote")))
+    project_root = absolute_posix(_answer(
+        "Existing HPC research project directory (separate from AMAZONIA installation)"))
     if (project_root == remote_root or PurePosixPath(project_root) in PurePosixPath(remote_root).parents
             or PurePosixPath(remote_root) in PurePosixPath(project_root).parents):
         raise Blocked("Remote installation and scientific project directories must be separate")
@@ -243,8 +242,14 @@ def setup_remote(state: Path) -> int:
         remote_home = _read_remote(home, profile.alias, ["pwd"],
                                    label="Remote login directory")
         remote_home = absolute_posix(remote_home)
+        print("\nAMAZONIA Remote (sucursal) installation")
+        print("Choose where AMAZONIA itself will be installed on this HPC.")
+        print("This is NOT your research-data directory. The location may be new.")
+        remote_root = absolute_posix(_answer(
+            "AMAZONIA Remote installation directory (absolute HPC path)",
+            str(PurePosixPath(remote_home) / ".amazonia-remote")))
         try:
-            details = _installation_contract(home, profile.alias, remote_home)
+            details = _installation_contract(home, profile.alias, remote_root)
         except Blocked as exc:
             print("SSH connected. Remote installation not submitted: " + str(exc))
             print("This Remote requires SLURM and an explicitly approved project root and resource policy.")
@@ -253,14 +258,14 @@ def setup_remote(state: Path) -> int:
         host = Host(profile.alias, profile.alias, details["remote_root"], revision)
         print("\nRemote installation review:")
         print("  Verified SSH host: " + profile.hostname)
-        print("  Remote install root: " + host.root)
-        print("  Authorized project root: " + details["project_root"])
+        print("  AMAZONIA Remote installation path: " + host.root)
+        print("  Existing research project directory: " + details["project_root"])
         print("  Git revision: " + revision)
         print("  Bootstrap CPU allocation: " + str(asdict(details["resources"])))
         print("  Approved site ceilings: " + str(details["policy"]))
         print("  Installation runs on a scheduled compute node, not the SSH login node.")
-        if not _confirm("Submit this pinned AMAZONIA Remote installation"):
-            print("No installation submitted; verified SSH connection was saved.")
+        if not _confirm("Install AMAZONIA Remote at this path using a SLURM compute job"):
+            print("No installation submitted; the verified SSH connection was saved.")
             return 0
         rec = home.register_host(host, roots=[details["project_root"]],
                                  resources=details["resources"], policy=details["policy"])
@@ -272,8 +277,9 @@ def setup_remote(state: Path) -> int:
         print("Remote installation: " + status + (", SLURM job " + job if job else ""))
         print("AMAZONIA knows this connection locally and in your private Obsidian vault.")
         if status == "bootstrap_submitted":
-            print("Installation was submitted, not yet verified ready. "
-                  "The next host-status query will reconcile its completion.")
+            print("AMAZONIA Remote installation submitted to SLURM; installation is "
+                  "not yet verified complete. Cluster work can continue only "
+                  "after Remote readiness is confirmed.")
         return 0
     finally:
         home.ssh_sessions.close()
