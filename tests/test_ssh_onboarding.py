@@ -65,7 +65,7 @@ def prepare(tmp_path, monkeypatch, *, slurm=True):
 
 def answers(key: Path, *, accept=True):
     return ["login.example.edu", "scientist", str(key), "", "", # host,user,key,port,alias
-            "", "", "", "/data/scientist/project", "",  # partition, account, qos, project, remote root
+            "", "", "", "", "/data/scientist/project", # Remote install, partition, account, qos, research project
             "16", "64000", "360", "0",  # approved ceilings
             "yes" if accept else "no"]
 
@@ -82,6 +82,11 @@ def test_ssh_command_registers_verified_key_connection_and_submits_remote(
     assert ["pwd"] in commands
     assert ["sinfo", "-h", "-o", "%P"] in commands
     assert ["test", "-d", "/data/scientist/project"] in commands
+    installation_prompt = next(i for i, p in enumerate(prompts)
+                               if "AMAZONIA Remote installation directory" in p)
+    partition_prompt = next(i for i, p in enumerate(prompts)
+                            if "Partition for Remote installation" in p)
+    assert installation_prompt < partition_prompt
     assert not any("duo" in p.lower() or "password" in p.lower() for p in prompts)
     profile = Store(state).get("ssh_profiles", "login.example.edu")
     assert profile["auth"] == "key"
@@ -109,7 +114,7 @@ def test_ssh_can_connect_without_slurm_but_does_not_claim_installation(
         tmp_path, monkeypatch):
     state, vault, key, connections, commands, installs = prepare(
         tmp_path, monkeypatch, slurm=False)
-    entries = iter(answers(key)[:5] + [""])
+    entries = iter(answers(key)[:6] + [""])
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     assert ssh_onboarding.setup_remote(state) == 1
     assert connections == ["login.example.edu"]
@@ -186,7 +191,7 @@ def test_missing_slurm_path_is_verified_persisted_and_used_in_followup(
     from amazonia.ssh_sessions import SSHSessions
     state, vault, key, connections, commands, installs = prepare(
         tmp_path, monkeypatch, slurm="missing_path")
-    given = iter(answers(key)[:5] + ["/verified/slurm/bin"] + answers(key)[5:])
+    given = iter(answers(key)[:6] + ["/verified/slurm/bin"] + answers(key)[6:])
     monkeypatch.setattr("builtins.input", lambda _: next(given))
     assert ssh_onboarding.setup_remote(state) == 0
     assert connections == ["login.example.edu"]
@@ -225,7 +230,7 @@ def test_invalid_slurm_executable_path_does_not_change_profile_or_install(
         tmp_path, monkeypatch):
     state, vault, key, connections, commands, installs = prepare(
         tmp_path, monkeypatch, slurm="missing_path")
-    given = iter(answers(key)[:5] + ["/bad/slurm/bin"])
+    given = iter(answers(key)[:6] + ["/bad/slurm/bin"])
     monkeypatch.setattr("builtins.input", lambda _: next(given))
     assert ssh_onboarding.setup_remote(state) == 1
     assert installs == []
@@ -273,3 +278,37 @@ def test_slurm_path_is_validated_not_treated_as_shell_code(tmp_path):
         with pytest.raises(ValueError, match="SLURM executable directory"):
             SSHProfile("farm", "farm.example.edu", "researcher",
                        str(tmp_path / "key"), "key", slurm_bin=bad)
+
+
+
+def test_remote_installation_path_is_selected_after_ssh_and_used_by_bootstrap(
+        tmp_path, monkeypatch, capsys):
+    state, vault, key, connections, commands, installs = prepare(tmp_path, monkeypatch)
+    selected = "/home/scientist/apps/AMAZONIA-Remote"
+    entered = answers(key)
+    entered[5] = selected
+    prompts = []
+    given = iter(entered)
+    monkeypatch.setattr("builtins.input",
+                        lambda message: prompts.append(message) or next(given))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert connections == ["login.example.edu"]
+    assert len(installs) == 1
+    assert installs[0]["host"].root == selected
+    assert installs[0]["roots"] == ["/data/scientist/project"]
+    assert any("installation directory" in question for question in prompts)
+    assert "AMAZONIA Remote installation path: " + selected in capsys.readouterr().out
+    notes = list((vault / "Projects" / "infrastructure" / "Observations").glob("*.md"))
+    assert any(selected in path.read_text() for path in notes)
+
+
+def test_research_data_path_cannot_be_remote_installation_path(
+        tmp_path, monkeypatch):
+    state, vault, key, connections, commands, installs = prepare(tmp_path, monkeypatch)
+    entered = answers(key)
+    entered[5] = "/data/scientist/project/amazonia-remote"
+    given = iter(entered)
+    monkeypatch.setattr("builtins.input", lambda _: next(given))
+    assert ssh_onboarding.setup_remote(state) == 1
+    assert connections == ["login.example.edu"]
+    assert installs == []
