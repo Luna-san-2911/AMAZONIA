@@ -385,3 +385,24 @@ def test_optional_knowledge_note_failure_never_aborts_verified_remote_installati
     assert "Infrastructure note could not be saved" in captured
     assert "Remote installation: bootstrap_submitted" in captured
     assert "in your private Obsidian vault" not in captured
+
+
+
+def test_registered_ssh_host_prefills_username_key_and_port(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from amazonia.ssh_sessions import SSHProfile
+    key = tmp_path / "id_ed25519_ucd"
+    key.write_text("test private key fixture")
+    store = Store(tmp_path / "state")
+    saved = SSHProfile("farm.example.edu", "farm.example.edu", "scientist",
+                       str(key), "key", 2202)
+    store.put("ssh_profiles", saved.alias, asdict(saved))
+    provided = iter(["farm.example.edu", "", "", "", ""])
+    prompts = []
+    monkeypatch.setattr("builtins.input",
+                        lambda message: prompts.append(message) or next(provided))
+    returned = ssh_onboarding._profile_from_terminal(store)
+    assert returned == saved
+    assert "SSH username [scientist]" in prompts[1]
+    assert "Existing private key file [" + str(key) + "]" in prompts[2]
+    assert "SSH port [2202]" in prompts[3]
