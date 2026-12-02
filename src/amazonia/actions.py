@@ -15,7 +15,7 @@ from .remote import Host
 ACTIONS = {
     "register_host", "register_project", "register_remote_project", "register_input", "submit_campaign", "resume_campaign",
     "pause_campaign", "sync_memory", "remember", "set_visualization",
-    "code_task", "run_local_script", "test_worktree", "preview_worktree", "publish_worktree", "install_software",
+    "code_task", "test_worktree", "preview_worktree", "publish_worktree", "install_software",
     "search_literature", "search_repositories", "research_dossier", "record_method", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
 }
@@ -65,14 +65,6 @@ class Actions:
         elif action == "record_method":
             from .method_memory import validate_method_request
             parameters = validate_method_request(self.store, parameters)
-        elif action == "run_local_script":
-            from .local_scripts import validate_local_script, LocalWorkPermission
-            permission = getattr(self.home, "local_work_permission", None)
-            if not isinstance(permission, LocalWorkPermission):
-                raise Blocked("Local scripts need an active trusted chat workspace")
-            parameters = validate_local_script(
-                parameters, workspace=permission.root,
-                state_root=self.store.root, vault_root=self.home.vault.root)
         elif action == "code_task":
             # Entire's native Pi capture includes prompts; never export an
             # Obsidian scientific method record into development history.
@@ -173,17 +165,6 @@ class Actions:
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
-            # A user-launched chat can grant a bounded workspace authority once.
-            # It is not model-created, and applying the budget is independent of
-            # the model's natural-language interpretation of the request.
-            permission = getattr(self.home, "local_work_permission", None)
-            if rec["action"] == "run_local_script":
-                if permission is None:
-                    raise Blocked("No active trusted workspace for local execution")
-                permission.reserve(rec, self.store)
-            elif (rec["action"] == "code_task" and permission is not None
-                  and permission.covers(rec, self.store)):
-                permission.reserve(rec, self.store)
             rec["status"] = "executing"
             rec["started_at"] = time.time()
             self.store.put("proposals", key, rec)
