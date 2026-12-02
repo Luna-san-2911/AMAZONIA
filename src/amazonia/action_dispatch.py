@@ -65,10 +65,6 @@ def dispatch_action(home, store, action, p):
     if action == "record_method":
         from .method_memory import record_method
         return record_method(store, home.vault.root, **p)
-    if action == "run_local_script":
-        from .local_scripts import run_local_script
-        return run_local_script(store, p, vault_root=home.vault.root,
-                                permission=getattr(home, "local_work_permission", None))
     if action == "code_task":
         from .skills import skill, preferences
         task = dict(p)
