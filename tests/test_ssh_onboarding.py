@@ -312,3 +312,76 @@ def test_research_data_path_cannot_be_remote_installation_path(
     assert ssh_onboarding.setup_remote(state) == 1
     assert connections == ["login.example.edu"]
     assert installs == []
+
+
+
+def test_repeat_ssh_setup_after_slurm_path_change_has_no_note_collision(
+        tmp_path, monkeypatch):
+    """Regression: old host/status-only note IDs crashed on a second run."""
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm="missing_path")
+    first = iter(answers(key)[:6] + ["/verified/slurm/bin"] + answers(key)[6:])
+    monkeypatch.setattr("builtins.input", lambda _: next(first))
+    assert ssh_onboarding.setup_remote(state) == 0
+    # A later run has identical hostname, status=ssh_verified and project,
+    # but its note now includes the newly verified SLURM directory.
+    second = iter(answers(key, accept=False))
+    monkeypatch.setattr("builtins.input", lambda _: next(second))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert len(connections) == 2
+    assert len(installs) == 1
+    notes = list((vault / "Projects" / "infrastructure" / "Observations").glob("*.md"))
+    assert len(notes) == 3
+    assert any("SLURM executable directory: not separately configured" in p.read_text()
+               for p in notes)
+    assert any("SLURM executable directory: /verified/slurm/bin" in p.read_text()
+               for p in notes)
+
+
+def test_connection_note_is_idempotent_and_preserves_legacy_id(
+        tmp_path):
+    from dataclasses import replace
+    from amazonia.ssh_sessions import SSHProfile
+    from amazonia.storage import digest
+    state, vault = tmp_path / "state", tmp_path / "vault"
+    home = Home(state, vault)
+    profile = SSHProfile("farm", "farm.example.edu", "researcher",
+                         str(tmp_path / "id_ed25519"), "key")
+    legacy_id = "ssh-" + digest([
+        "ssh", profile.alias, profile.hostname, profile.username,
+        profile.port, "ssh_verified", "", "", "",
+    ])[:40]
+    home.vault.import_update({
+        "id": legacy_id, "project": "infrastructure",
+        "source": "operator_verified_ssh", "text": "older SSH note",
+    })
+    folder = vault / "Projects" / "infrastructure" / "Observations"
+    ssh_onboarding._record_connection(home, profile, status="ssh_verified")
+    ssh_onboarding._record_connection(home, profile, status="ssh_verified")
+    assert len(list(folder.glob("*.md"))) == 2
+    assert (folder / (legacy_id + ".md")).exists()
+    assert "older SSH note" in (folder / (legacy_id + ".md")).read_text()
+    updated = replace(profile, slurm_bin="/verified/slurm/bin")
+    ssh_onboarding._record_connection(home, updated, status="ssh_verified")
+    assert len(list(folder.glob("*.md"))) == 3
+    assert not any(str(tmp_path / "id_ed25519") in p.read_text()
+                   for p in folder.glob("*.md"))
+
+
+def test_optional_knowledge_note_failure_never_aborts_verified_remote_installation(
+        tmp_path, monkeypatch, capsys):
+    from amazonia.memory import Vault
+    state, vault, key, connections, commands, installs = prepare(tmp_path, monkeypatch)
+    def edited_note(self, update):
+        raise Blocked("Knowledge ID collision")
+    monkeypatch.setattr(Vault, "import_update", edited_note)
+    given = iter(answers(key))
+    monkeypatch.setattr("builtins.input", lambda _: next(given))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert len(connections) == 1
+    assert len(installs) == 1
+    assert Store(state).get("ssh_profiles", "login.example.edu") is not None
+    captured = capsys.readouterr().out
+    assert "Infrastructure note could not be saved" in captured
+    assert "Remote installation: bootstrap_submitted" in captured
+    assert "in your private Obsidian vault" not in captured
