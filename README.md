@@ -99,7 +99,7 @@ Run these using your system's AMAZONIA executable (the same one used for `chat` 
 | `amazonia ssh` | Connect with an SSH key and submit the HPC Remote installation |
 | `amazonia chat` | Talk to AMAZONIA about your scientific and cluster work |
 
-Run `amazonia ssh` for a new cluster. Provide its SSH hostname, username and the path to your existing private key. AMAZONIA verifies the host against your trusted `known_hosts`, then asks for your approved SLURM partition, project directory and job limits before installing its Remote through a compute-node job. The connection is recorded locally and summarized in Obsidian without storing private-key material. **Duo is not handled by this setup yet.**
+Run `amazonia ssh` for a new cluster. Provide its SSH hostname, username and existing private-key path. AMAZONIA verifies the host against trusted `known_hosts`, then checks SLURM and asks for approved project, partition and job limits before submitting the Remote installer on a compute node. If non-interactive SSH cannot find `sinfo`, enter the verified remote SLURM executable directory when prompted (for Farm: `/cvmfs/hpc.ucdavis.edu/sw/spack/environments/core/view/generic/slurm/bin`). AMAZONIA verifies and remembers this location for future Remote commands. Connection metadata is saved privately without key material. **Duo is not supported by this setup yet.**
 
 ## More detail (only when needed)
 
