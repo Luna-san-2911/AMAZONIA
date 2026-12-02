@@ -285,7 +285,7 @@ def setup_remote(state: Path) -> int:
         _record_connection(home, profile, status=status, remote_root=host.root,
                            revision=revision, job_id=job)
         print("Remote installation: " + status + (", SLURM job " + job if job else ""))
-        print("AMAZONIA knows this connection locally and in your private Obsidian vault.")
+        print("AMAZONIA saved the SSH connection and Remote installation status locally.")
         if status == "bootstrap_submitted":
             print("AMAZONIA Remote installation submitted to SLURM; installation is "
                   "not yet verified complete. Cluster work can continue only "
