@@ -12,7 +12,7 @@ from __future__ import annotations
 import getpass
 import re
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path, PurePosixPath
 
 from .bootstrap_package import source_checkout
@@ -60,13 +60,13 @@ def _local_checkout() -> tuple[Path, str]:
 def _save_profile(store: Store, profile: SSHProfile) -> None:
     current = store.get("ssh_profiles", profile.alias)
     record = asdict(profile)
-    if current and current != record:
+    if current and asdict(SSHProfile(**current)) != record:
         if any(row.get("host", {}).get("ssh_alias") == profile.alias
                for row in store.items("hosts")):
             raise Blocked("SSH alias belongs to a registered Remote; migrate explicitly")
         if not _confirm("Replace the existing connection settings for " + profile.alias + "?"):
             raise Blocked("Connection profile unchanged")
-    if not current or current != record:
+    if not current or asdict(SSHProfile(**current)) != record:
         store.put("ssh_profiles", profile.alias, record)
 
 
@@ -86,6 +86,7 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
         "Remote username: " + profile.username,
         "SSH port: " + str(profile.port),
         "Authentication: existing operator-owned SSH key (no key material saved).",
+        "SLURM executable directory: " + (profile.slurm_bin or "not separately configured"),
         "Host-key trust: verified via the user's known_hosts during connection.",
         "Remote branch status: " + status,
         "Remote installation directory: " + (remote_root or "not configured"),
@@ -118,15 +119,59 @@ def _profile_from_terminal() -> SSHProfile:
 def _read_remote(home: Home, alias: str, argv: list[str], *, label: str) -> str:
     reply = home.ssh_sessions.request(alias, argv, timeout=30)
     if reply.code:
-        raise Blocked(label + " could not be verified on the remote host")
+        error = (reply.stderr or reply.stdout).strip()[-500:]
+        raise Blocked(label + " failed (exit " + str(reply.code) + "): " +
+                      (error or "No diagnostic text returned"))
     return reply.stdout.strip()
 
 
+def _slurm_partitions(home: Home, alias: str) -> list[str]:
+    """Discover SLURM without assuming login-shell modules are inherited.
+
+    Ordinary clusters need no extra configuration. If the noninteractive
+    command fails, accept an operator-verified *directory*, confirm essential
+    executables there, persist it, then rerun the exact inventory query.
+    """
+    argv = ["sinfo", "-h", "-o", "%P"]
+    reply = home.ssh_sessions.request(alias, argv, timeout=30)
+    if reply.code:
+        diagnostic = (reply.stderr or reply.stdout).strip()[-500:]
+        print("SLURM was not available in this non-interactive SSH session "
+              "(exit " + str(reply.code) + ").")
+        if diagnostic:
+            print("Remote diagnostic: " + diagnostic)
+        print("Some clusters load SLURM with a login module that is absent "
+              "in non-interactive SSH.")
+        directory = _answer(
+            "Remote SLURM bin directory (absolute path; Enter to stop)")
+        if not directory:
+            raise Blocked("SLURM discovery stopped. No Remote installation submitted.")
+        # The SSHProfile validates this path as a single POSIX directory.
+        candidate = replace(home.ssh_sessions.profile(alias), slurm_bin=directory)
+        # Verify command availability on the authenticated remote host using
+        # literal argv. Do not load user startup files, run arbitrary shell
+        # snippets, or install software on the login node.
+        for program in ("sinfo", "sbatch", "squeue", "sacct"):
+            executable = str(PurePosixPath(candidate.slurm_bin) / program)
+            check = home.ssh_sessions.request(
+                alias, ["test", "-x", executable], timeout=20)
+            if check.code:
+                raise Blocked("SLURM directory is missing executable " + executable +
+                              "; no path settings were changed")
+        home.ssh_sessions.set_slurm_bin(alias, candidate.slurm_bin)
+        reply = home.ssh_sessions.request(alias, argv, timeout=30)
+        if not reply.code:
+            print("PASS  SLURM available without an interactive login shell.")
+    if reply.code:
+        error = (reply.stderr or reply.stdout).strip()[-500:]
+        raise Blocked("SLURM partition inventory failed (exit " + str(reply.code)
+                      + "): " + (error or "No remote diagnostic available"))
+    return sorted(set(p.rstrip("*") for p in reply.stdout.splitlines()
+                      if p.strip()))
+
+
 def _installation_contract(home: Home, alias: str, remote_home: str) -> dict:
-    import pprint
-    raw = _read_remote(home, alias, ["sinfo", "-h", "-o", "%P"],
-                       label="SLURM partition inventory")
-    partitions = sorted(set(p.rstrip("*") for p in raw.splitlines() if p.strip()))
+    partitions = _slurm_partitions(home, alias)
     if not partitions:
         raise Blocked("No SLURM partitions were reported; cannot install a compute-node Remote")
     print("Available SLURM partitions: " + ", ".join(partitions[:25]))
@@ -179,6 +224,14 @@ def setup_remote(state: Path) -> int:
     try:
         print("\nAMAZONIA — SSH connection (SSH-key authentication only)")
         profile = _profile_from_terminal()
+        saved = home.store.get("ssh_profiles", profile.alias)
+        if saved:
+            previous = SSHProfile(**saved)
+            # Preserve the previously verified SLURM path across retries
+            # when the actual SSH identity has not changed.
+            if all(getattr(previous, field) == getattr(profile, field)
+                   for field in ("alias", "hostname", "username", "key", "auth", "port")):
+                profile = replace(profile, slurm_bin=previous.slurm_bin)
         _save_profile(home.store, profile)
         print("Verifying the SSH host key against your existing known_hosts.")
         home.ssh_sessions.connect(profile.alias)
@@ -213,6 +266,7 @@ def setup_remote(state: Path) -> int:
                                  resources=details["resources"], policy=details["policy"])
         status = rec.get("status", "unknown")
         job = str(rec.get("bootstrap_job_id", ""))
+        profile = home.ssh_sessions.profile(profile.alias)
         _record_connection(home, profile, status=status, remote_root=host.root,
                            revision=revision, job_id=job)
         print("Remote installation: " + status + (", SLURM job " + job if job else ""))

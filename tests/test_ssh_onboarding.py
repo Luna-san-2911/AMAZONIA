@@ -28,14 +28,27 @@ def prepare(tmp_path, monkeypatch, *, slurm=True):
                         lambda: (tmp_path, "a" * 40))
     connections = []
     commands = []
+    class FakeTransport:
+        def is_active(self):
+            return True
+        def is_authenticated(self):
+            return True
+        def close(self):
+            pass
     def fake_connect(self, alias):
         connections.append(alias)
+        self.sessions[alias] = (self.profile(alias), FakeTransport())
     def fake_request(self, alias, argv, *a, **kw):
         commands.append(list(argv))
         if argv == ["pwd"]:
             return Result(0, "/home/scientist\n", "")
         if argv[:1] == ["sinfo"]:
-            return Result(0 if slurm else 1, "cpu*\n" if slurm else "", "")
+            if slurm == "missing_path" and not self.profile(alias).slurm_bin:
+                return Result(127, "", "bash: sinfo: command not found")
+            return Result(0 if slurm else 1, "cpu*\n" if slurm else "",
+                          "" if slurm else "scheduler unavailable")
+        if argv[:2] == ["test", "-x"]:
+            return Result(0 if "/verified/slurm/bin/" in argv[2] else 1, "", "")
         if argv[:2] == ["test", "-d"]:
             return Result(0, "", "")
         raise AssertionError("unexpected remote command: " + repr(argv))
@@ -96,7 +109,7 @@ def test_ssh_can_connect_without_slurm_but_does_not_claim_installation(
         tmp_path, monkeypatch):
     state, vault, key, connections, commands, installs = prepare(
         tmp_path, monkeypatch, slurm=False)
-    entries = iter(answers(key)[:5])
+    entries = iter(answers(key)[:5] + [""])
     monkeypatch.setattr("builtins.input", lambda _: next(entries))
     assert ssh_onboarding.setup_remote(state) == 1
     assert connections == ["login.example.edu"]
@@ -165,3 +178,98 @@ def test_hpc_only_architecture_does_not_expose_local_execution(monkeypatch):
     assert parsed.command == "chat"
     assert not hasattr(parsed, "workspace")
     assert not hasattr(parsed, "read_only")
+
+
+
+def test_missing_slurm_path_is_verified_persisted_and_used_in_followup(
+        tmp_path, monkeypatch, capsys):
+    from amazonia.ssh_sessions import SSHSessions
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm="missing_path")
+    given = iter(answers(key)[:5] + ["/verified/slurm/bin"] + answers(key)[5:])
+    monkeypatch.setattr("builtins.input", lambda _: next(given))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert connections == ["login.example.edu"]
+    # PATH discovery is never based on a username or cluster-specific regex.
+    assert Store(state).get("ssh_profiles", "login.example.edu")["slurm_bin"] == "/verified/slurm/bin"
+    assert ["sinfo", "-h", "-o", "%P"] in commands
+    for program in ("sinfo", "sbatch", "squeue", "sacct"):
+        assert ["test", "-x", "/verified/slurm/bin/" + program] in commands
+    assert len(installs) == 1
+    text = capsys.readouterr().out
+    assert "command not found" in text
+    assert "SLURM available without an interactive login shell" in text
+    notes = list((vault / "Projects" / "infrastructure" / "Observations").glob("*.md"))
+    assert any("/verified/slurm/bin" in x.read_text() for x in notes)
+
+
+def test_reuses_recorded_slurm_path_on_rerun_without_new_prompt(
+        tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from amazonia.ssh_sessions import SSHProfile
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm="missing_path")
+    saved = SSHProfile("login.example.edu", "login.example.edu", "scientist",
+                       str(key), "key", 22, "/verified/slurm/bin")
+    Store(state).put("ssh_profiles", "login.example.edu", asdict(saved))
+    # Existing path means sinfo works immediately; no path prompt.
+    given = iter(answers(key))
+    monkeypatch.setattr("builtins.input", lambda _: next(given))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert len(installs) == 1
+    assert Store(state).get("ssh_profiles", "login.example.edu")["slurm_bin"] == "/verified/slurm/bin"
+    assert ["test", "-x", "/verified/slurm/bin/sinfo"] not in commands
+
+
+def test_invalid_slurm_executable_path_does_not_change_profile_or_install(
+        tmp_path, monkeypatch):
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm="missing_path")
+    given = iter(answers(key)[:5] + ["/bad/slurm/bin"])
+    monkeypatch.setattr("builtins.input", lambda _: next(given))
+    assert ssh_onboarding.setup_remote(state) == 1
+    assert installs == []
+    assert Store(state).get("ssh_profiles", "login.example.edu")["slurm_bin"] == ""
+
+
+def test_path_injected_for_every_remote_command_and_job_environment(tmp_path):
+    from amazonia.ssh_sessions import SSHProfile, SSHSessions
+    from dataclasses import asdict
+    store = Store(tmp_path / "state")
+    profile = SSHProfile("farm", "farm.example.edu", "researcher",
+                         str(tmp_path / "key"), "key")
+    store.put("ssh_profiles", profile.alias, asdict(profile))
+    sent = []
+    class Active:
+        def is_active(self):
+            return True
+        def is_authenticated(self):
+            return True
+        def close(self):
+            pass
+    def fake_execute(transport, argv, data, timeout, limit):
+        sent.append((argv, data))
+        return Result(0, "low*\n", "")
+    sessions = SSHSessions(store, executor=fake_execute)
+    sessions.sessions["farm"] = (profile, Active())
+    sessions.set_slurm_bin("farm", "/cvmfs/example/sw/slurm/bin")
+    result = sessions.request("farm", ["sinfo", "-h", "-o", "%P"])
+    assert result.code == 0
+    command, data = sent[-1]
+    assert command[:3] == [
+        "sh", "-c", 'PATH="$1:$PATH"; export PATH; shift; exec "$@"']
+    assert command[3:5] == ["amazonia-path", "/cvmfs/example/sw/slurm/bin"]
+    assert command[5:] == ["sinfo", "-h", "-o", "%P"]
+    sessions.request("farm", ["sbatch", "--parsable"], "script source")
+    assert sent[-1][0][5:] == ["sbatch", "--parsable"]
+    assert sent[-1][1] == "script source"
+    assert sessions.profile("farm").slurm_bin == "/cvmfs/example/sw/slurm/bin"
+    assert sessions.inventory()[0]["slurm_bin"] == "/cvmfs/example/sw/slurm/bin"
+
+
+def test_slurm_path_is_validated_not_treated_as_shell_code(tmp_path):
+    from amazonia.ssh_sessions import SSHProfile
+    for bad in ("relative/bin", "/bad/../bin", "/with:separator", "/bad\nvalue", "/"):
+        with pytest.raises(ValueError, match="SLURM executable directory"):
+            SSHProfile("farm", "farm.example.edu", "researcher",
+                       str(tmp_path / "key"), "key", slurm_bin=bad)

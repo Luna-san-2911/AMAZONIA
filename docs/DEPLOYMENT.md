@@ -9,6 +9,13 @@ existing key path and approved SLURM project root, partition and resource
 ceiling. The server host key must already be trusted in the user's OpenSSH
 `known_hosts`. The installer stages a pinned release wheel and submits the
 existing Remote bootstrap on a **compute node**, never on the login node.
+For sites where non-interactive SSH omits the SLURM module from `PATH`,
+the wizard accepts a verified absolute SLURM executable directory; it checks
+`sinfo`, `sbatch`, `squeue` and `sacct` on the host, then prepends that
+directory to noninteractive Remote command environments. The operator's
+authenticated shell environment is otherwise preserved. No PTY or speculative
+login-shell initialization is used. The stored directory belongs to the
+SSH profile, not the LLM's prompt or the project memory instructions.
 The state `bootstrap_submitted` is not equivalent to verified readiness.
 
 The SSH wizard currently supports **SSH keys only**, not Duo or interactive
