@@ -78,8 +78,6 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
     Never persist the private key bytes, local key path, passphrase,
     credentials or raw host terminal output in the vault.
     """
-    identity = ["ssh", profile.alias, profile.hostname, profile.username,
-                profile.port, status, remote_root, revision, job_id]
     text = "\n".join([
         "SSH connection: " + profile.alias,
         "Hostname: " + profile.hostname,
@@ -94,11 +92,23 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
         "Bootstrap Slurm job: " + (job_id or "not submitted"),
         "Status is an observation, not proof of installation or scientific validation.",
     ])
-    home.vault.import_update({
-        "id": "ssh-" + digest(identity)[:40], "project": "infrastructure",
+    # An append-only note is identified by its exact, non-secret content.
+    # An earlier connection may gain a verified SLURM path or install job;
+    # using only its host/status as an ID would reuse a receipt for new text.
+    update = {
+        "id": "ssh-" + digest(["ssh-observation-v2", profile.alias, text])[:40],
+        "project": "infrastructure",
         "source": "operator_verified_ssh",
         "text": text,
-    })
+    }
+    try:
+        home.vault.import_update(update)
+    except (Blocked, OSError, ValueError):
+        # Vault notes are secondary observations, not the authority for SSH
+        # authentication or installation. Preserve the conflicting note and
+        # continue setup; never overwrite or delete user-edited research data.
+        print("WARNING  Infrastructure note could not be saved. "
+              "SSH setup continues; review the local Obsidian vault separately.")
 
 
 def _profile_from_terminal() -> SSHProfile:
