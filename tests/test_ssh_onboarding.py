@@ -107,7 +107,7 @@ def test_ssh_command_registers_verified_key_connection_and_submits_remote(
     assert "login.example.edu" in notes
     assert "fixture only; not a real private key" not in notes
     assert str(key) not in notes
-    assert "installation was submitted, not yet verified" in capsys.readouterr().out.lower()
+    assert "installation submitted to slurm" in capsys.readouterr().out.lower()
 
 
 def test_ssh_can_connect_without_slurm_but_does_not_claim_installation(
