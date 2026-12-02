@@ -1,37 +1,28 @@
 # Deployment checklist — NOT production-certified
 
+## Current scope: remote HPC only
+
+AMAZONIA's Home computer hosts Core, Scout, Pi orchestration and private
+research memory; scientific pipeline execution is currently deployed only
+to registered HPC Remotes. `amazonia ssh` collects the SSH host, user,
+existing key path and approved SLURM project root, partition and resource
+ceiling. The server host key must already be trusted in the user's OpenSSH
+`known_hosts`. The installer stages a pinned release wheel and submits the
+existing Remote bootstrap on a **compute node**, never on the login node.
+The state `bootstrap_submitted` is not equivalent to verified readiness.
+
+The SSH wizard currently supports **SSH keys only**, not Duo or interactive
+password challenges. It stores connection metadata privately and records a
+non-secret connection note in Obsidian. It never saves the private key contents
+or credentials to scientific memory. The obsolete `setup ssh` and
+`setup vault` shortcuts are not part of the CLI; change the vault through
+`amazonia setup`.
+
+No Home script runner, trusted-local-workspace permission system or automatic
+local execution is included. Existing bounded campaign authorization and
+independent scientific QC remain unchanged.
+
 ## Local account setup and readiness
-
-The Home operator uses `amazonia setup` to configure the vault and accounts,
-`amazonia ssh` for SSH-key-only connection and approved SLURM Remote
-installation, and `amazonia chat` for all scientific and coding requests.
-The separate `setup vault` and `setup ssh` shortcuts have been retired.
-The cluster's host fingerprint must already match the user's verified
-OpenSSH `known_hosts`; no automatic key enrollment or Duo flow is offered
-by `amazonia ssh`. An SSH connection can be verified without an available
-SLURM scheduler, but Remote installation then remains unavailable.
-An installation with a SLURM job receipt is **submitted**, not yet certified
-ready; later host status reconciles actual completion.
-
-For trusted local code work, the researcher starts `amazonia chat` in the
-relevant folder (or uses `--workspace /path/to/project`). This grants one
-**session-only, workspace-scoped authority** for a maximum of 12 local actions,
-1,800 seconds reserved time, and 600 seconds per task. Core reasons about the
-request and may propose a generic `run_local_script` or eligible Pi `code_task`.
-The trusted Home control plane executes those scoped operations without another
-per-task approval and retains exact script SHA, argv and outcomes. No natural-
-language phrase/regex selects tools or grants authority. Each session permission
-expires when chat exits and cannot be extended by model/tool output.
-
-Other effects (HPC, software installation, account changes, outside-workspace
-code, publication and scientific acceptance) retain their separate approval
-boundaries. `amazonia chat --read-only` disables automatic local execution.
-Scripts execute with the Home OS user's permissions, **not in an isolated
-sandbox**. The environment forwards only a minimal list of operational variables
-and excludes provider/SSH credentials, but a trusted local script can still
-access the user's files or make network requests under their OS permissions.
-Never run untrusted local scripts. A script receipt is not scientific QC.
-
 
 AMAZONIA uses **one guided setup** instead of a separate general check command:
 
