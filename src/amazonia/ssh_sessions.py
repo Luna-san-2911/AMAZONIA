@@ -8,8 +8,8 @@ import socket
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass
-from pathlib import Path
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path, PurePosixPath
 
 from .process import Result
 from .storage import Blocked, Store, ident
@@ -23,6 +23,7 @@ class SSHProfile:
     key: str
     auth: str
     port: int = 22
+    slurm_bin: str = ""
 
     def __post_init__(self):
         ident(self.alias)
@@ -36,6 +37,13 @@ class SSHProfile:
             raise ValueError("Choose key or duo authentication")
         if not Path(self.key).is_absolute():
             raise ValueError("Use an absolute path to your existing private key")
+        if self.slurm_bin:
+            # A validated remote executable directory, not a shell snippet.
+            path = PurePosixPath(self.slurm_bin)
+            if (not path.is_absolute() or path == PurePosixPath("/")
+                    or ".." in path.parts or ":" in self.slurm_bin
+                    or any(ord(ch) < 32 or ord(ch) == 127 for ch in self.slurm_bin)):
+                raise ValueError("SLURM executable directory must be an absolute POSIX path")
 
 
 def setup_ssh(store: Store, *, sessions=None):
@@ -237,7 +245,7 @@ class SSHSessions:
     def connect(self, alias):
         profile = self.profile(alias)
         if not profile:
-            raise Blocked("Run amazonia setup ssh to register this alias first")
+            raise Blocked("Run amazonia ssh to register this connection first")
         current = self.sessions.get(alias)
         if current and current[0] == profile and current[1].is_active() and current[1].is_authenticated():
             return
@@ -250,6 +258,29 @@ class SSHSessions:
             self.disconnect(alias)
             raise
 
+    def set_slurm_bin(self, alias: str, directory: str) -> SSHProfile:
+        """Save an operator-supplied, already verified SLURM directory.
+
+        Only the executable search path changes. Reuse the authenticated
+        transport without a second key login; never modify an installed
+        Remote's executable identity without a separate migration.
+        """
+        profile = self.profile(alias)
+        if profile is None:
+            raise Blocked("Unknown SSH connection")
+        updated = replace(profile, slurm_bin=directory)
+        if updated == profile:
+            return profile
+        for row in self.store.items("hosts"):
+            if row.get("host", {}).get("ssh_alias") == alias:
+                raise Blocked("An installed Remote cannot change its SLURM path during onboarding")
+        current = self.sessions.get(alias)
+        if current is None or current[0] != profile:
+            raise Blocked("Cannot update SLURM path without the verified SSH session")
+        self.store.put("ssh_profiles", alias, asdict(updated))
+        self.sessions[alias] = (updated, current[1])
+        return updated
+
     def inventory(self):
         rows = []
         for raw in self.store.items("ssh_profiles"):
@@ -259,7 +290,8 @@ class SSHSessions:
                           and current[1].is_authenticated())
             rows.append({"alias": profile.alias, "hostname": profile.hostname,
                          "username": profile.username, "port": profile.port,
-                         "auth": profile.auth, "connected": active})
+                         "auth": profile.auth, "slurm_bin": profile.slurm_bin,
+                         "connected": active})
         return rows
 
     def disconnect(self, alias):
@@ -280,6 +312,15 @@ class SSHSessions:
             raise Blocked("SSH session unavailable. Type /ssh-connect " + alias +
                           " in chat; existing Slurm jobs may still be running")
         try:
+            if profile.slurm_bin:
+                # SSH servers frequently omit Lmod/Spack initialization for
+                # non-interactive commands. Add the operator-verified bin to
+                # the inherited PATH for *all* Remote RPC/Slurm commands.
+                # This also propagates to sbatch's exported job environment.
+                # Only a constant shell program is executed; all arguments
+                # are individually quoted by _execute, never interpolated.
+                argv = ["sh", "-c", 'PATH="$1:$PATH"; export PATH; shift; exec "$@"',
+                        "amazonia-path", profile.slurm_bin, *argv]
             return self.executor(current[1], argv, data, timeout, limit)
         except Exception as exc:
             self.disconnect(alias)
