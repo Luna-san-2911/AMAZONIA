@@ -33,34 +33,27 @@ these atomicity semantics across their particular shared storage; SQLite WAL
 is never used on a distributed filesystem. Home alone uses a local SQLite
 conversation checkpointer.
 
-## Single user-facing assistant
+## Cluster-only operating scope
 
-The user speaks only to AMAZONIA Home. Core reasons about the user's request,
-selects internal capabilities, and reports results without requiring the
-researcher to understand Pi/Scout or action schemas. **No natural-language
-regex/keyword router** chooses the worker. A user-launched chat grants a
-finite, *session-only* local-work authority in its current directory or an
-explicit `--workspace` directory. Existing R, Python, Julia and shell scripts
-can run through the generic `run_local_script` capability with a pinned
-script SHA, interpreter, working directory and runtime. Eligible Pi coding
-operations can also use the existing session authority. Those bounded local
-actions **do not require a repetitive per-task approval**. Home validates
-action scope, task/time budget, and protected paths deterministically; Core
-still chooses the task based on semantic reasoning. Other side effects retain
-their separate approval and scientific-QC safeguards.
+Home is the sole user-facing assistant. Core reasons about scientific goals
+and delegates optional evidence reviews to Scout and code tasks to Pi; it does
+not route requests using natural-language keyword or regex rules. Scientific
+execution currently takes place on registered HPC Remote installations.
+There is **no Home local-script runner, auto-execution trust workspace,
+or additional permission framework**.
 
-Trusted local scripts execute with the operator's OS privileges, not an OS
-sandbox. `--read-only` disables automatic local operations. Remote campaigns,
-publication, external account changes and new trust scope are never authorized
-by arbitrary model output or retrieved files.
+Use `amazonia ssh` to authenticate with an existing SSH key, verify the
+server against the operator's trusted `known_hosts`, and register/install a
+pinned Remote through a reviewed SLURM compute allocation. This onboarding
+command is key-only; Duo support is deferred. Host connection metadata is
+stored locally and summarized privately in Obsidian, not in Git/Entire.
+Submitting an installation job is not evidence that installation succeeded.
 
-The `amazonia ssh` command establishes a verified key-only SSH connection and,
-when SLURM and explicitly approved project roots/resources are present, stages
-the immutable Home-built wheel and submits the existing Remote bootstrap job
-on a compute node. Installation submission is not treated as successful
-installation. The connection record is stored in Home, with non-secret
-metadata summarized in local Obsidian infrastructure notes. Duo setup is not
-offered in this command.
+Cluster campaign approval remains at the campaign level: approved steps,
+bounded retries and validated recovery can proceed within the existing
+resource and scientific contracts. New scope, changed resource ceilings,
+ambiguous submission outcomes and scientific acceptance retain their
+existing review and verification boundaries.
 
 ## Lean agent tool boundary
 
