@@ -166,7 +166,7 @@ def verify_runtime(state, *, probe_provider=True) -> int:
 
     Tests installed components, credentials, imports and package compatibility.
     A bounded provider probe is read-only and optional; it never calls a model,
-    spends inference credits, enables synchronization, or captures Pi sessions.
+    spends inference credits, enables synchronization, or exports transcripts.
     A network outage is reported as uncertainty, not as proof of bad credentials.
     """
     version, revision = installation_identity()
@@ -196,10 +196,7 @@ def verify_runtime(state, *, probe_provider=True) -> int:
     else:
         outcome("AI provider", True, selected)
 
-    requirements = ["deepagents", "langgraph.checkpoint.sqlite"]
-    if provider:
-        requirements.append("langchain_anthropic" if provider == "anthropic"
-                            else "langchain_openai")
+    requirements = ["amazonia.egin_runtime", "amazonia.core_tools", "paramiko", "keyring"]
     for module in requirements:
         try:
             importlib.import_module(module)
@@ -221,7 +218,7 @@ def verify_runtime(state, *, probe_provider=True) -> int:
                     else "missing; re-run guided setup")
 
     outcome("Git executable", shutil.which("git") is not None,
-            "needed for Pi development work")
+            "needed for isolated development work")
     if shutil.which("ssh"):
         print("PASS  SSH executable")
     else:
@@ -238,13 +235,13 @@ def verify_runtime(state, *, probe_provider=True) -> int:
 
     from .installation import component_status, vault_path
     statuses = component_status(state)
-    for name in ("Pi", "ShinkaEvolve"):
+    for name in ("Egin", "ShinkaEvolve"):
         status = statuses.get(name, "missing")
         outcome(name, status == "installed", status)
     vault = vault_path(state)
     outcome("Obsidian local vault", vault.is_dir(), str(vault))
     print("INFO  Isolated offline tests: " + statuses.get("Offline tests", "not checked"))
-    print("INFO  Entire session capture and Obsidian Sync remain opt-in.")
+    print("INFO  Egin traces remain local; Obsidian Sync is opt-in.")
 
     if provider and credentials_ready and probe_provider:
         from .live_check import verify_model

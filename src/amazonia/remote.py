@@ -287,7 +287,14 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
     if op == "status":
         return summary(store, scheduler=scheduler)
     if op == "profile":
-        return store.get("host", "profile")
+        profile = store.get("host", "profile")
+        if profile is not None:
+            from .egin_runtime import EGIN_REVISION
+            receipt = store.get("runtime", "egin", {})
+            profile = {**profile, "egin": {
+                "registered": receipt.get("revision") == EGIN_REVISION,
+                "note": "Binary digest and provider credentials are verified in the compute allocation."}}
+        return profile
     if op == "software_inventory":
         from .software import inventory
         return inventory(store)

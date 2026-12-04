@@ -22,7 +22,7 @@ def inventory(roots: list[str], *, scheduler: Slurm | None = None,
               "platform": platform.platform(), "home": str(Path.home()),
               "executables": {x: shutil.which(x) for x in (
                   "python", "python3", "R", "conda", "mamba", "micromamba",
-                  "uv", "git", "gh", "pi", "apptainer", "singularity",
+                  "uv", "git", "gh", "egin", "apptainer", "singularity",
                   "docker", "sbatch", "sacct", "nvidia-smi", "samtools", "bcftools",
                   "bedtools", "minimap2", "bwa", "bwa-mem2", "hifiasm", "flye",
                   "fastp", "fastqc", "seqkit", "bgzip", "tabix", "busco",

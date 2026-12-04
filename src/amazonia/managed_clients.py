@@ -246,20 +246,10 @@ def _install_release(state, kind, *, repair=False):
 
 def _install_obsidian(state, *, repair=False):
     store = Store(state)
-    from .installation import _existing_node, _node_paths
-    record = store.get("runtime", "installation", {})
-    node_text = record.get("pi", [None])[0]
-    node = Path(node_text) if node_text else None
-    if node is None or not node.is_file():
-        pair = _existing_node()
-        if not pair:
-            raise Blocked("AMAZONIA Node.js 24 missing; run 'amazonia install' before connecting Obsidian")
-        node, npm = pair
-    else:
-        root = node.parent if os.name == "nt" else node.parent.parent
-        _node, npm = _node_paths(root)
+    from .node_runtime import obsidian_node
+    node, npm = obsidian_node(store)
     if not npm.is_file():
-        raise Blocked("Managed npm runtime missing; run 'amazonia install' to repair")
+        raise Blocked("Optional Obsidian npm runtime missing; retry setup")
     folder = store.root / "runtime" / "clients" / ("obsidian-headless-" + OB_VERSION)
     package = folder / "node_modules" / "obsidian-headless"
     cli = package / "cli.js"

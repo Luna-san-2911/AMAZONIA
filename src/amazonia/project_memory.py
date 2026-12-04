@@ -268,7 +268,7 @@ def track_failure(home, proposal: dict, exc: Exception) -> dict | None:
         return None
     project, scope = selected
     action = stored["action"]
-    # Pi's specific preflight failures have local, independently run checks.
+    # Worker preflight failures have local, independently run checks.
     # SSH errors / unknown exceptions can follow a successful external action
     # and must remain unconfirmed rather than being labeled a failure.
     confirmed = (action == "code_task" and isinstance(exc, Blocked)

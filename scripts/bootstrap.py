@@ -16,8 +16,8 @@ import sys
 SUPPORTED = ((3, 12), (3, 11), (3, 13), (3, 14))
 DEFAULT = (3, 12)
 PACKAGE = '.[agents]'
-CHECK = ('import amazonia; import deepagents; '
-         'from langgraph.checkpoint.sqlite import SqliteSaver')
+CHECK = ('import amazonia; import amazonia.egin_runtime; '
+         'import amazonia.core_tools; import paramiko; import keyring')
 
 
 class BootstrapError(Exception):
