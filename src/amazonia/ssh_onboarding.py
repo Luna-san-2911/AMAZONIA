@@ -78,8 +78,6 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
     Never persist the private key bytes, local key path, passphrase,
     credentials or raw host terminal output in the vault.
     """
-    identity = ["ssh", profile.alias, profile.hostname, profile.username,
-                profile.port, status, remote_root, revision, job_id]
     text = "\n".join([
         "SSH connection: " + profile.alias,
         "Hostname: " + profile.hostname,
@@ -94,22 +92,40 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
         "Bootstrap Slurm job: " + (job_id or "not submitted"),
         "Status is an observation, not proof of installation or scientific validation.",
     ])
-    home.vault.import_update({
-        "id": "ssh-" + digest(identity)[:40], "project": "infrastructure",
+    # An append-only note is identified by its exact, non-secret content.
+    # An earlier connection may gain a verified SLURM path or install job;
+    # using only its host/status as an ID would reuse a receipt for new text.
+    update = {
+        "id": "ssh-" + digest(["ssh-observation-v2", profile.alias, text])[:40],
+        "project": "infrastructure",
         "source": "operator_verified_ssh",
         "text": text,
-    })
+    }
+    try:
+        home.vault.import_update(update)
+    except (Blocked, OSError, ValueError):
+        # Vault notes are secondary observations, not the authority for SSH
+        # authentication or installation. Preserve the conflicting note and
+        # continue setup; never overwrite or delete user-edited research data.
+        print("WARNING  Infrastructure note could not be saved. "
+              "SSH setup continues; review the local Obsidian vault separately.")
 
 
-def _profile_from_terminal() -> SSHProfile:
+def _profile_from_terminal(store: Store) -> SSHProfile:
     hostname = _answer("SSH hostname (cluster login host)")
-    username = _answer("SSH username", getpass.getuser())
-    default_key = str(Path.home() / ".ssh" / "id_ed25519")
+    suggested_alias = re.sub(r"[^a-zA-Z0-9_.-]", "-", hostname)[:70]
+    previous = store.get("ssh_profiles", suggested_alias)
+    previous = SSHProfile(**previous) if previous and previous.get("hostname") == hostname else None
+    username = _answer("SSH username", previous.username if previous else getpass.getuser())
+    # Reusing an existing verified connection should not require retyping its
+    # key path; never guess a different private key for a new hostname/user.
+    default_key = (previous.key if previous and previous.username == username
+                   and Path(previous.key).is_file()
+                   else str(Path.home() / ".ssh" / "id_ed25519"))
     key = Path(_answer("Existing private key file", default_key).strip('"')).expanduser()
     if not key.is_absolute() or key.is_symlink() or not key.is_file() or key.name.endswith(".pub"):
         raise Blocked("Select an existing absolute private-key file path (not a .pub file)")
-    port = _positive("SSH port", 22, 65535)
-    suggested_alias = re.sub(r"[^a-zA-Z0-9_.-]", "-", hostname)[:70]
+    port = _positive("SSH port", previous.port if previous else 22, 65535)
     alias = ident(_answer("Connection name", suggested_alias))
     # Key authentication only. Duo/keyboard-interactive is intentionally not
     # available in the new public onboarding command.
@@ -222,7 +238,7 @@ def setup_remote(state: Path) -> int:
     home = Home(Path(state), vault_path(state))
     try:
         print("\nAMAZONIA — SSH connection (SSH-key authentication only)")
-        profile = _profile_from_terminal()
+        profile = _profile_from_terminal(home.store)
         saved = home.store.get("ssh_profiles", profile.alias)
         if saved:
             previous = SSHProfile(**saved)
@@ -275,7 +291,7 @@ def setup_remote(state: Path) -> int:
         _record_connection(home, profile, status=status, remote_root=host.root,
                            revision=revision, job_id=job)
         print("Remote installation: " + status + (", SLURM job " + job if job else ""))
-        print("AMAZONIA knows this connection locally and in your private Obsidian vault.")
+        print("AMAZONIA saved the SSH connection and Remote installation status locally.")
         if status == "bootstrap_submitted":
             print("AMAZONIA Remote installation submitted to SLURM; installation is "
                   "not yet verified complete. Cluster work can continue only "
