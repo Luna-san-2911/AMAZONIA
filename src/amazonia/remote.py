@@ -525,6 +525,6 @@ def run_controller(store: Store, cid: str):
 
 
 def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
-    """Preserve the versioned CLI/Remote API while isolating Pi execution."""
+    """Preserve the versioned CLI/Remote API while isolating Egin execution."""
     from .remote_agent_worker import run_agent_step as execute_agent_step
     return execute_agent_step(store, campaign_id, step_id)

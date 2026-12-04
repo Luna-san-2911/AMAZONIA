@@ -1,25 +1,19 @@
-"""Trusted, narrow Pi tools and disposable offline test execution.
-
-Pi is a trusted client; model-generated code is data until an approved
-container test executes it. No host shell is exposed by managed mode.
-"""
+"""Scoped worktree capabilities and isolated deterministic test execution."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 import uuid
 from pathlib import Path
 
 from .process import run
-from .storage import Blocked, Store, atomic_bytes, read_json
+from .storage import Blocked, Store, atomic_bytes
 
-BLOCKED_NAMES = {".git", ".hg", ".svn", ".ssh", ".aws", ".pi", ".amazonia",
+BLOCKED_NAMES = {".git", ".hg", ".svn", ".ssh", ".aws", ".pi", ".egin", ".amazonia",
                  ".entire", ".venv", "node_modules", "__pycache__", "secrets",
                  ".obsidian", ".pytest_cache"}
 SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".secret", ".sqlite", ".db",
@@ -225,132 +219,41 @@ def tool_call(config, tool, args):
         # Do not mutate a hard-linked file; atomically replace only an ordinary path.
         atomic_bytes(path, content.encode("utf-8"))
         return "Saved " + args["path"]
-    if tool == "run_approved_test":
-        index = args["number"]
-        tests = config["tests"]
-        if type(index) is not int or not 1 <= index <= len(tests):
-            raise Blocked("Test number was not approved")
-        result = offline_test(Store(Path(config["state"])), root, tests[index - 1],
-                              timeout=config["test_timeout"])
-        return json.dumps({"exit_code": result.code, "stdout": result.stdout[-6000:],
-                           "stderr": result.stderr[-6000:]})
     raise Blocked("Unknown managed coding tool")
 
-
-def helper():
-    # This entry point is launched by a trusted Pi extension from a clean
-    # directory. Never import or run code from the authorized worktree here.
-    config = read_json(Path(os.environ["AMAZONIA_TOOL_CONFIG"]))
-    try:
-        raw = sys.stdin.buffer.read(1_100_001)
-        if len(raw) > 1_100_000:
-            raise Blocked("Tool payload exceeds limit")
-        req = json.loads(raw)
-        result = tool_call(config, req["tool"], req["args"])
-        print(json.dumps({"ok": True, "text": result}))
-    except (Blocked, OSError, ValueError, KeyError, TypeError) as exc:
-        print(json.dumps({"ok": False, "text": str(exc)[:2000]}))
-    return 0
+def test_runtime_available(store):
+    """Only a verified Docker image or explicitly pinned operator wrapper."""
+    from .sandbox import configured_wrapper
+    if configured_wrapper():
+        return True
+    return bool(store.get("runtime", "test_image", {}).get("smoke_passed")
+                and docker_available())
 
 
+def approved_test(store, root, argv, *, timeout, limit=1_000_000):
+    """Run approved test argv; never run generated commands on the host."""
+    from .sandbox import configured_wrapper
+    wrapper = configured_wrapper()
+    if wrapper:
+        return run([str(wrapper), str(root), *argv], cwd=root, env=clean_environment(),
+                   timeout=timeout, limit=limit)
+    return offline_test(store, root, argv, timeout=timeout, limit=limit)
 
 
-def managed_pi(store, work, pi, *, objective, write, model, tests, timeout,
-               preflight_timeout, repairs):
-    """Pi has only narrow file tools; generated tests execute off-host."""
-    import time
-    from .worker_models import approved_default, pi_model
-    from .code import git
-    from .storage import write_json, digest
-    root = Path(work["path"])
-    if tests and not (store.get("runtime", "test_image", {}).get("smoke_passed") and docker_available()):
-        raise Blocked("Approved tests require Docker; run amazonia setup sandbox")
-    selection = approved_default(store.root, model or None)
-    evidence = store.root / "code_runs" / work["id"]
-    evidence.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + timeout
-    with store.transaction("worktree-" + digest(work["id"])[:24]):
-        with tempfile.TemporaryDirectory(prefix="amazonia-pi-") as tmp:
-            agent = Path(tmp)
-            config = agent / "tools.json"
-            # The extension exposes only file operations. Independent test
-            # rounds are controlled here, not by the model's shell.
-            write_json(config, {"workspace": str(root), "state": str(store.root),
-                                "agent_dir": str(agent), "write": write, "tests": [],
-                                "test_timeout": 1})
-            flags, secrets = pi_model(selection, agent)
-            env = clean_environment()
-            env.update(secrets)
-            env.update(AMAZONIA_TOOL_CONFIG=str(config), AMAZONIA_TOOL_PYTHON=sys.executable,
-                       PI_CODING_AGENT_DIR=str(agent))
-            argv = [*pi, "--mode", "json", "--no-extensions", "--no-mcp",
-                    "--no-skills", "--no-prompt-templates", "--no-themes",
-                    "--no-context-files", "--no-session", "--no-approve",
-                    "--extension", str(Path(__file__).with_name("pi_managed.mjs")),
-                    "--tools", "list_code,read_code" + (",write_code" if write else ""), *flags]
-            prompt = objective + "\nUse the managed workspace tools only. Never claim tests passed."
-            final = ""
-            for index in range(repairs + 1 if tests else 1):
-                remaining = int(deadline - time.monotonic())
-                reserve = (preflight_timeout * (repairs + 1 - index) // (repairs + 1)
-                           + 90 * (repairs - index)) if tests else 0
-                coding = remaining - reserve
-                if coding < 1:
-                    raise Blocked("Managed coding time exhausted")
-                response = run([*argv, "--", prompt], cwd=agent, env=env,
-                               timeout=min(coding, 90 if index else coding), limit=8_000_000)
-                trace = evidence / ("managed-" + uuid.uuid4().hex + ".jsonl")
-                atomic_bytes(trace, response.stdout.encode("utf-8"))
-                messages = []
-                for line in response.stdout.splitlines():
-                    try:
-                        event = json.loads(line)
-                    except ValueError:
-                        continue
-                    msg = event.get("message", {})
-                    if event.get("type") == "message_end" and msg.get("role") == "assistant":
-                        if msg.get("stopReason") in {"error", "aborted"}:
-                            raise Blocked("Pi model failed; evidence preserved")
-                        messages.extend(x.get("text", "") for x in msg.get("content", []) if x.get("type") == "text")
-                if response.code or not messages:
-                    raise Blocked("Pi did not return a confirmed result")
-                final = "\n".join(messages)[-12000:]
-                checks = []
-                if tests:
-                    end = min(deadline, time.monotonic() + preflight_timeout / (repairs + 1))
-                    for test in tests:
-                        left = int(end - time.monotonic())
-                        if left < 1:
-                            checks.append({"argv": test, "passed": False, "stderr": "Test time exhausted"})
-                            break
-                        try:
-                            result = offline_test(store, root, test, timeout=left)
-                        except (Blocked, OSError) as exc:
-                            checks.append({"argv": test, "passed": False, "error": str(exc)[:1000]})
-                            path = evidence / ("preflight-" + uuid.uuid4().hex + ".json")
-                            write_json(path, {"passed": False, "checks": checks,
-                                              "repair_round": index, "infrastructure_failure": True})
-                            raise Blocked("Managed test infrastructure failed; evidence preserved") from exc
-                        checks.append({"argv": test, "passed": result.code == 0,
-                                       "exit_code": result.code, "stdout": result.stdout[-3000:],
-                                       "stderr": result.stderr[-3000:]})
-                        if result.code:
-                            break
-                passed = len(checks) == len(tests) and all(x["passed"] for x in checks)
-                receipt = {"passed": passed, "checks": checks, "repair_round": index,
-                           "git_head": git(root, "rev-parse", "HEAD")}
-                path = evidence / ("preflight-" + uuid.uuid4().hex + ".json")
-                write_json(path, receipt)
-                receipt["evidence"] = str(path)
-                if passed:
-                    return {"worktree": work, "summary": final, "trace": str(trace),
-                            "status": git(root, "status", "--short"),
-                            "diff_stat": git(root, "diff", "--stat"),
-                            "preflight": receipt if tests else None,
-                            "scientifically_validated": False, "development_capture": "disabled"}
-                prompt = objective + "\nRepair the approved tests' failures:\n" + json.dumps(checks)[-12000:]
-    raise Blocked("Managed preflight failed after bounded repair rounds; evidence preserved")
+def worker_tools(root, writable):
+    """Expose only scoped text-file tools; tests are independent of the model."""
+    config = {"workspace": str(root), "write": writable}
 
+    def list_code() -> str:
+        """List approved ordinary text/code workspace paths."""
+        return tool_call(config, "list_code", {})
 
-if __name__ == "__main__":
-    raise SystemExit(helper())
+    def read_code(path: str) -> str:
+        """Read a bounded UTF-8 file at a relative worktree path."""
+        return tool_call(config, "read_code", {"path": path})
+
+    def write_code(path: str, content: str) -> str:
+        """Atomically save UTF-8 code within the approved worktree."""
+        return tool_call(config, "write_code", {"path": path, "content": content})
+
+    return [list_code, read_code, write_code] if writable else [list_code, read_code]

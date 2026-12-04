@@ -48,8 +48,7 @@ def describe_action(action: str = "") -> dict:
                       "skills": ["optional relevant skills"],
                       "preflight_tests": [["reviewed sandbox test argv, up to 12 commands"]],
                       "preflight_timeout": "seconds reserved from total code task timeout",
-                      "max_preflight_repairs": "0-3 automatic repair loops within budget",
-                      "capture_entire": "false by default; per-task approval and vetted extension required"},
+                      "max_preflight_repairs": "0-3 automatic repair loops within budget"},
         "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
                           "timeout": "seconds"},
         "preview_worktree": {"key": "worktree id"},
@@ -67,7 +66,7 @@ def describe_action(action: str = "") -> dict:
                           "limitations": "known biological and software limitations",
                           "source_dossier": "approved research dossier ID",
                           "review_interval_days": "7-180; 30 default",
-                          "validation_proposal": "optional completed passing Pi/test proposal ID; "
+                          "validation_proposal": "optional completed passing code/test proposal ID; "
                                                  "otherwise candidate method"},
         "search_repositories": {"query": "public query", "limit": "1-20"},
         "save_evolution_policy": {"policy": fieldnames(EvolutionPolicy)},

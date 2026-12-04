@@ -1,4 +1,4 @@
-"""Non-destructive smoke tests of an operator-supplied Pi sandbox wrapper.
+"""Non-destructive smoke tests of an operator-supplied test sandbox wrapper.
 
 These are boundary *probes*, not a formal security certification. The host
 operator still must validate egress, credentials, mounts and process limits.
@@ -6,6 +6,8 @@ operator still must validate egress, credentials, mounts and process limits.
 from __future__ import annotations
 
 import os
+import hmac
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -15,9 +17,9 @@ from .storage import Blocked, checksum
 
 
 def inspect(wrapper: str | None = None, *, runner=run) -> dict:
-    wrapper = wrapper or os.environ.get("AMAZONIA_PI_SANDBOX")
+    wrapper = wrapper or os.environ.get("AMAZONIA_TEST_SANDBOX")
     if not wrapper or not Path(wrapper).is_absolute() or not os.access(wrapper, os.X_OK):
-        raise Blocked("No executable, absolute AMAZONIA_PI_SANDBOX configured")
+        raise Blocked("No executable, absolute AMAZONIA_TEST_SANDBOX configured")
     python = shutil.which("python3") or shutil.which("python")
     if not python:
         raise Blocked("Python is required for sandbox isolation checks")
@@ -60,3 +62,17 @@ def inspect(wrapper: str | None = None, *, runner=run) -> dict:
     if not result["passed"]:
         raise Blocked("Sandbox file-isolation probe failed: " + str(checks))
     return result
+
+
+def configured_wrapper():
+    """Trust only a deliberately configured and digest-pinned test wrapper."""
+    wrapper = os.environ.get("AMAZONIA_TEST_SANDBOX")
+    expected = os.environ.get("AMAZONIA_TEST_SANDBOX_SHA256", "")
+    if not wrapper and not expected:
+        return None
+    path = Path(wrapper or "")
+    if (not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK)
+            or not re.fullmatch(r"[a-f0-9]{64}", expected)
+            or not hmac.compare_digest(checksum(path), expected)):
+        raise Blocked("Test sandbox wrapper is missing, unpinned or changed; reconcile before execution")
+    return path.resolve()

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .providers import KEYS, parse_model, read_credential, CLOUD_URL, LOCAL_URL
-from .storage import Blocked, write_json
+from .storage import Blocked
 
 
 def child_model(selection):
@@ -12,18 +12,6 @@ def child_model(selection):
     if key_name and not secret:
         raise Blocked("Configure " + key_name + " with amazonia setup")
     return provider, name, ({key_name: secret} if key_name else {})
-
-
-def pi_model(selection, agent_dir):
-    provider, name, secrets = child_model(selection)
-    if provider in ("ollama-cloud", "ollama-local"):
-        base = CLOUD_URL if provider == "ollama-cloud" else LOCAL_URL
-        write_json(agent_dir / "models.json", {"providers": {provider: {
-            "baseUrl": base + "/v1", "api": "openai-completions",
-            "apiKey": "$OLLAMA_API_KEY" if provider == "ollama-cloud" else "ollama",
-            "models": [{"id": name}],
-        }}})
-    return ["--provider", provider, "--model", name], secrets
 
 
 def shinka_model(selection):

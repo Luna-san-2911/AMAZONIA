@@ -1,4 +1,4 @@
-"""Approved Pi worker for a single registered HPC compute allocation.
+"""Approved Egin worker for a single registered HPC compute allocation.
 
 The control plane remains deterministic. This worker neither invents a Slurm
 allocation nor modifies scientific contracts, and publishes only a technical
@@ -17,7 +17,7 @@ from .storage import Blocked, Store, read_json, write_json
 
 
 def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
-    """Execute a contract-bound Pi worker *inside a scheduled allocation*."""
+    """Execute a contract-bound Egin worker *inside a scheduled allocation*."""
     from .registry import Registry
     from .storage import contained, checksum, digest
     compute_only()
@@ -64,7 +64,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
         path = registry.path(row["path"])
         if not path.is_file() or checksum(path) != row["sha256"]:
             raise Blocked("Code worker input was modified")
-    from .code import pi_worker
+    from .project_worker import run_worker
     from .skills import preferences, skill
     guidance = "\n\n".join(skill(name) for name in step.agent_skills)
     if "visualization" in step.agent_skills:
@@ -73,7 +73,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
     objective = (step.agent_objective + "\n\nApproved source context:\n" + c.context
                  + "\n\n" + guidance + "\n\nInput manifest: "
                  + str(manifest) + "\nDo not alter unapproved scientific contracts.")
-    result = pi_worker(store, project=step.agent_project,
+    result = run_worker(store, project=step.agent_project,
                        task_id="run-" + digest([c.fingerprint, step.id, attempt["number"]])[:40],
                        objective=objective, model=step.agent_model,
                        timeout=min(max(60, step.resources.minutes * 60 - 60), 3600),

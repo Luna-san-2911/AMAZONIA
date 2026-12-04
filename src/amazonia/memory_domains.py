@@ -38,7 +38,7 @@ def describe_memory(store: Store) -> dict:
         "policy": asdict(MemoryPolicy()),
         "scientific": {"vault": "Home-only; see authorized Home.vault"},
         "development": {
-            "entire": "opt-in; native session capture requires a vetted Pi extension",
+            "entire": "authorized read-only Trails; native Egin transcript export disabled",
             "evidence_count": sum(e["source"] == "entire" for e in evidence_index(store)),
         },
         "behavioral": {
