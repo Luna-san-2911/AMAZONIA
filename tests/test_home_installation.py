@@ -115,16 +115,15 @@ def test_managed_workspace_rejects_traversal_and_read_only_edits(tmp_path):
 
 
 def test_provider_worker_config_does_not_persist_api_key(tmp_path, monkeypatch):
+    from amazonia.egin_runtime import model_settings
     monkeypatch.setenv("OLLAMA_API_KEY", "private-secret")
-    flags, credentials = worker_models.pi_model("ollama-cloud:glm-5.3-flash", tmp_path)
-    assert flags == ["--provider", "ollama-cloud", "--model", "glm-5.3-flash"]
-    assert credentials == {"OLLAMA_API_KEY": "private-secret"}
-    assert "private-secret" not in (tmp_path / "models.json").read_text()
-    assert read_json(tmp_path / "models.json")["providers"]["ollama-cloud"]["apiKey"] == "$OLLAMA_API_KEY"
+    config, credentials = model_settings("ollama-cloud:glm-5.3-flash")
+    assert config["model"] == "glm-5.3-flash"
+    assert "private-secret" not in json.dumps(config)
+    assert credentials == {"AMAZONIA_EGIN_MODEL_KEY": "private-secret"}
     model, credentials = worker_models.shinka_model("ollama-cloud:glm-5.3-flash")
     assert model == "local/glm-5.3-flash@https://ollama.com/v1?api_key_env=OLLAMA_API_KEY"
     assert credentials == {"OLLAMA_API_KEY": "private-secret"}
-
 
 def test_active_model_is_frozen_in_approved_worker_proposal(tmp_path, monkeypatch):
     from amazonia.actions import Actions
@@ -138,32 +137,6 @@ def test_active_model_is_frozen_in_approved_worker_proposal(tmp_path, monkeypatc
     assert Actions(home).get(action["id"], "s")["parameters"]["model"] == "ollama-cloud:glm-5.3-flash"
 
 
-def test_managed_pi_retries_failed_independent_test(tmp_path, monkeypatch):
-    store = Store(tmp_path / "state")
-    root = tmp_path / "work"
-    root.mkdir()
-    store.put("runtime", "test_image", {"id": "sha256:" + "a" * 64, "smoke_passed": True})
-    monkeypatch.setattr(managed, "docker_available", lambda: True)
-    monkeypatch.setattr("amazonia.code.git", lambda *a, **k: "clean")
-    prompts = []
-    def run_pi(argv, **kwargs):
-        prompts.append(argv[-1])
-        assert "bash" not in argv[argv.index("--tools") + 1]
-        assert "write_code" in argv[argv.index("--tools") + 1]
-        assert kwargs["cwd"] != root
-        return Result(0, json.dumps({"type": "message_end", "message": {
-            "role": "assistant", "content": [{"type": "text", "text": "done"}]}}), "")
-    monkeypatch.setattr(managed, "run", run_pi)
-    checks = iter([Result(1, "", "failed syntax"), Result(0, "ok", "")])
-    monkeypatch.setattr(managed, "offline_test", lambda *a, **k: next(checks))
-    result = managed.managed_pi(store, {"path": str(root), "id": "work"}, ["node", "pi.mjs"],
-                               objective="Fix parser", write=True, model="ollama-local:test",
-                               tests=[["python", "-m", "pytest"]], timeout=300,
-                               preflight_timeout=60, repairs=1)
-    assert result["preflight"]["passed"]
-    assert result["preflight"]["repair_round"] == 1
-    assert "failed syntax" in prompts[1]
-    assert len(list((store.root / "code_runs" / "work").glob("preflight-*.json"))) == 2
 
 
 def test_container_cleanup_failure_is_not_silently_ignored(tmp_path, monkeypatch):

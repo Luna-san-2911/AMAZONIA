@@ -1,13 +1,10 @@
-"""Pre-submission Pi sandbox tests: explicitly approved, bounded and fail closed."""
-import json
+"""Approved preflight, isolated execution and bounded Egin repairs."""
 from pathlib import Path
-
 import pytest
-
-from amazonia.code import pi_worker, validate_preflight
+from amazonia.code import validate_preflight
+from amazonia import project_worker as worker
 from amazonia.process import Result
 from amazonia.storage import Blocked, Store
-
 
 def test_preflight_validation():
     assert validate_preflight([["python", "-m", "pytest", "-q"]]) == [["python", "-m", "pytest", "-q"]]
@@ -17,65 +14,63 @@ def test_preflight_validation():
             validate_preflight(invalid)
 
 
-def mock_pi(tmp_path, monkeypatch, checks):
-    import amazonia.code as code
+
+def mock_worker(tmp_path, monkeypatch, codes):
     root = tmp_path / "work"
     root.mkdir()
-    wrapper = tmp_path / "wrapper"
-    wrapper.write_text("#!/bin/sh\nexit 0\n")
-    wrapper.chmod(0o700)
-    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(wrapper))
-    monkeypatch.setattr(code, "prepare_worktree",
-                        lambda *_: {"id": "w-test", "path": str(root)})
-    monkeypatch.setattr(code.shutil, "which",
-                        lambda name: "/usr/bin/pi" if name == "pi" else None)
-    monkeypatch.setattr(code, "git",
-                        lambda *_args, **_kwargs: "clean")
-    called = []
-    def fake_run(argv, **kw):
-        called.append((argv, kw))
-        if len(called) == 1:
-            return Result(0, json.dumps({
-                "type": "message_end", "message": {"role": "assistant",
-                "content": [{"type": "text", "text": "code ready"}]}}), "")
-        return Result(checks[len(called) - 2], "test output", "failure" if checks[len(called) - 2] else "")
-    monkeypatch.setattr(code, "run", fake_run)
-    return Store(tmp_path / "home"), called, wrapper
+    monkeypatch.setattr(worker, "prepare_worktree", lambda *_: {"id": "w-test", "path": str(root)})
+    monkeypatch.setattr(worker, "verified_binary", lambda *_: (Path("egin"), "a"*64))
+    monkeypatch.setattr(worker, "git", lambda *a, **k: "clean")
+    monkeypatch.setattr(worker, "test_runtime_available", lambda *_: True)
+    calls = []
+    class FakeSession:
+        def __init__(self, store, session, selection, instructions, functions):
+            assert {f.__name__ for f in functions} == {"list_code", "read_code", "write_code"}
+        def turn(self, prompt, *, timeout):
+            calls.append(("turn", prompt, timeout))
+            return {"text": "code ready", "turn_events": [], "stats": {}}
+    monkeypatch.setattr(worker, "EginSession", FakeSession)
+    codes = iter(codes)
+    def test(store, worktree, argv, *, timeout):
+        calls.append(("test", argv, timeout))
+        code = next(codes)
+        if code is None:
+            raise Blocked("sandbox unavailable")
+        return Result(code, "output", "SyntaxError" if code else "")
+    monkeypatch.setattr(worker, "approved_test", test)
+    return Store(tmp_path / "state"), calls
 
+def run(store, tests, **kwargs):
+    opts = dict(project="repo", task_id="task", objective="Fix parser", write=True,
+                model="ollama-local:test", timeout=300, preflight_timeout=60,
+                max_preflight_repairs=0, preflight_tests=tests)
+    return worker.run_worker(store, **(opts | kwargs))
 
 def test_passed_preflight_is_independently_run(tmp_path, monkeypatch):
-    store, called, wrapper = mock_pi(tmp_path, monkeypatch, [0, 0])
-    result = pi_worker(store, project="repo", task_id="task", objective="Fix parser",
-                       preflight_tests=[["python", "-m", "compileall", "-q", "."],
-                                        ["python", "-m", "pytest", "-q"]],
-                       preflight_timeout=60, timeout=300, max_preflight_repairs=0)
+    store, calls = mock_worker(tmp_path, monkeypatch, [0, 0])
+    tests = [["python", "-m", "compileall", "-q", "."], ["python", "-m", "pytest", "-q"]]
+    result = run(store, tests)
     assert result["preflight"]["passed"] is True
-    assert len(called) == 3
-    assert called[0][0][0] == str(wrapper)
-    assert called[0][1]["timeout"] == 240
-    assert called[1][0][2:] == ["python", "-m", "compileall", "-q", "."]
-    assert called[2][0][2:] == ["python", "-m", "pytest", "-q"]
+    assert calls[0][0] == "turn" and 0 < calls[0][2] <= 240
+    assert [c[1] for c in calls[1:]] == tests
     assert Path(result["preflight"]["evidence"]).is_file()
-
+    assert result["scientifically_validated"] is False
+    assert run(store, tests) == result
+    assert len(calls) == 3
 
 def test_failed_preflight_preserves_evidence_and_blocks_completion(tmp_path, monkeypatch):
-    store, called, _ = mock_pi(tmp_path, monkeypatch, [1])
+    store, calls = mock_worker(tmp_path, monkeypatch, [1])
     with pytest.raises(Blocked, match="preflight failed"):
-        pi_worker(store, project="repo", task_id="task", objective="Fix parser",
-                  preflight_tests=[["python", "-m", "pytest", "-q"]],
-                  preflight_timeout=60, timeout=300, max_preflight_repairs=0)
-    assert len(called) == 2
+        run(store, [["python", "-m", "pytest"]])
+    assert len(calls) == 2
     assert list((store.root / "code_runs" / "w-test").glob("preflight-*.json"))
-
+    assert store.get("worker_runs", "w-test")["status"] == "unresolved"
 
 def test_preflight_cannot_exceed_approved_total(tmp_path, monkeypatch):
-    store, called, _ = mock_pi(tmp_path, monkeypatch, [0])
+    store, calls = mock_worker(tmp_path, monkeypatch, [])
     with pytest.raises(ValueError, match="Reserve"):
-        pi_worker(store, project="repo", task_id="task", objective="Fix parser",
-                  preflight_tests=[["python", "--version"]],
-                  preflight_timeout=180, timeout=180, max_preflight_repairs=0)
-    assert not called
-
+        run(store, [["python", "--version"]], timeout=180, preflight_timeout=180)
+    assert not calls
 
 def test_action_rejects_unbounded_tests(tmp_path):
     from amazonia.home import Home
@@ -94,48 +89,25 @@ def test_action_rejects_unbounded_tests(tmp_path):
     assert proposed["status"] == "pending"
 
 
-def test_pi_fixes_a_failed_preflight_without_new_approval(tmp_path, monkeypatch):
-    import amazonia.code as code
-    store, called, _ = mock_pi(tmp_path, monkeypatch, [1, 0])
-    called.clear()
-    responses = iter([
-        Result(0, json.dumps({"type": "message_end",
-                              "message": {"role": "assistant",
-                                          "content": [{"type": "text", "text": "initial"}]}}), ""),
-        Result(1, "", "SyntaxError: invalid syntax"),
-        Result(0, json.dumps({"type": "message_end",
-                              "message": {"role": "assistant",
-                                          "content": [{"type": "text", "text": "fixed"}]}}), ""),
-        Result(0, "tests passed", ""),
-    ])
-    def fake(argv, **kw):
-        called.append((argv, kw))
-        return next(responses)
-    monkeypatch.setattr(code, "run", fake)
-    result = pi_worker(store, project="repo", task_id="task", objective="Fix parser",
-                       preflight_tests=[["python", "-m", "pytest", "-q"]],
-                       preflight_timeout=60, timeout=300, max_preflight_repairs=1)
+
+def test_egin_fixes_failed_preflight_without_new_approval(tmp_path, monkeypatch):
+    store, calls = mock_worker(tmp_path, monkeypatch, [1, 0])
+    result = run(store, [["python", "-m", "pytest"]], max_preflight_repairs=1)
     assert result["preflight"]["passed"] is True
     assert result["preflight"]["repair_round"] == 1
-    assert result["summary"] == "fixed"
-    assert len(called) == 4
-    assert "SyntaxError" in called[2][0][-1]
+    assert [c[0] for c in calls] == ["turn", "test", "turn", "test"]
+    assert "SyntaxError" in calls[2][1]
     assert len(list((store.root / "code_runs" / "w-test").glob("preflight-*.json"))) == 2
-    assert len(list((store.root / "code_runs" / "w-test").glob("repair-*.jsonl"))) == 1
+    assert len(list((store.root / "code_runs" / "w-test").glob("turn-*.json"))) == 2
 
-
-def test_pi_stops_after_approved_repair_limit(tmp_path, monkeypatch):
-    import amazonia.code as code
-    store, called, _ = mock_pi(tmp_path, monkeypatch, [1, 1])
-    called.clear()
-    pi_message = json.dumps({"type": "message_end",
-                             "message": {"role": "assistant",
-                                         "content": [{"type": "text", "text": "attempted"}]}})
-    responses = iter([Result(0, pi_message, ""), Result(1, "", "broken"),
-                      Result(0, pi_message, ""), Result(1, "", "still broken")])
-    monkeypatch.setattr(code, "run", lambda *a, **kw: (called.append(a), next(responses))[1])
+def test_egin_stops_after_approved_repair_limit(tmp_path, monkeypatch):
+    store, calls = mock_worker(tmp_path, monkeypatch, [1, 1])
     with pytest.raises(Blocked, match="bounded repair attempts"):
-        pi_worker(store, project="repo", task_id="task", objective="Fix parser",
-                  preflight_tests=[["python", "-m", "pytest", "-q"]],
-                  preflight_timeout=60, timeout=300, max_preflight_repairs=1)
-    assert len(called) == 4
+        run(store, [["python", "-m", "pytest"]], max_preflight_repairs=1)
+    assert len(calls) == 4
+
+def test_test_infrastructure_failure_does_not_trigger_repair(tmp_path, monkeypatch):
+    store, calls = mock_worker(tmp_path, monkeypatch, [None])
+    with pytest.raises(Blocked, match="infrastructure"):
+        run(store, [["python", "-m", "pytest"]], max_preflight_repairs=1)
+    assert len(calls) == 2

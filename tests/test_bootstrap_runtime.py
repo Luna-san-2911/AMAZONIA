@@ -87,7 +87,7 @@ def test_binary_wheel_preflight_and_pip_check_required(tmp_path):
     assert result["version"] == "3.12"
     assert any("--dry-run" in c and "--only-binary=:all:" in c for c in commands)
     assert any(c[-2:] == ["pip", "check"] for c in commands)
-    assert any("import deepagents" in " ".join(c) for c in commands)
+    assert any("import amazonia.egin_runtime" in " ".join(c) for c in commands)
 
 
 def test_wheel_failure_falls_back_without_deleting_existing_prefix(tmp_path):

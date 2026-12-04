@@ -6,7 +6,8 @@ import pytest
 from amazonia.storage import Blocked
 from amazonia.home import Home
 from amazonia.actions import Actions, ACTIONS
-from amazonia.chat import create_tools, CORE_SCRATCH_TOOLS, MAX_MODEL_TOOLS
+from amazonia.core_tools import create_tools
+from amazonia.egin_bridge import MAX_TOOLS
 from amazonia.action_contracts import describe_action
 from amazonia.remote import Host, Remote, absolute_posix, ssh
 from amazonia.remote_transport import (
@@ -28,14 +29,14 @@ def test_retired_static_agent_routers_are_not_shipped():
     assert importlib.util.find_spec("amazonia.improvement") is None
 
 
-def test_action_help_extraction_preserves_seven_tools(tmp_path):
+def test_action_help_extraction_preserves_eight_tools(tmp_path):
     home = Home(tmp_path / "home", tmp_path / "vault")
     actions = Actions(home)
     exposed = {tool.__name__: tool for tool in create_tools(home, actions, "clean")}
-    assert len(exposed) == 7
+    assert len(exposed) == 8
     assert "action_schema" in exposed
     assert set(exposed).isdisjoint({"dispatch_action", "_dispatch", "execute"})
-    assert len(exposed) + len(CORE_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
+    assert len(exposed) <= MAX_TOOLS
     assert exposed["action_schema"]() == describe_action()
     for operation in ACTIONS:
         assert exposed["action_schema"](operation) == describe_action(operation)
@@ -52,3 +53,11 @@ def test_dispatch_remains_behind_human_approval(tmp_path):
     with pytest.raises(Blocked):
         actions.execute(rec["id"], "session", "wrong fingerprint")
     assert actions.pending("session")[0]["id"] == rec["id"]
+
+def test_only_egin_worker_runtime_is_packaged():
+    import amazonia.code as code
+    import amazonia.providers as providers
+    from pathlib import Path
+    assert not hasattr(code, "pi_worker")
+    assert not hasattr(providers, "make_model")
+    assert not (Path(code.__file__).parent / "pi_managed.mjs").exists()

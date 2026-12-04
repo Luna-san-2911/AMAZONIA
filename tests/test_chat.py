@@ -1,7 +1,8 @@
 import pytest
 from amazonia.actions import Actions
 from amazonia.home import Home
-from amazonia.chat import create_tools, CORE_SCRATCH_TOOLS, MAX_MODEL_TOOLS
+from amazonia.core_tools import create_tools
+from amazonia.egin_bridge import MAX_TOOLS
 from amazonia.storage import Blocked
 
 
@@ -16,8 +17,8 @@ def test_approval_is_outside_model_tool_boundary(tmp_path):
     assert "software_context" in names
     assert "skill_library" in names
     assert "action_schema" in names
-    assert len(names) == 7
-    assert len(names) + len(CORE_SCRATCH_TOOLS) + 8 <= MAX_MODEL_TOOLS
+    assert len(names) == 8
+    assert len(names) <= MAX_TOOLS
     assert "execute" not in names
     assert "reject" not in names
     p = actions.propose("remember", {"project": "coffee", "text": "Remember preference"},
