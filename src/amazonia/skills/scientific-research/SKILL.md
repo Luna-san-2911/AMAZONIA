@@ -24,7 +24,7 @@ establish novelty, correctness, or currency.
 
 An approved method record in Obsidian carries an exact applicability scope,
 source dossier, review interval, limitations and optional independently passing
-Pi-test receipt. Core may pass a method to Pi without repeating research only
+independent test receipt. Core may pass a method to the project worker without repeating research only
 when that exact scope and pinned revision are still implementation-ready and
 its evidence review is current. A passed test establishes technical execution,
 not biological validity; use independent scientific QC and researcher approval.

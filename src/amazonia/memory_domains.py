@@ -11,7 +11,7 @@ from .storage import Blocked, Store
 
 DOMAINS = {
     "scientific": "Obsidian Home vault: hypotheses, references and research observations",
-    "development": "Entire/Git: code decisions, reviewed patches and optional coding sessions",
+    "development": "Git/Entire and local Egin: code decisions, reviewed patches and private coding traces",
     "behavioral": "Local numeric/status telemetry: failures, latency and cost; optional external diagnostics",
 }
 

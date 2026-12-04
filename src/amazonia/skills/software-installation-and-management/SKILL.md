@@ -25,13 +25,13 @@ than ambiguous pip when diagnosing pip-based environments. Do not downgrade
 Home Python, blindly upgrade everything, or mix incompatible Conda/pip
 dependencies. Make a new recipe with an explicit compatible Python version;
 resolve it in a fresh prefix. Preserve existing environments and lock records.
-If a package is unavailable, use Pi to prepare a pinned source-build recipe,
+If a package is unavailable, use the project worker to prepare a pinned source-build recipe,
 dependency lock or Dockerfile in an approved isolated Git worktree.
 
 To add software to an image, modify its reviewed Dockerfile or Apptainer
 definition, build a new image only in an approved site-permitted build
 environment, publish/pin its digest if authorized, and pull the new image.
-Never change a SIF in place, expose a Docker socket to Pi, use sudo, run
+Never change a SIF in place, expose a Docker socket to an agent, use sudo, run
 unreviewed install scripts, or assume a sandbox or container is a security
 boundary. Docker builds, publication, network access and GPU tests need
 appropriate explicit approval. Use --cleanenv/controlled bind mounts on HPC.

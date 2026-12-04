@@ -374,7 +374,7 @@ def record_active_project_after_turn(store: Store, session: str, events: list) -
                     pending[call] = candidate
         elif event.get("type") == "tool_result":
             candidate = pending.pop(call, None)
-            if candidate is None:
+            if candidate is None or event.get("interrupted") or event.get("error"):
                 continue
             try:
                 result = json.loads(event.get("output", ""))

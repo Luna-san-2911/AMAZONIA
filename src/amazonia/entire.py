@@ -5,7 +5,6 @@ PR may be reviewed as an Entire Trail. The CLI is optional and is never used
 to publish raw prompts automatically by this module.
 """
 from __future__ import annotations
-import shutil  # retained for integrations that patch the system CLI lookup
 from pathlib import Path
 
 from .process import run

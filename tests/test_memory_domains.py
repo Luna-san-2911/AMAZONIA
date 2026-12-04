@@ -7,8 +7,7 @@ from amazonia.entire import read_trail
 from amazonia.memory_domains import MemoryPolicy, describe_memory
 from amazonia.process import Result
 from amazonia.skills import skill, skill_reference, available_skills
-from amazonia.storage import Blocked, Store, checksum
-from amazonia.presentation import describe
+from amazonia.storage import Blocked, Store
 
 
 def test_obdisian_skills_and_bundled_references():
@@ -59,8 +58,8 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
         read_trail(store, "testrepo")
     store.put("entire_review_permissions", "testrepo",
               {"enabled": True, "scope": "single_project_trail_and_findings"})
-    monkeypatch.setattr(integration.shutil, "which",
-                        lambda name: "/usr/bin/entire" if name == "entire" else None)
+    monkeypatch.setattr(integration, "client_command",
+                        lambda state, name: ["/usr/bin/entire"] if name == "entire" else None)
     calls = []
     def runner(argv, **kw):
         calls.append(argv)
