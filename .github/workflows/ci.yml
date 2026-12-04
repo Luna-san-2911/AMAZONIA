@@ -39,23 +39,21 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
       - name: Install agent, packaging and static-check dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[agents,test]"
           python -m pip install build "ruff==0.14.9"
-          npm install --global @earendil-works/pi-coding-agent@1.7.0
       - name: Agent integration checks
         run: |
-          python -c "from deepagents import create_deep_agent; from deepagents.backends import StateBackend; from langgraph.checkpoint.sqlite import SqliteSaver; import amazonia.chat"
-          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_ollama_runtime.py tests/test_home_installation.py
+          python -c "import amazonia.chat, amazonia.egin_runtime, amazonia.project_worker"
+          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_egin_runtime.py tests/test_home_installation.py
+      - name: Prepare Rust toolchain
+        run: rustup update stable && rustup default stable
       - name: Verify complete Home installer and real offline sandbox
         run: |
           amazonia install --state "$RUNNER_TEMP/amazonia-home"
-          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Pi']==s['ShinkaEvolve']=='installed'; assert s['Offline tests']=='available'"
+          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'; assert s['Offline tests']=='available'"
       - name: Evolution integration in separate environment
         run: |
           python -m venv .evolution-ci
@@ -78,20 +76,15 @@ jobs:
               assert any(path.endswith('skills/obsidian-markdown/references/PROPERTIES.md') for path in members)
               assert any(path.endswith('skills/json-canvas/references/EXAMPLES.md') for path in members)
               assert any(path.endswith('skills/obsidian_upstream/LICENSE') for path in members)
-              assert any(path.endswith('amazonia/pi_managed.mjs') for path in members)
+              assert not any(path.endswith('amazonia/pi_managed.mjs') for path in members)
+              for module in ('egin_runtime', 'egin_install', 'egin_bridge', 'core_tools', 'project_worker'):
+                  assert any(path.endswith(f'amazonia/{module}.py') for path in members), module
           PY
 
-      - name: Inspect CLI compatibility without API credentials
-        run: |
-          pi --version
-          pi --help > /tmp/pi-help.txt
-          grep -q -- "--mode" /tmp/pi-help.txt
-          grep -q -- "--no-session" /tmp/pi-help.txt
-          grep -q -- "--tools" /tmp/pi-help.txt
-          grep -q -- "--no-extensions" /tmp/pi-help.txt
-          grep -q -- "--no-context-files" /tmp/pi-help.txt
-          grep -q -- "--session-dir" /tmp/pi-help.txt
-          grep -q -- "--extension" /tmp/pi-help.txt
+      - name: Real Egin binary with local mock model and MCP boundary
+        env:
+          AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
+        run: python -m pytest -q tests/test_egin_runtime.py
 
       - name: Check syntax, bad imports and undefined names
         run: |
@@ -104,6 +97,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Prepare Rust toolchain
+        run: rustup update stable; rustup default stable
       - name: Install AMAZONIA through the Python-aware bootstrap (no activation)
         shell: pwsh
         run: |
@@ -113,10 +108,12 @@ jobs:
           if (-not (Test-Path .\.amazonia-home\Scripts\amazonia.exe)) { throw "Bootstrap did not create the Home CLI" }
           .\.amazonia-home\Scripts\amazonia.exe --version
           .\.amazonia-home\Scripts\amazonia.exe --help
-          .\.amazonia-home\Scripts\python.exe -c "import amazonia, deepagents, amazonia.chat, amazonia.onboarding"
+          .\.amazonia-home\Scripts\python.exe -c "import amazonia, amazonia.egin_runtime, amazonia.chat, amazonia.onboarding"
           python scripts/bootstrap.py --dry-run
           .\.amazonia-home\Scripts\amazonia.exe install --state "$env:RUNNER_TEMP\amazonia-home"
           .\.amazonia-home\Scripts\amazonia.exe setup --help
+          $env:AMAZONIA_EGIN_TEST_STATE = "$env:RUNNER_TEMP\amazonia-home"
+          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_egin_runtime.py
           .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py tests/test_setup_hardening.py tests/test_project_memory.py
           .\.amazonia-home\Scripts\python.exe -c "import os; from pathlib import Path; from amazonia.managed_clients import install_client, client_command; state=Path(os.environ['RUNNER_TEMP'])/'amazonia-home'; [(install_client(state, name), print(name, client_command(state, name))) for name in ('gh', 'entire', 'ob')]"
-          .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Pi']==s['ShinkaEvolve']=='installed'"
+          .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'"

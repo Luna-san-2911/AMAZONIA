@@ -35,7 +35,7 @@ the original argv, inputs, output requirements and QC remain unchanged.
 OOM/timeouts preserve the selected runtime. Unknown errors, exhausted
 budgets and unapproved sources require reconciliation/review.
 
-Pi receives the software-installation-and-management skill when appropriate.
+The Egin project worker receives the software-installation-and-management skill when appropriate.
 It can diagnose Python/ABI/CUDA conflicts, correct code or recipes and test in
 its approved sandbox. It cannot bypass site rules or submit duplicate jobs.
 Use a new complete runtime for each alternative, rather than stacking

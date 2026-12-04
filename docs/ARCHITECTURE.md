@@ -1,8 +1,8 @@
 # AMAZONIA architecture
 
 One Python package installs Home and Remote components. Core is the sole
-conversation supervisor, Pi is the coding agent, and Scout is the optional
-scientific evidence reviewer. Evolution is an on-demand, bounded capability.
+conversation supervisor; Core, project coding workers and optional independent
+scientific evidence review share one Egin harness. Evolution is an on-demand, bounded capability.
 Remote compute-node controllers may continue finite approved campaigns while
 Home is offline. There is **no always-running login-node LLM agent**.
 
@@ -30,13 +30,13 @@ Home is offline. There is **no always-running login-node LLM agent**.
 
 The state store uses atomic JSON replacement and mkdir locks. Sites MUST verify
 these atomicity semantics across their particular shared storage; SQLite WAL
-is never used on a distributed filesystem. Home alone uses a local SQLite
-conversation checkpointer.
+is never used on a distributed filesystem. Egin executes bounded stateless steps;
+AMAZONIA persists session checkpoints atomically in its existing Store.
 
 ## Cluster-only operating scope
 
 Home is the sole user-facing assistant. Core reasons about scientific goals
-and delegates optional evidence reviews to Scout and code tasks to Pi; it does
+and delegates optional evidence reviews to Scout and code tasks to project workers; it does
 not route requests using natural-language keyword or regex rules. Scientific
 execution currently takes place on registered HPC Remote installations.
 There is **no Home local-script runner, auto-execution trust workspace,
@@ -57,22 +57,24 @@ existing review and verification boundaries.
 
 ## Lean agent tool boundary
 
-Core exposes seven custom capabilities: `inspect_status`, `read_context`,
-`software_context`, `skill_library`, `action_schema`, `propose`, and
-`action_history`. All existing approved operations remain behind `propose`;
-neither the LLM nor a tool result can execute them without a trusted
-terminal confirmation. Schemas are fetched one operation at a time.
+Core exposes eight custom capabilities: `inspect_status`, `read_context`,
+`software_context`, `skill_library`, `action_schema`, `propose`,
+`action_history` and `review_science`. All existing approved operations remain
+behind `propose`; the trusted terminal, not the model, confirms execution.
 
-Deep Agents' built-in general-purpose subagent is disabled by a model-scoped
-harness profile. Scout is the only explicit Deep Agents subagent; Pi is the
-separately authorized coding harness.
+The pinned Egin build has a narrowly scoped external-tools-only mode. Its
+built-in shell, filesystem, web, helper and memory tools are not exposed;
+fabricated calls are rejected at dispatch. A per-turn authenticated loopback
+MCP bridge exposes only explicitly typed callbacks. The independent reviewer
+can read one approved evidence packet. A coding worker can list and read
+ordinary code files inside its registered isolated Git worktree, and write
+only if authorized. Generated code is never executed directly by Egin.
+Tests run independently through the approved isolated test runtime.
 
-Core's Deep Agents filesystem is restricted to four virtual scratch tools
-(`read_file`, `write_file`, `ls`, `grep`) and has no host shell.
-The per-agent target and test-enforced ceiling are **20 model-visible tools,
-including harness tools**, not 20 tools per entire ecosystem. Scout uses
-one read-only evidence tool plus two virtual scratch tools; Pi uses its
-existing coding tools, without inheriting Core's tool set.
+There is a single active coding owner per project, with separate session
+checkpoints and worktree locks. Distinct projects may progress independently
+through approved execution paths. The current terminal does not itself
+provide an always-running autonomous project watcher.
 
 Project focus is a separate session record that is set only after an acknowledged, successful scoped read_context focus tool call and model checkpoint. Exact named projects override previous focus. It never authorizes actions.
 
@@ -90,8 +92,7 @@ Core remains the only scientific supervisor. Scout is an optional independent
 reviewer for new biology, changed species/ploidy, consequential methodological
 choices and overdue evidence. It has **one** custom tool:
 `review_evidence`, which reads a single previously authorized, project-scoped
-research dossier (and optional registered method); its two virtual scratch
-tools remain read-only. It cannot browse, install, run code, modify scientific
+research dossier (and optional registered method). It cannot browse, install, run code, modify scientific
 memory or approve actions.
 
 For fresh external evidence, Core uses the existing immutable, terminal-
@@ -102,8 +103,8 @@ or independent Scout search scheduler is introduced.
 Methods can be registered using the existing `propose` tool's
 `record_method` action. Home stores versioned methods in its private Store
 and a project-specific Obsidian `Methods/` note, never the coding repo or
-Entire. Only records with a project-matched passed Pi test, current dossier
-and precise applicability may be referenced through a revision-pinned Pi
+Entire. Only records with a project-matched passed independent coding test, current dossier
+and precise applicability may be referenced through a revision-pinned
 `code_task`. The technical test and bibliographic metadata are **not**
 independent biological validation. A stale or mismatched record is blocked
 until a fresh scientific review and explicit approval.
@@ -111,7 +112,7 @@ until a fresh scientific review and explicit approval.
 ## Task-dependent delegation
 
 Core reasons about the requested objective and available evidence. Ordinary
-coding uses one Pi worker; established scheduler checks run deterministically;
+coding uses one Egin project worker; established scheduler checks run deterministically;
 new or consequential scientific methods may involve optional Scout critique.
 No static keyword/router or improvement-method classifier selects agent roles.
 Extra agents and persistent literature crawlers are intentionally absent.
@@ -123,14 +124,18 @@ operation adapters live in `action_dispatch.py`; operation help text is read
 on demand from `action_contracts.py`, without adding model-visible tools.
 Remote's `Host`/`Remote` interface remains import-compatible while SSH and
 compute-node bootstrap now live in `remote_transport.py`. The approved
-compute-node Pi worker lives in `remote_agent_worker.py`, behind the unchanged
+compute-node worker entrypoint lives in `remote_agent_worker.py`, behind the unchanged
 `remote.run_agent_step` entrypoint. Campaign scheduling, recovery, project
 memory, scientific QC and all execution contracts remain distinct deterministic
 components, not additional agents.
 
 ## Experimental integrations
 
-Pi is executable only behind an externally verified sandbox. ShinkaEvolve
+Egin integration lives in `egin_runtime.py`, typed capability dispatch in
+`egin_bridge.py`, installation in `egin_install.py`, Core capabilities in
+`core_tools.py`, and bounded project coding in `project_worker.py`.
+Independent tests require a verified offline Docker image or operator-pinned
+isolating wrapper. ShinkaEvolve
 requires an independently enforced spend/resource ceiling and protected
 evaluator. A signed, independently certified launch attestation now binds the
 dollar ceiling, model, protected inputs and executable wrapper; a pathname
@@ -152,10 +157,9 @@ No external provider availability is assumed.
 
 A campaign step of kind `code` runs the internal `_agent_step` entrypoint
 within an authorized SLURM allocation. It verifies the campaign fingerprint,
-job name/ID, input manifest and isolated attempt directory, invokes Pi through
-the external operator-validated sandbox, and produces `result.json` with
+job name/ID, input manifest and isolated attempt directory, invokes the scoped Egin project worker, and produces `result.json` with
 `scientifically_validated: false`. Home registers remote Git project roots
-separately from Home projects. A successful Pi task is not an accepted
+separately from Home projects. A successful coding task is not an accepted
 scientific artifact or a merged pull request.
 
 ## Cross-host dependencies

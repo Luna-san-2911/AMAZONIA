@@ -59,16 +59,9 @@ memory observations with acknowledgement.
 **Entire**: review of existing Trails is read-only by default via
 `entire trail show`, `entire trail finding` and `entire status` when an
 authenticated CLI is configured. Entire is the development review interface,
-*not* an optimization engine. For native Pi capture, the researcher must
-approve `capture_entire=true` for that task, install the Entire CLI and enable
-its Pi hooks in the authorized worktree, then independently verify its generated
-`.pi/extensions/entire/index.ts`. Configure the expected SHA256 through
-`AMAZONIA_ENTIRE_EXTENSION_SHA256`. AMAZONIA loads that one extension explicitly
-while leaving unrelated extensions disabled. The coding sandbox must permit
-only approved operations and session paths. Pi session capture itself
-does not prove a checkpoint or Trail exists. User must review potential
-confidential research content, outgoing sessions and Git checkpoints before
-upload; Entire's redaction is best-effort.
+not an optimization engine. Egin-native transcript export is not supported.
+Private Egin session checkpoints and worker turn traces remain local.
+Review confidential content and Git checkpoints before any external upload.
 
 **Behavioral**: status and numeric metrics remain in the local
 SHA256-linked ledger. LangSmith/Agent Lake are optional evidence sources for
@@ -78,7 +71,7 @@ to external monitoring automatically. Agent Lake and Engine are not currently
 authenticated APIs in this integration.
 
 **Evolution** chooses mechanisms based on the task:
-- Correct a defined bug with bounded Pi and regression tests.
+- Correct a defined bug with a bounded Egin project worker and independent regression tests.
 - For a reproducible measurable performance benchmark with approved budget,
   allow isolated ShinkaEvolve candidate search.
 - For repeated agent failures, consult local telemetry first, then optional
@@ -90,9 +83,8 @@ All changes go through a reviewed GitHub PR, optionally surfaced as an
 Entire Trail. Neither Entire findings nor Engine reports can authorize
 merges, change scientific contracts or auto-promote evolved candidates.
 
-External integrations and privacy settings are opt-in. Native Entire capture
-requires real CLI credentials and sandbox verification, not just mirroring
-the GitHub repository to entire.com.
+External integrations and privacy settings are opt-in. GitHub mirroring does
+not provide native Egin session capture.
 
 ## Scientific methods and Scout freshness
 
@@ -100,8 +92,8 @@ Home stores approved scientific methods in
 `Projects/<project>/Methods/<method>-<revision>.md`, together with small
 private Store records. Each captures exact species/ploidy/data applicability,
 reviewed procedure, limitations, source dossier, review interval, and optional
-independently passing Pi-test receipt. Records without verified technical
-execution remain candidates. A tested record may be reused by Pi only when
+independently passing independent test receipt. Records without verified technical
+execution remain candidates. A tested record may be reused by a project worker only when
 Core supplies an exact applicability scope and locked current revision,
 and the underlying literature review has not expired.
 
@@ -114,12 +106,11 @@ results do not replace scientific QC or researcher acceptance.
 
 Scientific notes and method history stay local in Home/Obsidian; they are not
 automatically copied to the Git repo, Entire, or remote clusters. Entire is
-still opt-in for native Pi development troubleshooting only.
+opt-in for read-only existing development evidence.
 
 ## Monitoring and policy integrity
 
-Entire CLI supports agent session capture for **supported coding harnesses**
-and Trail review. The local AMAZONIA activity ledger records scoped runtime,
+Entire CLI supports Trail review in this integration. The local AMAZONIA activity ledger records scoped runtime,
 Scout and Evolution status without storing user prompts. The model may inspect
 only explicitly approved project Trails; global Entire activity is not
 automatically exposed.

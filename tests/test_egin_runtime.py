@@ -127,3 +127,73 @@ def test_binary_digest_mismatch_blocks(tmp_path, binary):
     session = EginSession(Store(tmp_path / "state"), "core", "ollama-local:test", "Research", [ping])
     with pytest.raises(Blocked, match="digest changed"):
         session.turn("task")
+
+def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
+    """Exercise the real executable, MCP callback and fabricated-tool rejection without paid calls."""
+    import os
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+    from amazonia import egin_runtime as runtime
+
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source:
+        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
+    binary, sha = runtime.verified_binary(Store(Path(source)))
+    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
+    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    calls, pings = [], []
+    canary = tmp_path / "must-not-exist"
+
+    def ping(value: str) -> str:
+        pings.append(value)
+        return "pong"
+
+    class Model(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+        def do_POST(self):
+            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append(req)
+            index = len(calls)
+            if index <= 2:
+                name = "amazonia__ping" if index == 1 else "bash"
+                args = {"value": "test"} if index == 1 else {"command": "touch " + str(canary)}
+                delta = {"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call-" + str(index), "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)}}]}
+                finish = "tool_calls"
+            else:
+                delta = {"role": "assistant", "content": "verified"}
+                finish = "stop"
+            def event(delta, finish):
+                return {"id": "mock", "object": "chat.completion.chunk", "created": 1,
+                        "model": "test", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            body = "".join("data: " + json.dumps(e) + "\n\n" for e in
+                           (event(delta, None), event({}, finish))) + "data: [DONE]\n\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body.encode())))
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    settings, env = runtime.model_settings("ollama-local:test")
+    settings["base_url"] = "http://127.0.0.1:" + str(server.server_port) + "/v1"
+    monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))
+    try:
+        session = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
+                              "Use the approved tool.", [ping])
+        reply = session.turn("Check the approved tool", timeout=60, max_steps=8)
+        assert reply["text"] == "verified"
+        assert pings == ["test"]
+        assert not canary.exists()
+        assert len(calls) == 3
+        assert {t["function"]["name"] for t in calls[0]["tools"]} == {"amazonia__ping"}
+        assert any("not authorized" in str(m.get("content", "")) for m in calls[-1]["messages"])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

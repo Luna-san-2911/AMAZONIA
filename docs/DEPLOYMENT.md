@@ -2,7 +2,7 @@
 
 ## Current scope: remote HPC only
 
-AMAZONIA's Home computer hosts Core, Scout, Pi orchestration and private
+AMAZONIA's Home computer hosts Core, optional Scout review and Egin worker coordination and private
 research memory; scientific pipeline execution is currently deployed only
 to registered HPC Remotes. `amazonia ssh` collects the SSH host, user,
 existing key path and (immediately after SSH verification) asks for the
@@ -46,7 +46,7 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   Each optional account setup continues even if another fails; AMAZONIA
   never receives account passwords.
 - The final setup stage automatically verifies dependency imports, package
-  compatibility, selected model credentials, local Git, installed Pi and
+  compatibility, selected model credentials, local Git, installed Egin and
   ShinkaEvolve runtimes, and the Obsidian vault. Missing essential components
   make setup exit nonzero. SSH and isolated offline tests are reported
   separately because they may be optional for local-only workflows.
@@ -58,8 +58,8 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   **No model inference or potentially billable request is sent during setup.**
 - Existing cloud keys can be reused from the operating system's credential
   vault and are shown only as **configured**, not as authenticated. Local
-  Markdown memory needs no Obsidian account. Obsidian Sync and Entire session
-  capture remain off until separately authorized.
+  Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.
+  Egin does not export native transcripts to Entire.
 
 Managed GitHub and Entire CLI downloads are pinned and checksum verified.
 Failed or interrupted binary promotions restore an executable backup when
@@ -69,10 +69,11 @@ diagnostics show an unavailable checkout revision, verify local Git state
 before assuming that `pip install -e` installed the latest commit.
 
 
-**Home**: Python 3.11/3.12, Git, provider credentials, Deep Agents and
-LangGraph SQLite dependencies, local user-only state and an Obsidian-compatible
-vault. Install with `pip install -e ".[agents,test]"` and run
-`amazonia chat`. Use `AMAZONIA_MODEL` or `--model`.
+**Home**: Python 3.11/3.12, Git, current stable Rust/Cargo for the pinned
+Egin build, provider credentials, local user-only state and an Obsidian-compatible
+vault. Install with `pip install -e ".[agents,test]"`, run `amazonia install`
+and `amazonia setup`, then `amazonia chat`. Node.js is needed only for the
+optional Obsidian Headless client. Use `AMAZONIA_MODEL` or `--model`.
 
 **Remote**: first configure a trusted SSH config alias and known_hosts in
 Home. Register a pinned AMAZONIA Git revision, approved project roots,
@@ -105,7 +106,7 @@ Before ANY real cluster launch:
 4. Verify local Git access to the private AMAZONIA repository, build the
    exact reviewed wheel on Home, and confirm SSH staging of that wheel with
    its SHA256. No GitHub token should be copied to the cluster.
-5. Establish a vetted, externally enforced `AMAZONIA_PI_SANDBOX` wrapper that
+5. Establish a vetted, externally enforced `AMAZONIA_TEST_SANDBOX` wrapper that
    isolates credentials, filesystem mounts, network and resources. This
    repository does not implement an OS security boundary.
 6. Validate the afterany successor chain, SLURM job ID reconciliation and
@@ -122,7 +123,7 @@ GitHub CI is green.
 
 **Entire**: GitHub synchronization may mirror PRs, but it does not create
 native coding-session checkpoints from connector-based GitHub writes. Use
-an authenticated local Entire-enabled Pi installation when available.
+authorized read-only Entire Trails when available.
 
 **Evolution**: ShinkaEvolve's `max_api_costs` is not a hard financial cap;
 external quota enforcement is mandatory. No unattended production upgrades
@@ -154,7 +155,7 @@ must not be automatically retried. This separation preserves bounded spend.
 
 The first integrated branch is `amazonia/distributed-foundation`, reviewed
 through a draft GitHub PR. CI tests Python 3.11, 3.12 and 3.13, a separately
-installed Deep Agents runtime, mock SLURM failure injection and the
+installed Egin runtime, mock SLURM failure injection and the
 published wheel's packaged skills. These tests **do not** establish live
 cluster compatibility or independent scientific validation. Entire can
 observe mirrored GitHub changes if synchronization is enabled, but native
@@ -206,25 +207,16 @@ View the audit and final requirements in [Integrated audit](AUDIT.md).
 
 ## Entire and agent debugging
 
-`entire enable` and `entire status` are the real local CLI setup commands
-for supported agent integrations. A GitHub mirror is not an agent-session
-instrumentation system. To capture Pi sessions, first review the Entire
-extension produced in the authorized worktree, pin its SHA256 and enable
-`capture_entire=true` in a separately approved task. AMAZONIA refuses
-capture when the CLI reports Entire disabled. Authorize Core's read-only Trail
-inspection **per project** using `authorize_entire_review`; its global
-activity feed is not exposed to Core.
+Egin checkpoints live in the private state Store (`egin_sessions`).
+Coding traces are kept under `code_runs`; no native Entire capture is
+implemented, and a request to enable it is rejected. Existing Entire
+Trails can still be reviewed read-only after project-specific authorization.
 
-Core, Scout, remote workers and ShinkaEvolve are not natively captured in
-Entire merely because the CLI is installed. Their compact status, timing and
-failure information goes to AMAZONIA's local telemetry events, available
-through a bounded `agent_activity` tool. If the event ledger is corrupt, an
-approved action's authoritative success receipt must not be rewritten as
-failure; an audit warning is preserved instead.
-
-For scientific confidentiality, verify Entire checkpoint destination,
-retention policy, automatic push and transcript contents before uploading
-sessions to a remote service.
+The separate local activity ledger contains bounded status, timing and
+failure metrics, not raw model prompts. Preserve scientific confidentiality:
+do not automatically export transcripts, credentials or biological data.
+If a step is interrupted before its checkpoint commits, reconcile it before
+retrying; do not replay possibly completed external effects.
 
 ## One local installation: Home installs and owns HPC Remote
 
@@ -278,10 +270,14 @@ HiPerGator has these exact account/QOS settings):
 ```
 
 The listed values are examples; do not copy them into production unchanged.
-The Remote profile's runtime core does not require Deep Agents, Obsidian,
-ShinkaEvolve or Entire to be installed cluster-wide. Optional Pi coding
-workers additionally need a verified Pi CLI and OS-enforced sandbox in the
-approved compute allocation. A Home machine that is disconnected cannot
+The Remote profile's runtime core does not require the model harness,
+Obsidian, ShinkaEvolve or Entire for ordinary deterministic campaign execution.
+Optional coding steps require the pinned Egin binary and provider configuration.
+Install Egin once in an authorized compute allocation with
+`amazonia install-egin --state /path/to/remote/state`, using that Remote's
+installed Python environment. Confirm Rust/Cargo, Git and download access
+or register an independently reviewed patched binary with its SHA256.
+Do not build or run model workers on login nodes. Tests require an isolated runtime. A Home machine that is disconnected cannot
 guarantee cross-cluster ordering; the Remote's already approved finite
 SLURM campaign may continue independently.
 
@@ -294,27 +290,19 @@ Before scientific deployment, complete the explicit operational tests in
 
 ## Local sandbox preflight before cluster work
 
-Pi is already bound to an operator-configured `AMAZONIA_PI_SANDBOX`; a Git
-worktree alone is **not** OS isolation. A `code_task` may now include
-`preflight_tests` (up to 12 explicit argv commands) and
-`preflight_timeout` (seconds reserved within the same total timeout).
-Pi may repair and rerun these tests while editing its isolated worktree.
-When Pi finishes, Core independently executes the exact commands through the
-same external sandbox and saves a versioned test receipt. Failure prevents
-successful code-task completion; the worktree and evidence are preserved.
+A `code_task` may include `preflight_tests` (up to 12 explicit argv
+commands), `preflight_timeout` and `max_preflight_repairs` (0–3).
+The Egin worker edits only approved ordinary text/code in its isolated
+worktree. The deterministic runtime independently runs exact approved tests
+in the verified offline Docker image or an operator-pinned test wrapper.
+Failure prevents successful task completion; receipts and traces are kept.
+The entire edit, test and repair sequence shares the approved walltime.
 
-The sandbox wrapper must be installed and independently verified by the
-operator, with filesystem, credentials, network and process isolation. These
-preflight tests can detect syntax, local imports, unit tests, CLI arguments and
-small fixture failures without touching real HPC. The approved test commands
-must not submit jobs, access protected research data, install software on a
-shared host, or depend on login-node privileges.
-
-This is **not yet a mandatory scheduler submission gate**. Real cluster module
-availability, GPU/ABI behavior, data scale, filesystem and SLURM parameters
-still require a separate tiny compute-node compatibility test where needed.
-An isolated test receipt does not establish scientific correctness and never
-changes approved budgets or grants authority to submit a campaign.
+Git isolation alone is not OS execution isolation. Verify filesystem,
+credentials, network and process boundaries of any external wrapper.
+Do not submit jobs or access research data through these tests.
+An isolated test receipt does not establish scientific correctness,
+authorize campaign submission or replace a declared compute-node preflight.
 
 ## Mandatory compute-node preflight when declared
 
@@ -343,20 +331,21 @@ compatibility. No universal sandbox can reproduce every cluster's GPU,
 network and shared filesystem setup. Do not use login nodes for large tests.
 
 The coding task may also approve `max_preflight_repairs` (0-3, default 1).
-After an independent sandbox test failure, Pi receives bounded failure
+After an independent sandbox test failure, the Egin worker receives bounded failure
 feedback, corrects the same worktree, and AMAZONIA reruns the tests without
 extending the task timeout or demanding a new approval. Every test round and
-Pi repair trace is retained. If corrections or time are exhausted, completion
+Egin turn trace is retained. If corrections or time are exhausted, completion
 is blocked and evidence is preserved.
 
 ## Verify the operator-installed coding sandbox
 
-Use `amazonia sandbox-check` after setting `AMAZONIA_PI_SANDBOX` to an
+Use `amazonia sandbox-check` after setting `AMAZONIA_TEST_SANDBOX` to an
 absolute executable wrapper. It invokes that wrapper with an ephemeral work
 folder, verifies writing inside the folder, then tests whether code can read
 or modify a private canary outside the folder. A transparent pass-through
 shell fails this check. A passing report records the wrapper SHA256 and the
 limited filesystem probe results. It explicitly does **not** verify API
 network egress, credential mounts or CPU/memory limits. Those remain separate
-site/operator validations. The runtime never silently falls back to running
-Pi directly if a wrapper is missing.
+site/operator validations. Set `AMAZONIA_TEST_SANDBOX_SHA256` to the independently verified wrapper
+digest before using it. Without a configured wrapper, tests require the
+verified offline Docker runtime; there is no direct host fallback.
