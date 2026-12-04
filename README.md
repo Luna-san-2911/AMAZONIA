@@ -12,6 +12,8 @@ You need **Git**, **Python 3.12**, and a current stable **Rust/Cargo** toolchain
 
 **Windows (PowerShell)**
 
+Install the stable MSVC Rust toolchain and Microsoft C++ Build Tools (Desktop development with C++) if not already available. Verify `rustc --version` and `cargo --version` before the Home installation. Native Egin uses AMAZONIA's authenticated local MCP bridge; optional Egin OAuth sign-in/token persistence is disabled on Windows, not model API-key authentication.
+
 ```powershell
 git clone https://github.com/Luna-san-2911/AMAZONIA.git
 cd AMAZONIA

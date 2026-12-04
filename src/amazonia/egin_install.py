@@ -15,6 +15,31 @@ EGIN_SOURCE = "https://github.com/zaidmukaddam/egin.git"
 # An external-tools-only agent must not merely hide the built-in tools.
 # Reject fabricated calls at the dispatch boundary as well.
 PATCHES = {
+    # Egin's optional OAuth credential store uses Unix-only permission APIs.
+    # AMAZONIA uses a short-lived authenticated loopback MCP header, not OAuth.
+    # On unsupported platforms fail before OAuth I/O rather than saving tokens
+    # without the upstream owner-only permission guarantees.
+    "src/tools/oauth.rs": [
+        (
+            "fn save(file: &Path, t: &Tokens) -> Result<()> {",
+            '#[cfg(not(unix))]\n'
+            'fn save(_file: &Path, _t: &Tokens) -> Result<()> {\n'
+            '    bail!("OAuth token persistence is unavailable on this platform")\n'
+            '}\n\n'
+            '#[cfg(unix)]\n'
+            'fn save(file: &Path, t: &Tokens) -> Result<()> {',
+        ),
+        (
+            "pub async fn access_token(http: &reqwest::Client, file: &Path, refused: bool) -> Result<String> {",
+            'pub async fn access_token(http: &reqwest::Client, file: &Path, refused: bool) -> Result<String> {\n'
+            '    if !cfg!(unix) { bail!("OAuth token access is unavailable on this platform"); }',
+        ),
+        (
+            "pub async fn login(http: &reqwest::Client, file: &Path, url: &str, client_id: Option<&str>, show: impl FnOnce(&str)) -> Result<Tokens> {",
+            'pub async fn login(http: &reqwest::Client, file: &Path, url: &str, client_id: Option<&str>, show: impl FnOnce(&str)) -> Result<Tokens> {\n'
+            '    if !cfg!(unix) { bail!("OAuth sign-in is unavailable on this platform"); }',
+        ),
+    ],
     "src/tools/mod.rs": [
         (
             "    let cfg = &agent.cfg;\n    let s = json!({\"type\": \"string\"});",

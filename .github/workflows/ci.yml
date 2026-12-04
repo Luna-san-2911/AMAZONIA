@@ -2,30 +2,53 @@ name: Python CI
 on:
   push:
     branches: ["main"]
+    paths:
+      - 'src/**'
+      - '!src/amazonia/skills/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'pyproject.toml'
+      - 'environment.yml'
+      - 'environments/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/ci.yml'
   pull_request:
     branches: ["main"]
+    paths:
+      - 'src/**'
+      - '!src/amazonia/skills/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'pyproject.toml'
+      - 'environment.yml'
+      - 'environments/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/ci.yml'
 concurrency:
-  # A canceled runner must not indefinitely block validation of a newer SHA.
-  # The PR event is the only workflow trigger for development branches.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install package and test tools
+        run: python -m pip install -e ".[test]" "ruff==0.14.9"
+      - name: Check syntax, imports and undefined names
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[test]"
-      - name: Compile all package modules
-        run: python -m compileall -q src/amazonia
-      - name: Run regression, bootstrap selection and simulated SLURM integration tests
+          python -m compileall -q src/amazonia
+          ruff check src/amazonia --select E4,E7,E9,F821,F822,F823 --output-format concise
+      - name: Run fast regression and simulated SLURM tests
         run: python -m pytest -q
       - name: Verify package and CLI
         run: |
@@ -33,33 +56,18 @@ jobs:
           amazonia --help
           python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
   integrations:
+    needs: python
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Install agent, packaging and static-check dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[agents,test]"
-          python -m pip install build "ruff==0.14.9"
-      - name: Agent integration checks
-        run: |
-          python -c "import amazonia.chat, amazonia.egin_runtime, amazonia.project_worker"
-          python -m pytest -q tests/test_chat.py tests/test_agent_runtime.py tests/test_egin_runtime.py tests/test_home_installation.py
-      - name: Prepare Rust toolchain
-        run: rustup update stable && rustup default stable
-      - name: Verify complete Home installer and real offline sandbox
-        run: |
-          amazonia install --state "$RUNNER_TEMP/amazonia-home"
-          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'; assert s['Offline tests']=='available'"
-      - name: Evolution integration in separate environment
-        run: |
-          python -m venv .evolution-ci
-          .evolution-ci/bin/python -m pip install -e ".[evolution,test]"
-          .evolution-ci/bin/python -c "from shinka.core import ShinkaEvolveRunner, EvolutionConfig; from shinka.database import DatabaseConfig; from shinka.launch import LocalJobConfig; import amazonia.evolution"
-          .evolution-ci/bin/python -m pytest -q tests/test_evolution.py
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install Home and packaging test tools
+        run: python -m pip install -e ".[agents,test]" build
       - name: Build wheel and source distribution
         run: python -m build --wheel --sdist
       - name: Confirm packaged skills
@@ -80,40 +88,80 @@ jobs:
               for module in ('egin_runtime', 'egin_install', 'egin_bridge', 'core_tools', 'project_worker'):
                   assert any(path.endswith(f'amazonia/{module}.py') for path in members), module
           PY
-
+      - name: Select stable Rust toolchain
+        id: rust
+        shell: bash
+        run: |
+          rustup default stable
+          rustc --version
+          echo "version=$(rustc --version | awk '{print $2"-"$3}' | tr -d '()')" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned Egin executable and digest receipt
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/amazonia-home/runtime/egin
+            ${{ runner.temp }}/amazonia-home/runtime/egin.json
+          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py') }}
+      - name: Verify complete Home installer and real offline sandbox
+        run: |
+          amazonia install --state "$RUNNER_TEMP/amazonia-home"
+          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'; assert s['Offline tests']=='available'"
       - name: Real Egin binary with local mock model and MCP boundary
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
-        run: python -m pytest -q tests/test_egin_runtime.py
-
-      - name: Check syntax, bad imports and undefined names
+        run: python -m pytest -q tests/test_egin_runtime.py -k real_pinned
+      - name: Evolution integration in the installed isolated environment
         run: |
-          python -m compileall -q src/amazonia
-          ruff check src/amazonia --select E4,E7,E9,F821,F822,F823 --output-format concise
+          EVOLUTION="$RUNNER_TEMP/amazonia-home/runtime/evolution/bin/python"
+          "$EVOLUTION" -m pip install "pytest>=8,<10"
+          "$EVOLUTION" -m pytest -q tests/test_evolution.py
   windows-install:
+    needs: python
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Prepare Rust toolchain
-        run: rustup update stable; rustup default stable
-      - name: Install AMAZONIA through the Python-aware bootstrap (no activation)
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Check Windows bootstrap and portable regression tests before compiling Rust
         shell: pwsh
         run: |
-          python --version
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m venv .amazonia-home
           .\.amazonia-home\Scripts\python.exe -m pip install -e ".[agents,test]"
-          if (-not (Test-Path .\.amazonia-home\Scripts\amazonia.exe)) { throw "Bootstrap did not create the Home CLI" }
           .\.amazonia-home\Scripts\amazonia.exe --version
           .\.amazonia-home\Scripts\amazonia.exe --help
-          .\.amazonia-home\Scripts\python.exe -c "import amazonia, amazonia.egin_runtime, amazonia.chat, amazonia.onboarding"
           python scripts/bootstrap.py --dry-run
+          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_egin_install.py tests/test_egin_runtime.py tests/test_bootstrap_runtime.py tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py tests/test_setup_hardening.py tests/test_project_memory.py
+      - name: Select stable Rust toolchain
+        id: rust
+        shell: bash
+        run: |
+          rustup default stable
+          rustc --version
+          echo "version=$(rustc --version | awk '{print $2"-"$3}' | tr -d '()')" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned Egin executable and digest receipt
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/amazonia-home/runtime/egin
+            ${{ runner.temp }}/amazonia-home/runtime/egin.json
+          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py') }}
+      - name: Verify complete Windows Home installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           .\.amazonia-home\Scripts\amazonia.exe install --state "$env:RUNNER_TEMP\amazonia-home"
           .\.amazonia-home\Scripts\amazonia.exe setup --help
-          $env:AMAZONIA_EGIN_TEST_STATE = "$env:RUNNER_TEMP\amazonia-home"
-          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_egin_runtime.py
-          .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py tests/test_setup_hardening.py tests/test_project_memory.py
-          .\.amazonia-home\Scripts\python.exe -c "import os; from pathlib import Path; from amazonia.managed_clients import install_client, client_command; state=Path(os.environ['RUNNER_TEMP'])/'amazonia-home'; [(install_client(state, name), print(name, client_command(state, name))) for name in ('gh', 'entire', 'ob')]"
           .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'"
+      - name: Real native Egin binary with local mock model and MCP boundary
+        env:
+          AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
+        run: .\.amazonia-home\Scripts\python.exe -m pytest -q tests/test_egin_runtime.py -k real_pinned
+      - name: Verify optional managed Windows clients
+        run: .\.amazonia-home\Scripts\python.exe -c "import os; from pathlib import Path; from amazonia.managed_clients import install_client, client_command; state=Path(os.environ['RUNNER_TEMP'])/'amazonia-home'; [(install_client(state, name), print(name, client_command(state, name))) for name in ('gh', 'entire', 'ob')]"
