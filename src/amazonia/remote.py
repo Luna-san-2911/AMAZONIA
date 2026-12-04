@@ -287,7 +287,14 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
     if op == "status":
         return summary(store, scheduler=scheduler)
     if op == "profile":
-        return store.get("host", "profile")
+        profile = store.get("host", "profile")
+        if profile is not None:
+            from .egin_runtime import EGIN_REVISION
+            receipt = store.get("runtime", "egin", {})
+            profile = {**profile, "egin": {
+                "registered": receipt.get("revision") == EGIN_REVISION,
+                "note": "Binary digest and provider credentials are verified in the compute allocation."}}
+        return profile
     if op == "software_inventory":
         from .software import inventory
         return inventory(store)
@@ -525,6 +532,6 @@ def run_controller(store: Store, cid: str):
 
 
 def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
-    """Preserve the versioned CLI/Remote API while isolating Pi execution."""
+    """Preserve the versioned CLI/Remote API while isolating Egin execution."""
     from .remote_agent_worker import run_agent_step as execute_agent_step
     return execute_agent_step(store, campaign_id, step_id)

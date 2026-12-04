@@ -30,7 +30,7 @@ def test_code_agent_contract_requires_receipt(campaign_factory):
 
 
 def test_compute_node_agent_step_uses_approved_worktree(runtime, campaign_factory, monkeypatch):
-    import amazonia.code
+    import amazonia.project_worker
     store, scheduler, config, root = runtime
     c = code_campaign(campaign_factory)
     approve(store, c, config["roots"])
@@ -48,7 +48,7 @@ def test_compute_node_agent_step_uses_approved_worktree(runtime, campaign_factor
     def fake_code(store, **kwargs):
         calls.append(kwargs)
         return {"worktree": {"id": "test"}, "summary": "A review", "validated": False}
-    monkeypatch.setattr(amazonia.code, "pi_worker", fake_code)
+    monkeypatch.setattr(amazonia.project_worker, "run_worker", fake_code)
     result = run_agent_step(store, c.id, "prepare")
     assert result["status"] == "technical_result"
     output = json.loads((work / "result.json").read_text())

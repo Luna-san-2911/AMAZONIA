@@ -66,10 +66,11 @@ class Actions:
             from .method_memory import validate_method_request
             parameters = validate_method_request(self.store, parameters)
         elif action == "code_task":
-            # Entire's native Pi capture includes prompts; never export an
-            # Obsidian scientific method record into development history.
-            if "method" in parameters and parameters.get("capture_entire") is True:
-                raise Blocked("Entire capture is disabled for scientific method reuse; research memory stays in Obsidian")
+            # Do not export scientific or coding prompts to external development history.
+            if "capture_entire" in parameters:
+                if parameters["capture_entire"] is not False:
+                    raise Blocked("Native Entire capture is unavailable; local Egin traces remain private")
+                parameters = {k: v for k, v in parameters.items() if k != "capture_entire"}
             if "method" in parameters:
                 from .method_memory import reusable_method, scope_applies
                 project = ident(parameters["project"])
@@ -78,12 +79,12 @@ class Actions:
                 if not scope_applies(selected["scope"], parameters.get("method_scope", "")):
                     raise Blocked("Method applicability must match the explicitly approved scope")
                 parameters = {**parameters, "method_revision": selected["revision"]}
-            for name in ("write", "capture_entire"):
+            for name in ("write",):
                 if name in parameters and type(parameters[name]) is not bool:
                     raise ValueError(name + " must be an explicit boolean")
             if "timeout" in parameters and (type(parameters["timeout"]) is not int
                    or not 1 <= parameters["timeout"] <= 3600):
-                raise ValueError("Approved Pi task must have a bounded walltime")
+                raise ValueError("Approved coding task must have a bounded walltime")
             from .code import validate_preflight
             tests = validate_preflight(parameters.get("preflight_tests"))
             preflight_limit = parameters.get("preflight_timeout", 180)

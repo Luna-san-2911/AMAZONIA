@@ -1,0 +1,147 @@
+"""Build and install the pinned Egin executable with a restricted tool boundary."""
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+import subprocess
+from pathlib import Path
+
+from .egin_runtime import EGIN_REVISION, verified_binary
+from .storage import Blocked, Store, checksum, atomic_bytes
+
+EGIN_SOURCE = "https://github.com/zaidmukaddam/egin.git"
+
+# An external-tools-only agent must not merely hide the built-in tools.
+# Reject fabricated calls at the dispatch boundary as well.
+PATCHES = {
+    "src/tools/mod.rs": [
+        (
+            "    let cfg = &agent.cfg;\n    let s = json!({\"type\": \"string\"});",
+            "    let cfg = &agent.cfg;\n    if cfg.tool_style == \"external\" { return vec![]; }\n"
+            "    let s = json!({\"type\": \"string\"});",
+        ),
+        (
+            '    if name == "read_file" {\n        let path = args["path"]',
+            '    if agent.cfg.tool_style == "external" {\n'
+            '        let text = if mcp::exists(app, agent, name).await {\n'
+            '            mcp::call(app, agent, name, args).await.unwrap_or_else(|| "error: tool unavailable".into())\n'
+            '        } else { "error: tool not authorized by the external capability boundary".into() };\n'
+            '        return Output { text, images: vec![] };\n'
+            '    }\n'
+            '    if name == "read_file" {\n        let path = args["path"]',
+        ),
+    ],
+    "src/agent/run.rs": [
+        (
+            "    let safe = tools::call_is_safe(agent, name, &args);",
+            '    if agent.cfg.tool_style == "external" && !tools::mcp::exists(app, agent, name).await {\n'
+            '        return Some("error: tool not authorized by the external capability boundary".into());\n'
+            '    }\n'
+            "    let safe = tools::call_is_safe(agent, name, &args);",
+        ),
+        (
+            "        let info = app.model_info(&cfg.model).await;",
+            '        // External mode never consults an unrelated model router for prices or context.\n'
+            '        let info = if cfg.tool_style == "external" { None } else { app.model_info(&cfg.model).await };',
+        ),
+    ],
+    "src/agent/mod.rs": [
+        (
+            '        if !matches!(cfg.approval.as_str(), "ask" | "once" | "never") {',
+            '        if cfg.tool_style == "external" && (cfg.web != "off" || cfg.ask || cfg.review || cfg.helper\n'
+            '            || cfg.memory_max != 0 || cfg.index || cfg.planning || cfg.mcp_tools != "listed"\n'
+            '            || cfg.sandbox != "local" || cfg.max_cost != 0.0) {\n'
+            '            bail!("external mode requires listed MCP capabilities, no built-in execution, and host-enforced budgets");\n'
+            '        }\n'
+            '        if !matches!(cfg.approval.as_str(), "ask" | "once" | "never") {',
+        ),
+    ],
+}
+
+
+def patch_checkout(root: Path) -> None:
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    if revision != EGIN_REVISION:
+        raise RuntimeError("Unexpected Egin revision; do not apply the boundary patch")
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True).strip():
+        raise RuntimeError("Egin source checkout must be clean")
+    changed = {}
+    for relative, replacements in PATCHES.items():
+        path = root / relative
+        source = path.read_text(encoding="utf-8")
+        for old, new in replacements:
+            if source.count(old) != 1:
+                raise RuntimeError("Egin source anchor mismatch: " + relative)
+            source = source.replace(old, new, 1)
+        changed[path] = source
+    for path, source in changed.items():
+        path.write_text(source, encoding="utf-8", newline="\n")
+
+
+def install_egin(store: Store) -> dict:
+    """Build only the reviewed source revision; publish only verified bytes.
+
+    This is an explicit operator installation. No model invocation or API
+    credential is required. No Rust build tree is retained after success.
+    """
+    if store.get("host", "config"):
+        from .discovery import compute_only
+        compute_only()
+    with store.transaction("egin-install"):
+        if store.get("runtime", "egin"):
+            try:
+                path, sha = verified_binary(store)
+                subprocess.run([str(path), "--version"], check=True,
+                               capture_output=True, timeout=15)
+                return {"path": str(path), "sha256": sha, "revision": EGIN_REVISION}
+            except (Blocked, OSError, subprocess.SubprocessError):
+                pass
+        cargo = shutil.which("cargo")
+        git = shutil.which("git")
+        if not cargo or not git:
+            raise Blocked("Egin installation requires Git and a current Rust/Cargo toolchain; install them and retry")
+        folder = store.root / "runtime" / "egin"
+        folder.mkdir(parents=True, exist_ok=True)
+        if folder.is_symlink():
+            raise Blocked("Refusing symlinked Egin installation directory")
+        # Preserve normal compiler/cache settings but avoid forwarding model credentials.
+        env = {k: v for k, v in os.environ.items()
+               if not any(marker in k.upper() for marker in
+                          ("API_KEY", "TOKEN", "PASSWORD", "SECRET", "CREDENTIAL"))}
+        try:
+            cpus = max(1, min(4, int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count() or 1))))
+        except ValueError:
+            cpus = 1
+        env["CARGO_BUILD_JOBS"] = str(cpus)
+        with tempfile.TemporaryDirectory(prefix="egin-build-", dir=folder) as tmp:
+            source = Path(tmp) / "source"
+            print("Preparing pinned Egin " + EGIN_REVISION[:12] + " ...", flush=True)
+            subprocess.run([git, "init", str(source)], env=env, check=True, timeout=30)
+            subprocess.run([git, "remote", "add", "origin", EGIN_SOURCE], cwd=source,
+                           env=env, check=True, timeout=30)
+            subprocess.run([git, "fetch", "--depth=1", "origin", EGIN_REVISION], cwd=source,
+                           env=env, check=True, timeout=300)
+            subprocess.run([git, "checkout", "--detach", "FETCH_HEAD"], cwd=source,
+                           env=env, check=True, timeout=60)
+            patch_checkout(source)
+            subprocess.run([cargo, "build", "--locked", "--release", "--bin", "egin"],
+                           cwd=source, env=env, check=True, timeout=7200)
+            name = "egin.exe" if os.name == "nt" else "egin"
+            built = source / "target" / "release" / name
+            if not built.is_file():
+                raise Blocked("Pinned Egin build did not produce an executable")
+            subprocess.run([str(built), "--version"], cwd=source, env=env,
+                           check=True, timeout=15)
+            destination = folder / name
+            if destination.is_symlink():
+                raise Blocked("Refusing symlinked Egin executable")
+            atomic_bytes(destination, built.read_bytes())
+            if os.name != "nt":
+                destination.chmod(0o700)
+            subprocess.run([str(destination), "--version"], cwd=folder, env=env,
+                           check=True, timeout=15)
+            record = {"path": str(destination), "revision": EGIN_REVISION,
+                      "sha256": checksum(destination)}
+            store.put("runtime", "egin", record)
+            return record

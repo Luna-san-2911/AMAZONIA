@@ -8,7 +8,7 @@ AMAZONIA runs on your computer (the **Home**) as a single conversational assista
 
 ## Install and start
 
-You need **Git** and **Python 3.12**. Clone the repository, then use the commands for your system.
+You need **Git**, **Python 3.12**, and a current stable **Rust/Cargo** toolchain to build the pinned Egin executable. Clone the repository, then use the commands for your system.
 
 **Windows (PowerShell)**
 
@@ -34,9 +34,9 @@ python3.12 -m venv .amazonia-home
 ./.amazonia-home/bin/amazonia chat
 ```
 
-On Ubuntu, install Python 3.12 and its `venv` package first. The `install` command prepares the agent components (including Pi and ShinkaEvolve) and a local memory vault. `setup` shows your current Obsidian vault path before offering to change it, configures your AI model, and offers optional GitHub, Obsidian Headless and Entire CLI connections. It also verifies runtime readiness and performs a read-only model connectivity probe without sending a billable inference request. You approve each external account connection.
+On Ubuntu, install Python 3.12 and its `venv` package first. The `install` command prepares the agent components (including Egin and the isolated ShinkaEvolve environment) and a local memory vault. `setup` shows your current Obsidian vault path before offering to change it, configures your AI model, and offers optional GitHub, Obsidian Headless and Entire CLI connections. It also verifies runtime readiness and performs a read-only model connectivity probe without sending a billable inference request. You approve each external account connection.
 
-Already installed? Run `git pull origin main` and reinstall with the same `pip install -e ".[agents]"` command to update.
+Already installed? Update to the reviewed revision and create a fresh Python environment so retired agent dependencies are not carried forward. Run the install and setup commands again using your existing state and vault paths. Existing research records are preserved; Egin starts its own conversation checkpoints rather than importing old harness transcripts.
 
 ## What can I ask AMAZONIA?
 
@@ -49,7 +49,7 @@ For example:
 - "Review the results and check whether they pass scientific QC."
 - "Remember this decision for my blueberry project."
 
-You talk only to AMAZONIA. Core decides how to use its existing capabilities; there is no new keyword router, local execution permission system, or separate local-script runner. A bounded HPC campaign is approved as a whole; its authorized jobs and recoveries run within that contract. Actions outside its scope require separate review. Local research-script execution is deferred.
+You talk only to AMAZONIA. Core and approved project workers use the same Egin runtime. Core decides how to use its existing capabilities; there is no new keyword router, local execution permission system, or separate local-script runner. A bounded HPC campaign is approved as a whole; its authorized jobs and recoveries run within that contract. Actions outside its scope require separate review. Local research-script execution is deferred.
 
 ## How Obsidian memory works
 
@@ -69,7 +69,7 @@ AMAZONIA_Vault/
 
 **Scientific method reuse:** Scout can independently review an approved literature
 dossier when a method is new, outside its known organism/ploidy scope, or due
-for review. Once the researcher has approved a scoped method and Pi has
+for review. Once the researcher has approved a scoped method and the coding worker has
 independently passing code tests, Core can reuse its pinned revision without
 searching the same literature again. Method notes remain in Obsidian, not in
 GitHub or Entire. New internet searches require explicit terminal approval;
@@ -108,4 +108,4 @@ Run `amazonia ssh` for a new cluster. Provide its SSH hostname, username and exi
 - [Software environments](docs/SOFTWARE.md)
 - [Architecture](docs/ARCHITECTURE.md)
 
-AMAZONIA builds on Deep Agents, LangGraph, Pi, ShinkaEvolve, and optional Obsidian and Entire integrations. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+AMAZONIA builds on Egin, ShinkaEvolve, and optional Obsidian and Entire integrations. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from amazonia import providers
+from amazonia.egin_runtime import model_settings
 from amazonia.onboarding import config_path, load_home, setup
 from amazonia.storage import Blocked, read_json
 
@@ -48,19 +49,17 @@ def test_load_home_local_needs_no_key(tmp_path, monkeypatch):
 
 def test_model_adapter_uses_cloud_endpoint_and_real_key(monkeypatch):
     monkeypatch.setenv("OLLAMA_API_KEY", "private-secret")
-    chat = Mock()
-    monkeypatch.setitem(__import__("sys").modules, "langchain_openai", SimpleNamespace(ChatOpenAI=chat))
-    providers.make_model("ollama-cloud:gemma4:31b")
-    assert chat.call_args.kwargs == {
-            "model": "gemma4:31b", "base_url": "https://ollama.com/v1",
-            "api_key": "private-secret"}
+    config, env = model_settings("ollama-cloud:gemma4:31b")
+    assert config["model"] == "gemma4:31b"
+    assert config["base_url"] == "https://ollama.com/v1"
+    assert config["provider"] == "openai"
+    assert "private-secret" not in json.dumps(config)
+    assert env == {"AMAZONIA_EGIN_MODEL_KEY": "private-secret"}
 
 def test_local_adapter_uses_loopback_only(monkeypatch):
-    chat = Mock()
-    monkeypatch.setitem(__import__("sys").modules, "langchain_openai", SimpleNamespace(ChatOpenAI=chat))
-    providers.make_model("ollama-local:llama3.2")
-    assert chat.call_args.kwargs["base_url"] == "http://localhost:11434/v1"
-    assert chat.call_args.kwargs["api_key"] == "ollama-local"
+    config, env = model_settings("ollama-local:llama3.2")
+    assert config["base_url"] == "http://localhost:11434/v1"
+    assert env == {"AMAZONIA_EGIN_MODEL_KEY": "ollama-local"}
 
 def test_list_models_has_fixed_catalog_url(monkeypatch):
     urls = []
@@ -80,7 +79,7 @@ def test_missing_cloud_key_blocks_before_network(monkeypatch):
     monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
     monkeypatch.setattr(providers, "read_credential", lambda *_: None)
     with pytest.raises(Blocked, match="OLLAMA_API_KEY"):
-        providers.make_model("ollama-cloud:gemma4:31b")
+        model_settings("ollama-cloud:gemma4:31b")
 
 
 def test_switch_cloud_model_keeps_provider_and_file_secret_free(tmp_path, monkeypatch):
@@ -104,19 +103,21 @@ def test_ollama_setup_verification_local_is_offline(tmp_path, monkeypatch, capsy
         returncode = 0
     monkeypatch.setattr("amazonia.onboarding.subprocess.run", lambda *args, **kw: Result())
     monkeypatch.setattr("amazonia.installation.component_status",
-                        lambda state: {"Pi": "installed", "ShinkaEvolve": "installed",
+                        lambda state: {"Egin": "installed", "ShinkaEvolve": "installed",
                                        "Obsidian vault": str(tmp_path)})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: tmp_path)
     assert verify_runtime(tmp_path, probe_provider=False) == 0
     assert "no API key required" in capsys.readouterr().out
 
 def test_existing_provider_adapter_uses_keyring_for_api_key(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.setattr(providers, "read_credential", lambda name: "credential" if name == "openai" else None)
-    chat = Mock()
-    monkeypatch.setitem(__import__("sys").modules, "langchain_openai", SimpleNamespace(ChatOpenAI=chat))
-    providers.make_model("openai:gpt-4o-mini")
-    assert chat.call_args.kwargs == {"model": "gpt-4o-mini", "api_key": "credential"}
+    monkeypatch.setattr("amazonia.egin_runtime.read_credential", lambda provider: "credential")
+    config, env = model_settings("openai:gpt-4o-mini")
+    assert config["model"] == "gpt-4o-mini"
+    assert config["base_url"] == "https://api.openai.com/v1"
+    assert env["AMAZONIA_EGIN_MODEL_KEY"] == "credential"
+    config, env = model_settings("anthropic:claude-sonnet")
+    assert config["provider"] == "anthropic"
+    assert config["base_url"] == "https://api.anthropic.com"
 
 def test_unknown_provider_or_missing_local_models_fails_cleanly(tmp_path, monkeypatch):
     from amazonia.onboarding import model_list

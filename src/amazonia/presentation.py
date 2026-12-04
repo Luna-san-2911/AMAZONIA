@@ -109,9 +109,7 @@ def describe(record: dict) -> str:
                  f"Sandbox test reserve: {payload.get('preflight_timeout', 180)} seconds" if payload.get("preflight_tests") else "No automatic preflight tests specified",
                  "Approved preflight tests: " + json.dumps(payload.get("preflight_tests", []))[:1500],
                  "Max automatic sandbox repairs: {}".format(payload.get("max_preflight_repairs", 1)),
-                 "Entire session capture: " +
-                 ("EXPLICITLY ENABLED — may create stored development transcripts"
-                  if payload.get("capture_entire", False) else "OFF (default)")]
+                 "Egin traces stay local; no automatic transcript export."]
     elif action == "set_evolution_enabled":
         rows += [f"Immutable policy ID: {payload['policy_id']}",
                  "Future experiments: " + ("RESUME" if payload["enabled"] else "PAUSE"),

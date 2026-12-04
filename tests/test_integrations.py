@@ -191,10 +191,8 @@ def test_remote_project_registration_obeys_authorized_roots(runtime):
 
 
 
-def test_pi_coding_worker_gets_shell_only_behind_approved_sandbox(tmp_path, monkeypatch):
-    from amazonia.code import pi_worker
-    from amazonia.process import Result
-    import amazonia.code as module
+def test_egin_coding_worker_is_scoped_to_isolated_worktree(tmp_path, monkeypatch):
+    from amazonia import project_worker as module
     root = tmp_path / "source"
     root.mkdir()
     git("-C", root, "init", "-b", "main")
@@ -205,75 +203,21 @@ def test_pi_coding_worker_gets_shell_only_behind_approved_sandbox(tmp_path, monk
     git("-C", root, "commit", "-m", "initial")
     store = Store(tmp_path / "home")
     register_project(store, "repo", str(root))
-    sandbox = tmp_path / "dummy-wrapper"
-    sandbox.write_text("#!/bin/sh\nexit 0\n")
-    sandbox.chmod(0o700)
-    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(sandbox))
-    original_which = module.shutil.which
-    monkeypatch.setattr(module.shutil, "which",
-                        lambda name: "/usr/bin/pi" if name == "pi" else original_which(name))
-    captured = []
-    def fake_run(argv, **kwargs):
-        captured.append(argv)
-        return Result(0, json.dumps({
-            "type": "message_end", "message": {"role": "assistant",
-            "content": [{"type": "text", "text": "Analysis completed"}]}}), "")
-    monkeypatch.setattr(module, "run", fake_run)
-    out = pi_worker(store, project="repo", task_id="analysis1",
-                    objective="Analyze the data", write=True)
+    monkeypatch.setattr(module, "verified_binary", lambda *_: (Path("egin"), "a"*64))
+    class FakeSession:
+        def __init__(self, store, session, selection, instructions, functions):
+            self.tools = {f.__name__: f for f in functions}
+            assert set(self.tools) == {"list_code", "read_code", "write_code"}
+        def turn(self, prompt, *, timeout):
+            self.tools["write_code"]("readme.md", "updated")
+            return {"text": "Analysis completed", "turn_events": [], "stats": {}}
+    monkeypatch.setattr(module, "EginSession", FakeSession)
+    out = module.run_worker(store, project="repo", task_id="analysis1",
+                            objective="Analyze the data", write=True, model="ollama-local:test")
     assert out["summary"] == "Analysis completed"
-    argv = captured[0]
-    assert argv[0] == str(sandbox)
-    assert argv[2] == "/usr/bin/pi"
-    assert "--no-extensions" in argv
-    assert "--no-session" in argv
-    assert "bash" in argv[argv.index("--tools") + 1].split(",")
-
-
-
-def test_pi_opt_in_entire_extension_is_loaded_and_session_is_persistent(tmp_path, monkeypatch):
-    import amazonia.code as module
-    import amazonia.entire as entire_module
-    from amazonia.process import Result
-    root = tmp_path / "repo"
-    root.mkdir()
-    git("-C", root, "init", "-b", "main")
-    git("-C", root, "config", "user.email", "test@example.org")
-    git("-C", root, "config", "user.name", "Test User")
-    (root / "README.md").write_text("initial\n")
-    git("-C", root, "add", "README.md")
-    git("-C", root, "commit", "-m", "initial")
-    store = Store(tmp_path / "state")
-    register_project(store, "project", str(root))
-    work = prepare_worktree(store, "project", "capture-01")
-    ext = Path(work["path"]) / ".pi/extensions/entire/index.ts"
-    ext.parent.mkdir(parents=True)
-    ext.write_text("// operator-reviewed Entire extension\n")
-    sandbox = tmp_path / "wrapper"
-    sandbox.write_text("#!/bin/sh\nexit 0\n")
-    sandbox.chmod(0o700)
-    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(sandbox))
-    monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(ext))
-    monkeypatch.setattr(entire_module, "run",
-                        lambda *a, **k: Result(0, "Entire enabled\n", ""))
-    monkeypatch.setattr(module.shutil, "which",
-                        lambda name: "/usr/bin/" + name if name in {"pi", "entire"} else None)
-    commands = []
-    def fake_run(argv, **kw):
-        commands.append(argv)
-        return Result(0, json.dumps({"type": "message_end",
-                                     "message": {"role": "assistant",
-                                     "content": [{"type": "text", "text": "done"}]}}), "")
-    monkeypatch.setattr(module, "run", fake_run)
-    result = module.pi_worker(store, project="project", task_id="capture-01",
-                              objective="Review a proposed change", capture_entire=True)
-    assert result["development_capture"] == "capture_enabled_not_checkpoint_verified"
-    argv = commands[0]
-    assert "--extension" in argv
-    assert str(ext) in argv
-    assert "--session-dir" in argv
-    assert "--no-session" not in argv
-    assert "--no-extensions" in argv
+    assert (root / "readme.md").read_text() == "source"
+    assert (Path(out["worktree"]["path"]) / "readme.md").read_text() == "updated"
+    assert out["development_capture"] == "disabled"
 
 
 
@@ -309,9 +253,8 @@ def test_publish_rejects_entire_agent_extension_and_biological_data(tmp_path):
 
 
 
-def test_pi_failed_execution_is_recorded_without_raw_prompt_in_telemetry(tmp_path, monkeypatch):
-    import amazonia.code as module
-    from amazonia.process import Result
+def test_egin_failed_execution_is_recorded_without_raw_prompt_in_telemetry(tmp_path, monkeypatch):
+    from amazonia import project_worker as module
     from amazonia.telemetry import verify_chain
     root = tmp_path / "repo"
     root.mkdir()
@@ -323,19 +266,18 @@ def test_pi_failed_execution_is_recorded_without_raw_prompt_in_telemetry(tmp_pat
     git("-C", root, "commit", "-m", "start")
     store = Store(tmp_path / "state")
     register_project(store, "repo", str(root))
-    wrapper = tmp_path / "wrapper"
-    wrapper.write_text("#!/bin/sh\nexit 0\n")
-    wrapper.chmod(0o700)
-    monkeypatch.setenv("AMAZONIA_PI_SANDBOX", str(wrapper))
-    monkeypatch.setattr(module.shutil, "which",
-                        lambda value: "/usr/bin/pi" if value == "pi" else None)
-    monkeypatch.setattr(module, "run",
-                        lambda *args, **kwargs: Result(1, "secret research prompt", ""))
-    with pytest.raises(Blocked, match="Pi failed"):
-        module.pi_worker(store, project="repo", task_id="failed-task",
-                         objective="confidential genome assembly")
+    monkeypatch.setattr(module, "verified_binary", lambda *_: (Path("egin"), "a"*64))
+    class FailedSession:
+        def __init__(self, *args):
+            pass
+        def turn(self, *args, **kwargs):
+            raise Blocked("Egin failed")
+    monkeypatch.setattr(module, "EginSession", FailedSession)
+    with pytest.raises(Blocked, match="Egin failed"):
+        module.run_worker(store, project="repo", task_id="failed-task",
+                          objective="confidential genome assembly", model="ollama-local:test")
     assert verify_chain(store)["events"] == 1
     event = store.get("telemetry_events", "000000000001")
     assert event["status"] == "failed"
     assert "confidential" not in str(event)
-    assert "secret research" not in str(event)
+

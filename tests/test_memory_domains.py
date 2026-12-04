@@ -3,12 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from amazonia.entire import capture_settings, read_trail
+from amazonia.entire import read_trail
 from amazonia.memory_domains import MemoryPolicy, describe_memory
 from amazonia.process import Result
 from amazonia.skills import skill, skill_reference, available_skills
-from amazonia.storage import Blocked, Store, checksum
-from amazonia.presentation import describe
+from amazonia.storage import Blocked, Store
 
 
 def test_obdisian_skills_and_bundled_references():
@@ -39,33 +38,15 @@ def test_memory_domains_never_enable_external_export_implicitly(tmp_path):
         MemoryPolicy(scientific_home_only=False)
 
 
-def test_task_specific_entire_capture_is_disabled_by_default(tmp_path, monkeypatch):
-    import amazonia.entire as extension_module
-    store = Store(tmp_path / "state")
-    worktree = tmp_path / "worktree"
-    worktree.mkdir()
-    record = {"id": "w-001", "path": str(worktree)}
-    assert capture_settings(store, record)["status"] == "disabled_by_default"
-    with pytest.raises(Blocked, match="SHA256"):
-        capture_settings(store, record, enabled=True)
-    contents = "// review-pinned test extension, not real Entire code\n"
-    extension = worktree / ".pi/extensions/entire/index.ts"
-    extension.parent.mkdir(parents=True)
-    extension.write_text(contents)
-    monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(extension))
-    monkeypatch.setattr(extension_module.shutil, "which",
-                        lambda name: "/usr/bin/entire" if name == "entire" else None)
-    from amazonia.process import Result
-    monkeypatch.setattr(extension_module, "run",
-                        lambda *a, **k: Result(0, "Entire enabled\n", ""))
-    policy = capture_settings(store, record, enabled=True)
-    assert policy["enabled"]
-    assert "--extension" in policy["argv"]
-    assert "--session-dir" in policy["argv"]
-    extension.write_text(contents + "unapproved mutation\n")
-    with pytest.raises(Blocked, match="differs"):
-        capture_settings(store, record, enabled=True)
-
+def test_native_transcript_export_is_not_an_agent_capability(tmp_path):
+    from amazonia.actions import Actions
+    from amazonia.home import Home
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    task = {"project": "sample", "task_id": "one", "objective": "Fix code", "write": True}
+    with pytest.raises(Blocked, match="Entire"):
+        Actions(home).propose("code_task", {**task, "capture_entire": True}, "s")
+    proposed = Actions(home).propose("code_task", task, "s")
+    assert "capture_entire" not in proposed["parameters"]
 
 def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypatch):
     import amazonia.entire as integration
@@ -77,8 +58,8 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
         read_trail(store, "testrepo")
     store.put("entire_review_permissions", "testrepo",
               {"enabled": True, "scope": "single_project_trail_and_findings"})
-    monkeypatch.setattr(integration.shutil, "which",
-                        lambda name: "/usr/bin/entire" if name == "entire" else None)
+    monkeypatch.setattr(integration, "client_command",
+                        lambda state, name: ["/usr/bin/entire"] if name == "entire" else None)
     calls = []
     def runner(argv, **kw):
         calls.append(argv)
@@ -95,39 +76,7 @@ def test_entire_trail_read_only_and_no_fabricated_checkpoints(tmp_path, monkeypa
         read_trail(store, "testrepo")
 
 
-def test_approval_preview_shows_explicit_transcript_consent():
-    rec = {"id": "p-001", "action": "code_task", "fingerprint": "a" * 64,
-           "parameters": {"project": "sample", "objective": "Fix issue",
-                          "write": True, "capture_entire": True}}
-    assert "EXPLICITLY ENABLED" in describe(rec)
-    rec["parameters"]["capture_entire"] = False
-    assert "OFF (default)" in describe(rec)
 
 
 
-def test_entire_status_must_confirm_capture_is_enabled(tmp_path, monkeypatch):
-    import amazonia.entire as integration
-    from amazonia.process import Result
-    store = Store(tmp_path / "state")
-    worktree = tmp_path / "worktree"
-    worktree.mkdir()
-    work = {"id": "w-enabled", "path": str(worktree)}
-    extension = worktree / ".pi/extensions/entire/index.ts"
-    extension.parent.mkdir(parents=True)
-    extension.write_text("// verified test extension\n")
-    monkeypatch.setenv("AMAZONIA_ENTIRE_EXTENSION_SHA256", checksum(extension))
-    monkeypatch.setattr(integration.shutil, "which",
-                        lambda name: "/usr/bin/entire" if name == "entire" else None)
-    monkeypatch.setattr(integration, "run",
-                        lambda *a, **k: Result(0, "Entire is disabled\n", ""))
-    with pytest.raises(Blocked, match="not confirmed enabled"):
-        capture_settings(store, work, enabled=True)
 
-    monkeypatch.setattr(integration, "run",
-                        lambda *a, **k: Result(0, "No hook installation found\n", ""))
-    with pytest.raises(Blocked, match="not confirmed enabled"):
-        capture_settings(store, work, enabled=True)
-    monkeypatch.setattr(integration, "run",
-                        lambda *a, **k: Result(1, "", "invalid hooks"))
-    with pytest.raises(Blocked, match="not confirmed enabled"):
-        capture_settings(store, work, enabled=True)

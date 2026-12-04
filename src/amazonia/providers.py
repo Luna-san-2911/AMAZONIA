@@ -79,36 +79,3 @@ def available_models(provider: str, *, timeout: int = 8) -> list[str]:
                        and MODEL_ID.fullmatch(entry["name"])})[:100]
     except (TypeError, KeyError, ValueError, AttributeError) as exc:
         raise Blocked("Unrecognized Ollama model catalog response") from exc
-
-def make_model(selected: str):
-    provider, name = parse_model(selected)
-    if provider == "anthropic":
-        key = read_credential(provider)
-        if not key:
-            raise Blocked("ANTHROPIC_API_KEY not configured; run amazonia setup")
-        try:
-            from langchain_anthropic import ChatAnthropic
-        except ImportError as exc:
-            raise Blocked("Install AMAZONIA agent extras: pip install -e '.[agents]'") from exc
-        return ChatAnthropic(model=name, api_key=key)
-    if provider == "ollama-cloud" and not read_credential(provider):
-        raise Blocked("OLLAMA_API_KEY not configured; run amazonia setup")
-    if provider == "openai" and not read_credential(provider):
-        raise Blocked("OPENAI_API_KEY not configured; run amazonia setup")
-    try:
-        from langchain_openai import ChatOpenAI
-    except ImportError as exc:
-        raise Blocked("Install AMAZONIA agent extras: pip install -e '.[agents]'") from exc
-    if provider == "openai":
-        key = read_credential(provider)
-        if not key:
-            raise Blocked("OPENAI_API_KEY not configured; run amazonia setup")
-        return ChatOpenAI(model=name, api_key=key)
-    if provider == "ollama-cloud":
-        api_key = read_credential(provider)
-        if not api_key:
-            raise Blocked("OLLAMA_API_KEY not configured; run amazonia setup")
-        return ChatOpenAI(model=name, base_url=CLOUD_URL + "/v1", api_key=api_key)
-    # OpenAI client requires a non-empty placeholder even for unauthenticated
-    # local Ollama. It is not a real secret and is never sent to cloud.
-    return ChatOpenAI(model=name, base_url=LOCAL_URL + "/v1", api_key="ollama-local")

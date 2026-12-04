@@ -26,7 +26,7 @@ def _text(value: str, field: str, max_chars: int) -> str:
 
 
 def _technical_evidence(store: Store, project: str, proposal_id: str) -> bool:
-    """Only a completed, independently tested Pi worktree counts as a test."""
+    """Only a completed, independently tested Egin worktree counts as a test."""
     if not proposal_id:
         return False
     proposal = store.get("proposals", ident(proposal_id))
@@ -141,7 +141,7 @@ def record_method(store: Store, vault_root: Path, *, project: str, method: str,
         "# Method: " + title, "", "Project: " + project, "Method ID: " + method,
         "Revision: " + revision, "State: " + state,
         "Applicability: " + scope, "Source dossier: " + source_dossier,
-        "Validated Pi action: " + (validation_proposal or "none"),
+        "Validated code action: " + (validation_proposal or "none"),
         "Technical test does not establish scientific correctness.",
         "", "## Procedure", "", procedure, "", "## Limitations", "",
         limitations, "", "## Research references", "",

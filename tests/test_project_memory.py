@@ -283,23 +283,18 @@ def test_project_index_and_exact_name_matching_need_no_regex_or_english_intent(t
 
 
 def test_focus_requires_matching_successful_tool_receipt_after_checkpoint(tmp_path):
-    from types import SimpleNamespace
     from amazonia.project_memory import record_active_project_after_turn
     home = _home(tmp_path)
-    observe(home.vault, "blueberry", "proposal:blueberry-focus", "project",
-            "project:blueberry", "registered")
-    observe(home.vault, "coffee", "proposal:coffee-focus", "project",
-            "project:coffee", "registered")
-    call = SimpleNamespace(type="ai", tool_calls=[{
-        "name": "read_context", "id": "focus-1",
-        "args": {"scope": "focus", "project": "blueberry"}}])
-    success = SimpleNamespace(type="tool", tool_call_id="focus-1", status="success",
-                              content='{"status":"focus_requested","project":"blueberry"}')
+    for project in ("blueberry", "coffee"):
+        observe(home.vault, project, "proposal:"+project+"-focus", "project",
+                "project:"+project, "registered")
+    call = {"type": "tool_call", "tool": "amazonia__read_context", "call_id": "focus-1",
+            "args": {"scope": "focus", "project": "blueberry"}}
+    success = {"type": "tool_result", "tool": "amazonia__read_context", "call_id": "focus-1",
+               "output": '{"status":"focus_requested","project":"blueberry"}'}
     assert record_active_project_after_turn(home.store, "s", [call]) is None
     assert home.store.get("session_focus", "s") is None
-    fake = SimpleNamespace(type="tool", tool_call_id="different", status="success",
-                           content=success.content)
-    assert record_active_project_after_turn(home.store, "s", [call, fake]) is None
+    assert record_active_project_after_turn(home.store, "s", [call, {**success, "call_id": "different"}]) is None
     assert record_active_project_after_turn(home.store, "s", [call, success]) == "blueberry"
     assert home.store.get("session_focus", "s") == {"project": "blueberry"}
     context, _ = session_brief(home, "s", "Could we pick up where we left off?")
@@ -310,22 +305,16 @@ def test_focus_requires_matching_successful_tool_receipt_after_checkpoint(tmp_pa
 
 
 def test_focus_rejects_unverified_projects_and_error_tool_responses(tmp_path):
-    from types import SimpleNamespace
     from amazonia.project_memory import record_active_project_after_turn
     home = _home(tmp_path)
     observe(home.vault, "coffee", "proposal:coffee-focus", "project",
             "project:coffee", "registered")
-    call = SimpleNamespace(type="ai", tool_calls=[{
-        "name": "read_context", "id": "focus-2",
-        "args": {"scope": "focus", "project": "coffee"}}])
-    error = SimpleNamespace(type="tool", tool_call_id="focus-2", status="error",
-                            content='{"status":"focus_requested","project":"coffee"}')
+    call = {"type": "tool_call", "tool": "amazonia__read_context", "call_id": "focus-2",
+            "args": {"scope": "focus", "project": "coffee"}}
+    error = {"type": "tool_result", "tool": "amazonia__read_context", "call_id": "focus-2",
+             "output": "error: rejected"}
     assert record_active_project_after_turn(home.store, "s", [call, error]) is None
-    assert home.store.get("session_focus", "s") is None
-    unknown = SimpleNamespace(type="ai", tool_calls=[{
-        "name": "read_context", "id": "focus-3",
-        "args": {"scope": "focus", "project": "unregistered"}}])
-    fake_success = SimpleNamespace(type="tool", tool_call_id="focus-3", status="success",
-                                   content='{"status":"focus_requested","project":"unregistered"}')
-    assert record_active_project_after_turn(home.store, "s", [unknown, fake_success]) is None
+    unknown = {**call, "args": {"scope": "focus", "project": "unregistered"}}
+    fake = {**error, "output": '{"status":"focus_requested","project":"unregistered"}'}
+    assert record_active_project_after_turn(home.store, "s", [unknown, fake]) is None
     assert home.store.get("session_focus", "s") is None

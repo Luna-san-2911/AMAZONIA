@@ -41,7 +41,7 @@ def home_and_dossier(tmp_path):
 
 def validated_code_receipt(home, project="blueberry", *, passed=True):
     store = home.store
-    key = "w-" + digest([project, "pi-task"])[:40]
+    key = "w-" + digest([project, "worker-task"])[:40]
     store.put("worktrees", key, {"id": key, "project": project})
     proposal = "p-verified"
     store.put("proposals", proposal, {
@@ -170,7 +170,7 @@ def test_new_and_updated_method_actions_require_approval(tmp_path):
     assert list_methods(home.store, "blueberry")[0]["state"] == "candidate"
 
 
-def test_pi_reuse_is_revision_locked_and_does_not_research_again(tmp_path, monkeypatch):
+def test_egin_reuse_is_revision_locked_and_does_not_research_again(tmp_path, monkeypatch):
     home, paper, params = home_and_dossier(tmp_path)
     params["validation_proposal"] = validated_code_receipt(home)
     saved = record_method(home.store, home.vault.root, **params)
@@ -184,7 +184,7 @@ def test_pi_reuse_is_revision_locked_and_does_not_research_again(tmp_path, monke
     def capture_worker(store, **kwargs):
         seen.update(kwargs)
         return {"preflight": None, "status": "tested independently later"}
-    monkeypatch.setattr("amazonia.code.pi_worker", capture_worker)
+    monkeypatch.setattr("amazonia.project_worker.run_worker", capture_worker)
     actions.execute(proposed["id"], "method-reuse", proposed["fingerprint"])
     assert "Approved reusable scientific method" in seen["objective"]
     assert "Do not transfer directly to diploids" in seen["objective"]
@@ -193,7 +193,7 @@ def test_pi_reuse_is_revision_locked_and_does_not_research_again(tmp_path, monke
     with pytest.raises(Blocked, match="scope"):
         actions.propose("code_task", {**task,
                         "task_id": "mismatch", "method_scope": "diploid Arabidopsis"}, "s")
-    with pytest.raises(Blocked, match="Entire capture is disabled"):
+    with pytest.raises(Blocked, match="Entire"):
         actions.propose("code_task", {**task, "task_id": "leaky",
                         "capture_entire": True}, "s")
     row = get_method(home.store, "blueberry", params["method"])
@@ -218,7 +218,7 @@ def test_project_brief_contains_only_small_method_index(tmp_path):
     assert len(output) <= 1200
 
 
-def test_method_revision_change_blocks_previously_approved_pi_execution(tmp_path, monkeypatch):
+def test_method_revision_change_blocks_previously_approved_egin_execution(tmp_path, monkeypatch):
     home, paper, params = home_and_dossier(tmp_path)
     params["validation_proposal"] = validated_code_receipt(home)
     original = record_method(home.store, home.vault.root, **params)
@@ -232,7 +232,7 @@ def test_method_revision_change_blocks_previously_approved_pi_execution(tmp_path
                         **{**params, "procedure": params["procedure"] + " Update."})
     assert new["revision"] != original["revision"]
     called = []
-    monkeypatch.setattr("amazonia.code.pi_worker",
+    monkeypatch.setattr("amazonia.project_worker.run_worker",
                         lambda *a, **kw: called.append(True))
     with pytest.raises(Blocked, match="revised"):
         actions.execute(pending["id"], "session", pending["fingerprint"])

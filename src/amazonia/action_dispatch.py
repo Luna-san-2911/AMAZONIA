@@ -13,7 +13,8 @@ from .storage import Blocked, canonical, ident
 
 
 def dispatch_action(home, store, action, p):
-    from .code import register_project, pi_worker, preview_worktree, publish_worktree
+    from .code import register_project, preview_worktree, publish_worktree
+    from .project_worker import run_worker
     from .scout import search_literature, search_repositories
     from .skills import set_preferences
     from .evolution import EvolutionPolicy, save_policy, engine_evidence
@@ -68,6 +69,8 @@ def dispatch_action(home, store, action, p):
     if action == "code_task":
         from .skills import skill, preferences
         task = dict(p)
+        if task.pop('capture_entire', False):
+            raise Blocked('Native Entire capture is not supported by this harness; review a local Trail instead')
         method_name = task.pop("method", "")
         if method_name:
             from .method_memory import reusable_method, scope_applies
@@ -95,7 +98,7 @@ def dispatch_action(home, store, action, p):
         if "visualization" in selected:
             context += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
         task["objective"] += "\n\nSelected guidance:\n" + context
-        return pi_worker(store, **task)
+        return run_worker(store, **task)
     if action == "test_worktree":
         from .code import test_worktree
         return test_worktree(store, **p)

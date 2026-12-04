@@ -174,7 +174,7 @@ def test_setup_offline_verification_does_not_send_model_requests(tmp_path, monke
     vault.mkdir()
     monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
     monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
-        "Pi": "installed", "ShinkaEvolve": "installed",
+        "Egin": "installed", "ShinkaEvolve": "installed",
         "Obsidian vault": str(vault), "Offline tests": "available"})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(onboarding, "load_home", lambda *args: "ollama-local:llama3.2")
@@ -193,7 +193,7 @@ def test_setup_connectivity_probe_is_read_only_and_never_billable(tmp_path, monk
     vault.mkdir()
     monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
     monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
-        "Pi": "installed", "ShinkaEvolve": "installed",
+        "Egin": "installed", "ShinkaEvolve": "installed",
         "Obsidian vault": str(vault), "Offline tests": "available"})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(onboarding, "load_home",

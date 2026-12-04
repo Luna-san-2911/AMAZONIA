@@ -16,7 +16,7 @@ def parse():
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("setup", "sandbox-check"):
         help_text = {"setup": "Configure accounts and verify Home readiness",
-                     "sandbox-check": "Probe the operator-installed Pi sandbox"}
+                     "sandbox-check": "Probe the operator-installed test sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "sandbox"), default=None)
@@ -24,6 +24,8 @@ def parse():
     ssh.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    egin = sub.add_parser("install-egin", help="Install the pinned Egin binary; on HPC use a compute allocation")
+    egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models = sub.add_parser("models", help="List Ollama models available to select")
     models.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models.add_argument("--provider", choices=("ollama-cloud", "ollama-local"), default=None)
@@ -65,6 +67,10 @@ def main():
         if args.command == "install":
             from .installation import install
             return install(args.state)
+        if args.command == "install-egin":
+            from .egin_install import install_egin
+            print(json.dumps(install_egin(Store(args.state))))
+            return 0
         if args.command == "ssh":
             from .ssh_onboarding import setup_remote
             return setup_remote(args.state)

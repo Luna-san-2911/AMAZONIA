@@ -91,7 +91,8 @@ def build_bundle(store: Store, revision: str, *, source_repo: str | None = None)
             with ZipFile(wheel) as archive:
                 names = set(archive.namelist())
                 if not {"amazonia/cli.py", "amazonia/remote.py",
-                        "amazonia/__init__.py"} <= names:
+                        "amazonia/__init__.py", "amazonia/egin_install.py",
+                        "amazonia/egin_runtime.py"} <= names:
                     raise Blocked("Installer wheel missing essential runtime modules")
                 init = archive.read("amazonia/__init__.py").decode("utf-8")
                 if f'__version__ = "{__version__}"' not in init:

@@ -11,7 +11,7 @@ from .storage import Blocked, Store
 
 DOMAINS = {
     "scientific": "Obsidian Home vault: hypotheses, references and research observations",
-    "development": "Entire/Git: code decisions, reviewed patches and optional coding sessions",
+    "development": "Git/Entire and local Egin: code decisions, reviewed patches and private coding traces",
     "behavioral": "Local numeric/status telemetry: failures, latency and cost; optional external diagnostics",
 }
 
@@ -38,7 +38,7 @@ def describe_memory(store: Store) -> dict:
         "policy": asdict(MemoryPolicy()),
         "scientific": {"vault": "Home-only; see authorized Home.vault"},
         "development": {
-            "entire": "opt-in; native session capture requires a vetted Pi extension",
+            "entire": "authorized read-only Trails; native Egin transcript export disabled",
             "evidence_count": sum(e["source"] == "entire" for e in evidence_index(store)),
         },
         "behavioral": {

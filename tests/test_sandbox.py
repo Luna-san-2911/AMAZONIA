@@ -35,6 +35,6 @@ def test_mock_boundary_wrapper_passes_basic_filesystem_checks(tmp_path):
 
 
 def test_sandbox_check_requires_configured_wrapper(monkeypatch):
-    monkeypatch.delenv("AMAZONIA_PI_SANDBOX", raising=False)
+    monkeypatch.delenv("AMAZONIA_TEST_SANDBOX", raising=False)
     with pytest.raises(Blocked, match="No executable"):
         inspect()

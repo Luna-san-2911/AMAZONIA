@@ -1,7 +1,7 @@
 """Interactive account onboarding. Never ingest account passwords or tokens.
 
 All external authentication is delegated to the provider's own trusted CLI.
-In particular, Entire session capture and Obsidian Sync change external state,
+In particular, Entire export and Obsidian Sync change external state,
 so neither is enabled automatically by signing in.
 """
 from __future__ import annotations
@@ -157,13 +157,13 @@ def entire(state, *, interactive=True):
         print("Entire: CLI not available; retry with amazonia setup entire.")
         return "pending: entire not installed"
     if not interactive or not _yes("Connect your Entire account using its official CLI?"):
-        print("Entire: not changed. Account login is optional for local capture.")
+        print("Entire: not changed. Account login is optional for read-only Trail review.")
         return "skipped"
     print("Entire CLI will handle account login. No repository hooks will be enabled.")
     if not _run([*executable, "login"], timeout=600):
         print("Entire: login was not confirmed.")
         return "pending: authentication"
-    print("Entire: login completed. Repository mirroring and session capture")
+    print("Entire: login completed. Repository mirroring and external transcript export")
     print("remain disabled until explicitly enabled for an approved project.")
     return "login completed; project not enabled"
 
