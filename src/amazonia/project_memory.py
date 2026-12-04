@@ -353,36 +353,31 @@ def _mentioned_projects(projects: list[str], request: str) -> list[str]:
     return matches
 
 
-def record_active_project_after_turn(store: Store, session: str, messages: list) -> str | None:
-    """Commit a model-requested focus only after a completed graph turn.
-
-    Verify a matched, successful read_context focus tool result. Never infer
-    intent from regex, assistant prose, or user-injected text. This separate
-    session state is not a permission or a scientific validation receipt.
-    """
+def record_active_project_after_turn(store: Store, session: str, events: list) -> str | None:
+    """Commit focus only from a matched successful Egin tool receipt after completion."""
     import json
     ident(session)
-    projects = {row["id"] for row in store.items("projects") if "id" in row}
-    projects.update(row["project"] for row in store.items("project_memory") if "project" in row)
+    projects = set(_projects(store))
     pending = {}
     confirmed = None
-    for msg in messages:
-        if getattr(msg, "type", None) == "ai":
-            for call in getattr(msg, "tool_calls", []) or []:
-                if (call.get("name") == "read_context"
-                        and isinstance(call.get("args"), dict)
-                        and call["args"].get("scope") == "focus"
-                        and isinstance(call.get("id"), str)):
-                    candidate = call["args"].get("project")
-                    if isinstance(candidate, str) and candidate in projects:
-                        pending[call["id"]] = candidate
-        elif getattr(msg, "type", None) == "tool":
-            candidate = pending.get(getattr(msg, "tool_call_id", None))
-            if candidate is None or getattr(msg, "status", "success") != "success":
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        call = event.get("call_id")
+        if not isinstance(call, str) or event.get("tool") != "amazonia__read_context":
+            continue
+        if event.get("type") == "tool_call":
+            args = event.get("args")
+            if isinstance(args, dict) and args.get("scope") == "focus":
+                candidate = args.get("project")
+                if isinstance(candidate, str) and candidate in projects:
+                    pending[call] = candidate
+        elif event.get("type") == "tool_result":
+            candidate = pending.pop(call, None)
+            if candidate is None:
                 continue
-            raw = getattr(msg, "content", "")
             try:
-                result = json.loads(raw) if isinstance(raw, str) else raw
+                result = json.loads(event.get("output", ""))
             except (ValueError, TypeError):
                 continue
             if (isinstance(result, dict) and result.get("status") == "focus_requested"

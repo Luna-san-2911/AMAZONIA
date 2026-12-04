@@ -6,7 +6,8 @@ from typing import Literal
 
 import pytest
 
-from amazonia.egin_runtime import Capabilities, EginSession, bridge, model_settings, rpc
+from amazonia.egin_runtime import EginSession, model_settings
+from amazonia.egin_bridge import Capabilities, bridge, rpc
 from amazonia.process import Result
 from amazonia.storage import Blocked, Store, checksum
 

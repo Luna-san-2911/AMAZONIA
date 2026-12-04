@@ -1,0 +1,179 @@
+"""Authenticated, typed, bounded MCP capability bridge for the Egin process."""
+from __future__ import annotations
+import contextlib
+import hmac
+import inspect
+import json
+import secrets
+import threading
+import types
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Literal, Union, get_args, get_origin, get_type_hints
+from .storage import Blocked, ident
+
+MAX_TOOLS = 20
+MAX_REQUEST = 1_100_000
+MAX_REPLY = 2_000_000
+
+def _schema(annotation):
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin is Literal:
+        if not all(isinstance(a, str) for a in args):
+            raise TypeError("Only string Literal tool arguments are supported")
+        return {"type": "string", "enum": list(args)}
+    if origin in (Union, types.UnionType):
+        return {"anyOf": [_schema(a) for a in args]}
+    if annotation is type(None):
+        return {"type": "null"}
+    if annotation is str:
+        return {"type": "string"}
+    if annotation is bool:
+        return {"type": "boolean"}
+    if annotation is int:
+        return {"type": "integer"}
+    if annotation in (list, dict) or origin in (list, dict):
+        if annotation is list or origin is list:
+            return {"type": "array", "items": _schema(args[0]) if args else {}}
+        if args:
+            raise TypeError("Use a plain dict for arbitrary JSON parameters")
+        return {"type": "object"}
+    raise TypeError("Unsupported Egin tool annotation: " + repr(annotation))
+
+
+def _valid(schema, value):
+    if not schema:
+        return True
+    if "anyOf" in schema:
+        return any(_valid(s, value) for s in schema["anyOf"])
+    kind = schema.get("type")
+    ok = {
+        "string": lambda: isinstance(value, str),
+        "boolean": lambda: type(value) is bool,
+        "integer": lambda: type(value) is int,
+        "null": lambda: value is None,
+        "array": lambda: isinstance(value, list) and all(_valid(schema.get("items", {}), x) for x in value),
+        "object": lambda: isinstance(value, dict),
+    }[kind]()
+    return ok and ("enum" not in schema or value in schema["enum"])
+
+
+class Capabilities:
+    """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
+    def __init__(self, functions):
+        self.functions = {}
+        self.specs = []
+        for fn in functions:
+            name = ident(fn.__name__)
+            if name in self.functions:
+                raise ValueError("Duplicate tool")
+            hints = get_type_hints(fn)
+            sig = inspect.signature(fn)
+            props, required = {}, []
+            for key, param in sig.parameters.items():
+                if param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
+                    raise TypeError("Tool arguments must be named")
+                props[key] = _schema(hints[key])
+                if param.default is inspect.Parameter.empty:
+                    required.append(key)
+            schema = {"type": "object", "properties": props, "required": required,
+                      "additionalProperties": False}
+            self.specs.append({"name": name, "description": inspect.getdoc(fn) or name,
+                               "inputSchema": schema})
+            self.functions[name] = (fn, sig, schema)
+        if not self.functions or len(self.functions) > MAX_TOOLS:
+            raise ValueError("Egin capability count must be 1-20")
+        self._lock = threading.Lock()
+        self._calls = 0
+
+    def invoke(self, name, args):
+        if not isinstance(name, str) or name not in self.functions or not isinstance(args, dict):
+            raise Blocked("Tool not authorized")
+        fn, sig, schema = self.functions[name]
+        bound = sig.bind(**args)
+        for key, value in bound.arguments.items():
+            if not _valid(schema["properties"][key], value):
+                raise ValueError("Invalid tool parameter: " + key)
+        with self._lock:
+            self._calls += 1
+            if self._calls > 64:
+                raise Blocked("Capability invocation budget exhausted")
+            return fn(**bound.arguments)
+
+
+def rpc(capabilities, req):
+    """Minimal JSON-RPC MCP surface: initialize, list, call; no other methods."""
+    if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid request"}}
+    if req.get("method") == "notifications/initialized" and "id" not in req:
+        return None
+    envelope = {"jsonrpc": "2.0", "id": req.get("id")}
+    method = req.get("method")
+    params = req.get("params", {})
+    if method == "initialize":
+        result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "amazonia-capabilities", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": capabilities.specs}
+    elif method == "tools/call":
+        try:
+            if not isinstance(params, dict):
+                raise ValueError("Invalid parameters")
+            value = capabilities.invoke(params.get("name"), params.get("arguments", {}))
+            content = json.dumps(value, ensure_ascii=False, default=str, allow_nan=False)
+            if len(content.encode("utf-8")) > MAX_REPLY:
+                raise Blocked("Capability output too large; request a smaller scope")
+            result = {"content": [{"type": "text", "text": content}], "isError": False}
+        except (Blocked, ValueError, TypeError, OSError, KeyError) as exc:
+            # Never echo raw request bodies, environment variables or exception values.
+            result = {"content": [{"type": "text", "text": "Capability failed: " + type(exc).__name__}],
+                      "isError": True}
+    else:
+        return {**envelope, "error": {"code": -32601, "message": "Method not authorized"}}
+    return {**envelope, "result": result}
+
+
+@contextlib.contextmanager
+def bridge(capabilities):
+    """An ephemeral, authenticated loopback-only MCP connection per turn."""
+    token = secrets.token_urlsafe(32)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            if self.path != "/mcp" or not hmac.compare_digest(
+                    self.headers.get("Authorization", ""), "Bearer " + token):
+                self.send_error(403)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "-1"))
+                if not 0 < length <= MAX_REQUEST:
+                    raise ValueError("Request exceeds limit")
+                self.connection.settimeout(15)
+                req = json.loads(self.rfile.read(length))
+                answer = rpc(capabilities, req)
+                body = b"" if answer is None else json.dumps(answer, ensure_ascii=False).encode("utf-8")
+            except (ValueError, OSError, TypeError):
+                self.send_error(400)
+                return
+            self.send_response(202 if answer is None else 200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = False
+        block_on_close = True
+
+    with Server(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/mcp", token
+        finally:
+            server.shutdown()
+            thread.join()
+
+
