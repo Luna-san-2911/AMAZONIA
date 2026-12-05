@@ -72,13 +72,13 @@ def runtime(tmp_path):
 def campaign_factory(runtime):
     store, scheduler, config, root = runtime
     def build(name="sample", depends=None, max_attempts=1, memory_cap=None,
-              cpu_budget=2000, outputs=None):
+              cpu_budget=2000, outputs=None, workspace=None):
         step = Step(id="prepare", argv=["python3", "-c", "print('sample')"],
                     resources=Resources("cpu", 1, 100, 10), depends=[],
                     outputs=["result.txt"] if outputs is None else outputs,
                     max_attempts=max_attempts, max_memory_mb=memory_cap)
         return Campaign(id=name, objective="Test approved objective", project="example",
-                        host="testhost", workspace=str(root / name),
+                        host="testhost", workspace=str(root / name) if workspace is None else workspace,
                         controller=Resources("cpu", 1, 100, 10), steps=[step],
                         max_cpu_minutes=cpu_budget, depends_on=depends or [])
     return build

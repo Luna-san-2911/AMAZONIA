@@ -213,7 +213,9 @@ def test_remote_import_with_untrusted_outcome_cannot_claim_scientific_qc(tmp_pat
 def test_contract_snapshot_is_project_scoped_signed_and_short(tmp_path, campaign_factory):
     from amazonia.remote import Host
     home = _home(tmp_path)
-    c = campaign_factory()
+    # This is a Home-side test of a remote HPC contract. Its workspace is
+    # always POSIX, independent of the Home operating system.
+    c = campaign_factory(workspace="/authorized/path/sample")
     observe(home.vault, c.project, "proposal:p-one", "project",
             "project:" + c.project, "registered")
     observe(home.vault, "unrelated", "proposal:p-two", "project",
@@ -318,3 +320,11 @@ def test_focus_rejects_unverified_projects_and_error_tool_responses(tmp_path):
     fake = {**error, "output": '{"status":"focus_requested","project":"unregistered"}'}
     assert record_active_project_after_turn(home.store, "s", [unknown, fake]) is None
     assert home.store.get("session_focus", "s") is None
+
+
+def test_hpc_workspace_must_remain_posix_on_windows_home(campaign_factory):
+    from dataclasses import replace
+    campaign = campaign_factory(workspace="/authorized/path/sample")
+    assert campaign.workspace.startswith("/")
+    with pytest.raises(ValueError, match="absolute workspace"):
+        replace(campaign, workspace="C:/Users/researcher/project")

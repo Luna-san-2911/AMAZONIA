@@ -73,7 +73,11 @@ before assuming that `pip install -e` installed the latest commit.
 Egin build, provider credentials, local user-only state and an Obsidian-compatible
 vault. Install with `pip install -e ".[agents,test]"`, run `amazonia install`
 and `amazonia setup`, then `amazonia chat`. Node.js is needed only for the
-optional Obsidian Headless client. Use `AMAZONIA_MODEL` or `--model`.
+optional Obsidian Headless client. Native Windows builds need the stable
+MSVC Rust toolchain and Microsoft C++ Build Tools. Egin's optional OAuth
+sign-in and token persistence are disabled on Windows rather than writing
+credentials with weakened permissions; provider keys and the authenticated
+local MCP bridge do not use that facility. Use `AMAZONIA_MODEL` or `--model`.
 
 **Remote**: first configure a trusted SSH config alias and known_hosts in
 Home. Register a pinned AMAZONIA Git revision, approved project roots,
