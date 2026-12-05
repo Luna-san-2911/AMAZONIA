@@ -16,6 +16,13 @@ def git_repo(tmp_path, monkeypatch):
     repo.mkdir()
     subprocess.run(["git", "init", "-b", "main", str(repo)], check=True,
                    capture_output=True, timeout=15)
+    # A real registered code project has a committed HEAD. An empty Git repo
+    # cannot compare the agent worktree to HEAD for modified-file provenance.
+    (repo / "README.md").write_text("Research code test\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, timeout=15)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test",
+                    "-c", "user.email=test@example.org", "commit", "-m", "Initial state"],
+                   check=True, capture_output=True, timeout=15)
     monkeypatch.chdir(repo)
     return repo
 
