@@ -1,8 +1,17 @@
 """Remote autonomy regression: one grant, five owners, bounded work, no polling LLM."""
 from dataclasses import asdict, replace
+import os
 import time
 
 import pytest
+
+# Remote SLURM runs exclusively on POSIX systems. A Windows temporary folder
+# is not a valid remote project workspace: do not relax the production guard.
+# Linux CI exercises the full scheduler integration; Windows separately checks
+# the pure ProjectGrant POSIX-path contract below.
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="Remote SLURM integration requires POSIX workspace roots"
+)
 
 from amazonia.models import Resources
 from amazonia.project_authorization import ProjectGrant, submit_plan, project_status
