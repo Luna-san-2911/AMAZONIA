@@ -45,3 +45,13 @@ def test_drifted_source_never_receives_partial_patch(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="source anchor mismatch"):
         installer.patch_checkout(root)
     assert all((root / name).read_bytes() == data for name, data in before.items())
+
+
+def test_native_windows_logo_falls_back_without_unix_terminal_probe(tmp_path, monkeypatch):
+    root = fake_checkout(tmp_path, monkeypatch)
+    installer.patch_checkout(root)
+    logo = (root / "src/tui/logo.rs").read_text(encoding="utf-8")
+    assert "#[cfg(unix)]\nuse std::time::{Duration, Instant};" in logo
+    assert "#[cfg(unix)]\nfn kitty_supported() -> bool {" in logo
+    assert "#[cfg(not(unix))]\npub fn detect() -> Option<Proto> {\n" in logo
+    assert "    None\n}\n\n#[cfg(unix)]\npub fn detect()" in logo

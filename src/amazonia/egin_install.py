@@ -40,6 +40,25 @@ PATCHES = {
             '    if !cfg!(unix) { bail!("OAuth sign-in is unavailable on this platform"); }',
         ),
     ],
+    # The image-logo probe uses Unix poll/read APIs. On other targets keep
+    # the existing typographic fallback without touching terminal input.
+    "src/tui/logo.rs": [
+        (
+            "use std::{\n    io::Write,\n    time::{Duration, Instant},\n};",
+            "use std::io::Write;\n#[cfg(unix)]\nuse std::time::{Duration, Instant};",
+        ),
+        (
+            "fn kitty_supported() -> bool {",
+            "#[cfg(unix)]\nfn kitty_supported() -> bool {",
+        ),
+        (
+            "pub fn detect() -> Option<Proto> {",
+            "#[cfg(not(unix))]\npub fn detect() -> Option<Proto> {\n"
+            "    // Use the existing typographic wordmark without probing stdin.\n"
+            "    None\n}\n\n"
+            "#[cfg(unix)]\npub fn detect() -> Option<Proto> {",
+        ),
+    ],
     "src/tools/mod.rs": [
         (
             "    let cfg = &agent.cfg;\n    let s = json!({\"type\": \"string\"});",
