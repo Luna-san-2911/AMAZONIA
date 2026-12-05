@@ -18,15 +18,29 @@ class Home:
         from .ssh_sessions import SSHSessions
         self.ssh_sessions = SSHSessions(self.store)
         self.remote_factory = (lambda host: Remote(host, sessions=self.ssh_sessions)) if remote_factory is Remote else remote_factory
-        # One immutable, Home-owned authority; Remote bases are subordinate.
-        with self.store.transaction("headquarters"):
-            record = self.store.get("headquarters", "primary")
-            if record is None:
-                record = {"id": "home-" + uuid.uuid4().hex,
-                          "role": "primary", "created_at": time.time()}
-                self.store.put("headquarters", "primary", record)
-            if record.get("role") != "primary":
-                raise Blocked("AMAZONIA Home authority is inconsistent")
+        # Home authority is shared, not a global interactive-session lock.
+        # Only first-time initialization needs a serialized registry write.
+        record = self.store.get("headquarters", "primary")
+        if record is None:
+            for attempt in range(40):
+                try:
+                    with self.store.transaction("headquarters"):
+                        record = self.store.get("headquarters", "primary")
+                        if record is None:
+                            record = {"id": "home-" + uuid.uuid4().hex,
+                                      "role": "primary", "created_at": time.time()}
+                            self.store.put("headquarters", "primary", record)
+                    break
+                except Blocked as exc:
+                    if (not str(exc).startswith("Busy or unreconciled lock: headquarters")
+                            or attempt == 39):
+                        raise
+                    time.sleep(0.025)
+                    record = self.store.get("headquarters", "primary")
+                    if record is not None:
+                        break
+        if not isinstance(record, dict) or record.get("role") != "primary":
+            raise Blocked("AMAZONIA Home authority is inconsistent")
         self.headquarters = record
 
     def host(self, host_id: str) -> Host:

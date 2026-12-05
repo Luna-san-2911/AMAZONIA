@@ -244,8 +244,8 @@ promotion in this implementation.
 
 ## Project-wide authorization and remote-first autonomy (PR #29)
 
-A researcher approves one immutable \`ProjectGrant\` with a deterministic
-trusted-terminal \`y/N\` command: exact biological method/revision/scope,
+A researcher approves one immutable `ProjectGrant` with a deterministic
+trusted-terminal `y/N` command: exact biological method/revision/scope,
 workspace, immutable input artifacts, permissible scientific executables,
 registered Git code projects, scheduled controller/step resource ceilings,
 finite CPU/GPU budgets, inference turn limits, and optional independent QC
@@ -257,10 +257,10 @@ change host permissions or push code upstream.
 
 The Remote owner is a compute-node SLURM job with a scheduler-validated
 partition/account/QOS and a finite walltime, not an unapproved login-node
-\`tmux\` agent. Its independent Egin session persists in the existing atomic
+`tmux` agent. Its independent Egin session persists in the existing atomic
 JSON Store. A deterministic scheduler observer emits an event only after
 verified scheduler/QC changes, and wakes Egin only for unhandled events.
-A finite \`afterany\` successor is prepared early; duplicate/uncertain
+A finite `afterany` successor is prepared early; duplicate/uncertain
 submissions and interrupted inference remain unresolved until verified
 reconciliation. Registered Remotes and Home enforce a five-owner ceiling.
 A long allocation (up to 30 days) is **not guaranteed**: cluster policy must
@@ -284,10 +284,10 @@ enforcing billing gateway.
 
 ### Entire (development provenance, not permission)
 
-\`entire-agent-amazonia\` implements the Entire external-agent protocol v1
+`entire-agent-amazonia` implements the Entire external-agent protocol v1
 for the real Egin session format. Only an operator-configured Git code
 project can enable local capture. The adapter verifies Entire's clone-local
-\`manual\` checkpoint policy before any agent hooks; a normal Git push will
+`manual` checkpoint policy before any agent hooks; a normal Git push will
 not forward transcripts by default. Egin Store checkpoints remain canonical;
 Entire stores Git-linked agent history and offers opt-in read-only
 development search. Session transcripts can contain research data and
@@ -310,3 +310,46 @@ The Home ecosystem scorecard aggregates checked campaign, QC and model-turn
 outcomes across registered projects. Its optimization signals highlight
 verified inefficiencies or pending human decisions, not speculative model
 rankings or automatic scientific-method changes.
+
+
+## Parallel interactive sessions (PR #30)
+
+AMAZONIA supports **unlimited named interactive Egin conversations** (subject
+to actual provider/system rate limits). Conversation counts are unrelated to
+the **five concurrent autonomous Remote research project-worker slots**.
+Run separate Zed terminals or shell windows with different named sessions:
+
+```bash
+amazonia chat --session blueberry
+amazonia chat --session coffee
+amazonia chat --session assembly
+amazonia chat --new-session        # generate a safe unique ID
+amazonia sessions                 # local session registry, no model calls
+amazonia sessions --session coffee
+```
+
+The default ID is `default` for backward compatibility. Launching a second
+terminal with the **same** session ID fails immediately while the first owns
+it; use `--session other` or `--new-session`. Platform-native file locks
+(`flock` on Unix, `msvcrt` on Windows) are held for the entire interactive
+lifetime and automatically released when the process dies, so an interrupted
+terminal can be restarted safely without stealing in-flight Egin calls.
+Separate sessions have different Egin checkpoints, project focus, proposal
+approvals and worktree namespaces. Existing pre-PR30 checkpoints are retained
+under their original IDs; new ones are distinguished from Remote and coding
+worker sessions by a stable `chat-` prefix.
+
+Each interactive conversation can approve coding tasks, but the trusted
+runtime includes the **conversation ID** in each task's immutable, signed Git
+worktree identity. A `fix` task started in the coffee conversation cannot
+accidentally share the worktree used by an unrelated `fix` task from
+blueberry, even if they target the same repository. Within one session,
+repeating the same logical task intentionally returns to its recorded
+worktree. All repository Git mutations remain guarded by the existing
+per-project lock, not a global chat lock. Existing approved coding-task
+receipts are unchanged; no pending effect is replayed on upgrade.
+
+No second LLM harness, global session slot manager, cross-project leader,
+resident Home daemon, automatically published PR, or intrusive workflow
+was added. Remote SLURM ownership and scientific authorizations remain as
+introduced in PR #29.

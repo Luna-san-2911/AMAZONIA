@@ -258,7 +258,8 @@ def test_failed_preflight_requires_durable_local_test_evidence(tmp_path, monkeyp
     with pytest.raises(Blocked):
         actions.execute(p1["id"], "s", p1["fingerprint"])
     assert home.store.get("project_memory", "coffee")["recent"][-1]["outcome"] == "unconfirmed"
-    key = "w-" + digest(["coffee", "task1"])[:40]
+    # Preflight evidence belongs to the immutable, session-scoped task ID.
+    key = "w-" + digest(["coffee", p1["parameters"]["task_id"]])[:40]
     home.store.put("worktrees", key, {"id": key, "project": "coffee", "path": str(tmp_path)})
     trace = home.store.root / "code_runs" / key / "preflight-verified.json"
     write_json(trace, {"passed": False, "checks": [{"argv": ["pytest"], "passed": False}]})

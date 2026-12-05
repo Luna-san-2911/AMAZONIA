@@ -108,6 +108,12 @@ class Actions:
                     or not self.store.get("learning_updates", ident(parameters["update"]))):
                 raise ValueError("Select a recorded learning update and explicit control operation")
         elif action == "code_task":
+            # Different conversations may use the same human task label.
+            # Freeze a deterministic session-specific Git worktree identity
+            # in the signed proposal; approved older proposals remain intact.
+            from .session_registry import scoped_code_task_id
+            parameters = {**parameters, "task_id": scoped_code_task_id(
+                session, parameters["task_id"])}
             # Do not export scientific or coding prompts to external development history.
             if "capture_entire" in parameters:
                 if parameters["capture_entire"] is not False:
