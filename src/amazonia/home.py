@@ -248,8 +248,10 @@ class Home:
                 elif campaign.get("status") in {"failed", "blocked"}:
                     results["campaign_failures"] += 1
                 model_data["qc_passed"] += int(campaign.get("qc_passed") is True)
-                model_data["accepted"] += int(campaign.get("accepted") is True)
-                results["verified_campaigns"] += int(campaign.get("accepted") is True)
+                validated = (campaign.get("accepted") is True and
+                             campaign.get("qc_passed") is True)
+                model_data["accepted"] += int(validated)
+                results["verified_campaigns"] += int(validated)
         observations = []
         if results["campaign_failures"]:
             observations.append("Review failed campaign receipts and recovery cost")
