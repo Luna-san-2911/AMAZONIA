@@ -240,3 +240,64 @@ callback. Local activation is reversible and never mutates package source.
 Publication requires the exact evaluated single-file diff and explicit terminal
 approval. There is no unattended project watcher or automatic model-driven
 promotion in this implementation.
+
+
+## Project-wide authorization and remote-first autonomy (PR #29)
+
+A researcher approves one immutable \`ProjectGrant\` with a deterministic
+trusted-terminal \`y/N\` command: exact biological method/revision/scope,
+workspace, immutable input artifacts, permissible scientific executables,
+registered Git code projects, scheduled controller/step resource ceilings,
+finite CPU/GPU budgets, inference turn limits, and optional independent QC
+validator/thresholds. Subsequent finite campaigns require no extra task
+authorization if they fit every field. Changes to organism/ploidy, scientific
+method or QC criteria require the researcher's review and a new grant. No
+LLM-controlled function can modify the original grant, accept scientific QC,
+change host permissions or push code upstream.
+
+The Remote owner is a compute-node SLURM job with a scheduler-validated
+partition/account/QOS and a finite walltime, not an unapproved login-node
+\`tmux\` agent. Its independent Egin session persists in the existing atomic
+JSON Store. A deterministic scheduler observer emits an event only after
+verified scheduler/QC changes, and wakes Egin only for unhandled events.
+A finite \`afterany\` successor is prepared early; duplicate/uncertain
+submissions and interrupted inference remain unresolved until verified
+reconciliation. Registered Remotes and Home enforce a five-owner ceiling.
+A long allocation (up to 30 days) is **not guaranteed**: cluster policy must
+permit it, and the approved budget must cover the requested allocations.
+
+Project research and code steps remain executable only through the existing
+campaign scheduler, output reservations and independent QC. Autonomous coding
+steps require a pre-authorized Git project plus pinned sandbox tests; they
+inherit the existing Egin worktree boundary and cannot publish changes
+themselves. Project completion requires researcher-accepted independent
+scientific QC receipts, even if technical work finished long ago.
+
+Learning is an event-triggered local capability: candidate coding instincts
+must cite independently verified project evidence and pass independent
+preapproved regression/held-out examples before activation. The remote
+project's locally stored version remains rollbackable. Whole-ecosystem
+observations include computational budget use, measured QC outcomes,
+reasoning calls and candidate successes; there is no LLM polling or
+unbounded self-rewriting. Hard provider-dollar caps require a separately
+enforcing billing gateway.
+
+### Entire (development provenance, not permission)
+
+\`entire-agent-amazonia\` implements the Entire external-agent protocol v1
+for the real Egin session format. Only an operator-configured Git code
+project can enable local capture. The adapter verifies Entire's clone-local
+\`manual\` checkpoint policy before any agent hooks; a normal Git push will
+not forward transcripts by default. Egin Store checkpoints remain canonical;
+Entire stores Git-linked agent history and offers opt-in read-only
+development search. Session transcripts can contain research data and
+secrets; Entire's redaction is best-effort, so explicit human review is
+necessary before **any** upload.
+
+Home reads Obsidian-backed knowledge when it is running. Remote project
+owners may continue while Home is offline; asynchronous notes use the
+existing acknowledged remote outbox. Optional Obsidian Sync needs an
+independently configured account per host; knowledge files never control
+SLURM admission or replace signed permissions. No extra agent frameworks,
+new database, resident Home scheduler or automated GitHub PR publisher
+have been introduced.

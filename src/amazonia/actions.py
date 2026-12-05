@@ -19,6 +19,7 @@ ACTIONS = {
     "search_literature", "search_repositories", "research_dossier", "record_method", "save_evolution_policy", "set_evolution_enabled", "start_evolution", "schedule_evolution",
     "import_engine_evidence", "import_entire_evidence", "authorize_entire_review", "submit_scientific_qc", "accept_campaign",
     "learn_instinct", "prepare_learning_update", "evaluate_learning_update", "control_learning_update",
+    "authorize_project", "pause_project", "resume_project", "authorize_entire_capture",
 }
 
 
@@ -61,6 +62,29 @@ class Actions:
                 quality = plan.record()
             parameters = {"contract": c.record(), "fingerprint": c.fingerprint,
                           "qc_plan": quality}
+        elif action == "authorize_project":
+            from .project_authorization import ProjectGrant, ACTIVE
+            if set(parameters) != {"grant"}:
+                raise ValueError("One immutable scientific project authorization required")
+            grant = ProjectGrant.load(parameters["grant"])
+            self.home.host(grant.host)
+            local = self.store.get("autonomous_home_projects", grant.id)
+            if local and local["fingerprint"] != grant.fingerprint:
+                raise Blocked("Project authorization changed; request a new project ID")
+            if not local and len([r for r in self.store.items("autonomous_home_projects")
+                                  if r.get("status") in ACTIVE]) >= 5:
+                raise Blocked("Maximum five concurrent project authorizations")
+            parameters = {"grant": grant.record(), "fingerprint": grant.fingerprint}
+        elif action in {"pause_project", "resume_project"}:
+            if set(parameters) != {"host", "project"}:
+                raise ValueError("Specify the registered project and Remote host")
+            self.home.host(ident(parameters["host"]))
+            ident(parameters["project"])
+        elif action == "authorize_entire_capture":
+            if set(parameters) != {"project", "enabled"} or type(parameters["enabled"]) is not bool:
+                raise ValueError("Explicit per-Git-project Entire capture permission required")
+            if not self.store.get("projects", ident(parameters["project"])):
+                raise Blocked("Register the Git repository before enabling Entire capture")
         elif action == "install_software":
             from .software import normalize
             if set(parameters) != {"recipe"}:

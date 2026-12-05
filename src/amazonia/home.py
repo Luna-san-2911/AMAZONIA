@@ -159,6 +159,56 @@ class Home:
                        "status": "dispatched", "response": response})
         return response
 
+    def authorize_project(self, grant, fingerprint):
+        """One project-wide fingerprinted terminal approval, not per-task prompts."""
+        from .project_authorization import ACTIVE
+        if grant.fingerprint != fingerprint:
+            raise Blocked("Project authorization fingerprint mismatch")
+        self.host(grant.host)
+        with self.store.transaction("autonomous-home"):
+            existing = self.store.get("autonomous_home_projects", grant.id)
+            if existing and existing["fingerprint"] != fingerprint:
+                raise Blocked("Project authorization differs; create a reviewed new project revision")
+            active = [r for r in self.store.items("autonomous_home_projects")
+                      if r.get("status") in ACTIVE]
+            if not existing and len(active) >= 5:
+                raise Blocked("Maximum five concurrent autonomous projects")
+            if existing and existing.get("status") != "dispatch_uncertain":
+                return existing
+            row = existing or {"id": grant.id, "host": grant.host,
+                               "fingerprint": fingerprint, "grant": grant.record(),
+                               "status": "dispatch_intent"}
+            self.store.put("autonomous_home_projects", grant.id, row)
+        try:
+            response = self.remote_factory(self.host(grant.host)).request(
+                "project_start", grant=grant.record(), fingerprint=fingerprint)
+        except Exception:
+            row["status"] = "dispatch_uncertain"
+            self.store.put("autonomous_home_projects", grant.id, row)
+            raise
+        row.update(status="authorized", remote=response, authorized_at=time.time())
+        self.store.put("autonomous_home_projects", grant.id, row)
+        return row
+
+    def projects(self, *, refresh=False):
+        """Read local receipts; optionally reconcile live state over SSH."""
+        items = self.store.items("autonomous_home_projects")
+        if refresh:
+            for row in items:
+                try:
+                    current = self.remote_factory(self.host(row["host"])).request(
+                        "project_status", project=row["id"])
+                    self.store.put("autonomous_home_status", row["id"], current)
+                    if current.get("status") in {"completed", "cancelled", "failed"}:
+                        row["status"] = current["status"]
+                        self.store.put("autonomous_home_projects", row["id"], row)
+                except (Blocked, OSError):
+                    self.store.put("autonomous_home_warnings", row["id"],
+                                   {"status": "remote_unavailable_or_requires_reconciliation"})
+        return [{"id": row["id"], "host": row["host"], "status": row["status"],
+                 "last_remote": self.store.get("autonomous_home_status", row["id"], {}),
+                 "fingerprint": row["fingerprint"]} for row in items]
+
     def sync(self, host_id: str, *, allowed_projects: set[str]):
         remote = self.remote_factory(self.host(host_id))
         imported = []

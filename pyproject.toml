@@ -20,6 +20,7 @@ evolution = ["shinka-evolve==0.0.8", "cryptography>=43,<47"]
 
 [project.scripts]
 amazonia = "amazonia.cli:main"
+entire-agent-amazonia = "amazonia.entire_agent:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

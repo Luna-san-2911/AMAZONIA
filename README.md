@@ -128,3 +128,31 @@ activated locally or rolled back, then previewed and published through the
 existing draft-PR workflow. See [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md).
 After upgrading the tool schema, start a new chat session (e.g.
 `amazonia chat --session adaptive-v1`); existing checkpoints remain intact.
+
+
+## Persistent remote projects and Entire
+
+A research project is authorized **once** by the trusted terminal (\`y/N\`)
+using an immutable project-wide biological method, input IDs, host, filesystem,
+model, command allowlist, computational ceilings and independent QC rules.
+AMAZONIA may run bounded campaigns inside that authorization without returning
+to you for each computational task. The Remote owner executes in a scheduled
+SLURM compute allocation; a prepared successor can continue from recorded
+checkpoints when permitted by the site's QOS. Up to five projects are active
+across registered hosts. Scientific-method changes need your opinion.
+
+\`amazonia projects\` reads local owner receipts. Use
+\`amazonia projects --refresh\` when Home is on to reconcile with HPC Remotes.
+The owner sleeps between scheduler changes without calling the LLM. Progress
+flows through the existing acknowledged knowledge outbox; Obsidian Sync is a
+separately authorized optional knowledge channel, never an execution channel.
+
+For optional Entire session provenance on Git coding projects, install Entire,
+register the Git repo, explicitly authorize local capture, then run
+\`entire enable --agent amazonia\` in that repository. The
+\`entire-agent-amazonia\` adapter uses Egin's native session checkpoint format
+and configures a **manual checkpoint-push policy**; even an ordinary Git push
+does not publish Entire transcripts. Review and publish them yourself if desired.
+
+AMAZONIA keeps learning locally regardless of open PRs. **Only you initiate
+publication of accumulated software improvements to GitHub.**

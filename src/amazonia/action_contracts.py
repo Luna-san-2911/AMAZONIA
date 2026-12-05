@@ -30,6 +30,17 @@ def describe_action(action: str = "") -> dict:
                            "path": "existing read-only source file under authorized root",
                            "expected_sha256": "optional known SHA256",
                            "resources": "approved CPU Resources fields"},
+        "authorize_project": {"grant": "ProjectGrant fields: id, host, objective, workspace, "
+                              "model, pinned biological method/scope/revision, controller/step "
+                              "resource ceilings, executable + Git project allowlists, "
+                              "registered input artifacts, project CPU/GPU and reasoning budgets, "
+                              "max five workers, optional frozen independent QC evaluator/cases, "
+                              "explicit automatic learning and Entire capture booleans; "
+                              "one terminal y/N authorizes all campaigns within this immutable scope"},
+        "pause_project": {"host": "registered Remote ID", "project": "authorized research project ID"},
+        "resume_project": {"host": "registered Remote ID", "project": "same unchanged approved grant"},
+        "authorize_entire_capture": {"project": "registered Git project ID",
+                                     "enabled": "explicit boolean for local-only Egin session capture"},
         "submit_campaign": {"contract": fieldnames(Campaign),
                             "nested_step_fields": fieldnames(Step),
                             "nested_resource_fields": fieldnames(Resources)},

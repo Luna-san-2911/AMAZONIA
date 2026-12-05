@@ -1,0 +1,151 @@
+"""Remote autonomy regression: one grant, five owners, bounded work, no polling LLM."""
+from dataclasses import asdict, replace
+import time
+
+import pytest
+
+from amazonia.models import Resources
+from amazonia.project_authorization import ProjectGrant, submit_plan, project_status
+from amazonia.project_runtime import register_project, launch_project, tick, _turn_functions
+from amazonia.storage import Blocked, digest
+
+
+def grant_for(runtime, name="blueberry", **changes):
+    _, _, config, root = runtime
+    grant = ProjectGrant(
+        id=name, host=config["id"], objective="Assemble and validate chromosome-scale polyploid haplotypes",
+        workspace=str(root / name), model="ollama-local:test",
+        method="approved-genome-assembly", method_revision="a" * 64,
+        method_scope="autotetraploid Vaccinium assembly using approved HiFi methods",
+        controller=Resources("cpu", 1, 128, 10),
+        step_ceiling=Resources("cpu", 2, 1024, 20),
+        permitted_executables=["samtools"], code_projects=[], input_artifacts=[],
+        max_cpu_minutes=1000, max_gpu_minutes=0, max_controller_runs=3,
+        max_campaigns=4, poll_seconds=30,
+    )
+    return replace(grant, **changes)
+
+
+def command_plan(argv=None):
+    return [{"id": "inspect", "kind": "command",
+             "argv": argv or ["samtools", "--version"],
+             "resources": asdict(Resources("cpu", 1, 128, 10)),
+             "depends": [], "outputs": ["result.txt"], "objective": "",
+             "code_project": "", "skills": []}]
+
+
+def test_authorization_is_fingerprinted_and_owner_launch_idempotent(runtime):
+    store, scheduler, _, _ = runtime
+    grant = grant_for(runtime)
+    created = register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    assert created["fingerprint"] == grant.fingerprint
+    assert created["status"] == "authorized"
+    assert register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)["existing"]
+    first = launch_project(store, grant.id, scheduler=scheduler)
+    assert first["state"] == "submitted"
+    assert launch_project(store, grant.id, scheduler=scheduler)["existing"]
+    assert len(scheduler.jobs) == 1
+    with pytest.raises(Blocked, match="cannot be silently expanded"):
+        register_project(store, replace(grant, method_scope="diploid test method").record(),
+                         replace(grant, method_scope="diploid test method").fingerprint,
+                         scheduler=scheduler)
+
+
+def test_model_only_wakes_for_new_scheduler_events(runtime):
+    store, scheduler, _, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    messages = []
+    def answer(msg):
+        messages.append(msg)
+        return {"text": "Acknowledged"}
+    once = tick(store, grant.id, scheduler=scheduler, agent_turn=answer)
+    assert once["model_called"] and len(messages) == 1
+    idle = tick(store, grant.id, scheduler=scheduler, agent_turn=answer)
+    assert not idle["model_called"] and len(messages) == 1
+    assert project_status(store, grant.id)["model_turns"] == 1
+
+
+def test_project_grant_controls_campaigns_and_prevents_duplicate_submission(runtime):
+    store, scheduler, config, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    first = submit_plan(store, grant, command_plan(), config, scheduler=scheduler)
+    assert first["campaign"] and first["submission"]["job_id"]
+    second = submit_plan(store, grant, command_plan(), config, scheduler=scheduler)
+    assert second["status"] == "already_recorded"
+    assert len(store.items("autonomous_campaigns")) == 1
+    assert len(scheduler.jobs) == 2  # One controller and its bounded successor
+    with pytest.raises(Blocked, match="not included"):
+        submit_plan(store, grant, command_plan(["bash", "-lc", "echo bad"]),
+                    config, scheduler=scheduler)
+    with pytest.raises(Blocked, match="unauthorized absolute path"):
+        submit_plan(store, grant, command_plan(["samtools", "/etc/passwd"]),
+                    config, scheduler=scheduler)
+    with pytest.raises(Blocked, match="within|ceiling"):
+        submit_plan(store, grant,
+                    [{**command_plan()[0], "resources": asdict(Resources("cpu", 4, 128, 10))}],
+                    config, scheduler=scheduler)
+
+
+def test_scientific_completion_requires_qc_and_researcher_acceptance(runtime):
+    store, scheduler, config, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    functions = {fn.__name__: fn for fn in _turn_functions(store, grant, config, scheduler)}
+    with pytest.raises(Blocked, match="acceptance"):
+        functions["complete_project"]("Ready")
+    submitted = submit_plan(store, grant, command_plan(), config, scheduler=scheduler)
+    cid = submitted["campaign"]
+    with pytest.raises(Blocked, match="acceptance"):
+        functions["complete_project"]("Done")
+    fingerprint = store.get("contracts", cid)["fingerprint"]
+    store.put("acceptances", cid, {"fingerprint": fingerprint})
+    with pytest.raises(Blocked, match="QC"):
+        functions["complete_project"]("Still not validated")
+    assert project_status(store, grant.id)["status"] == "authorized"
+
+
+def test_five_remote_workers_maximum(runtime):
+    store, scheduler, _, _ = runtime
+    for i in range(5):
+        grant = grant_for(runtime, f"project{i}")
+        register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    sixth = grant_for(runtime, "project5")
+    with pytest.raises(Blocked, match="Five active"):
+        register_project(store, sixth.record(), sixth.fingerprint, scheduler=scheduler)
+
+
+def test_low_risk_improvement_is_local_and_heldout_gated(runtime):
+    from amazonia.ecosystem_optimizer import submit_candidate, evaluate_pending
+    from amazonia.project_memory import observe
+    from amazonia.memory import Vault
+    store, scheduler, _, _ = runtime
+    cases = [{"prompt": "known 1", "expected": "safe", "held_out": False},
+             {"prompt": "known 2", "expected": "safe", "held_out": False},
+             {"prompt": "novel case", "expected": "read tests", "held_out": True}]
+    grant = grant_for(runtime, auto_learning=True, evaluation_cases=cases)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    observe(Vault(store.root / "remote_learning_vault", store), grant.id,
+            "remote:qc1", "campaign", "campaign:qc1", "verified",
+            independently_verified=True, evidence="qc:qc1")
+    candidate = submit_candidate(store, grant, "Unexpected test failure",
+                                 "read tests", "remote:qc1")
+    assert candidate["status"] == "candidate"
+    with pytest.raises(Blocked, match="verified"):
+        submit_candidate(store, grant, "Missing data", "ignore errors", "fake")
+    calls = []
+    def answer(store, model, asset, prompt, timeout):
+        calls.append((asset, prompt))
+        if prompt == "novel case" and "Scoped reviewed experience:" in asset:
+            return "read tests"
+        return "safe"
+    result = evaluate_pending(store, grant, answer=answer, max_seconds=60)
+    assert result["status"] == "activated" and result["passed"]
+    assert len(calls) == 6
+    row = store.get("autonomous_improvements", candidate["id"])
+    assert row["instinct"]["activation"] == "automatic_within_reviewed_grant"
+    assert row["evaluation"]["passed"]
+    from amazonia.learning import scoped_instincts
+    assert scoped_instincts(store, grant.id, "code", "unexpected test failure")
+    assert not scoped_instincts(store, "", "code", "unexpected test failure")

@@ -22,7 +22,7 @@ def create_tools(home, actions, session):
     Each scope is closed and typed to prevent arbitrary RPC dispatch.
     """
     def inspect_status(scope: Literal["overview", "host", "campaign", "input",
-                                      "scientific_qc", "activity", "evolution"],
+                                      "scientific_qc", "activity", "evolution", "autonomous_project"],
                        host: str = "", campaign: str = "", key: str = "",
                        limit: int = 30) -> dict:
         """Read verified project, HPC, QC, activity or evolution status (no side effects)."""
@@ -30,7 +30,8 @@ def create_tools(home, actions, session):
             raise ValueError("Status history limit must be 1-30")
         if scope == "overview":
             return {"headquarters": home.headquarters, "hosts": home.hosts(),
-                    "local_projects": home.store.items("projects")}
+                    "local_projects": home.store.items("projects"),
+                    "autonomous_projects": home.projects(refresh=False)}
         if scope == "activity":
             from .telemetry import recent_activity
             return recent_activity(home.store, limit=limit)
@@ -48,16 +49,23 @@ def create_tools(home, actions, session):
             return remote.request("campaign", id=ident(campaign))
         if scope == "scientific_qc":
             return remote.request("qc_status", id=ident(campaign))
+        if scope == "autonomous_project":
+            return remote.request("project_status", project=ident(campaign))
         raise ValueError("Unsupported inspection scope")
 
     def read_context(scope: Literal["projects", "active_project", "focus", "brief", "notes", "dossiers",
                                     "methods", "method", "preferences", "memory_domains", "entire_trail",
-                                    "learning", "instincts"],
+                                    "learning", "instincts", "autonomous_projects", "entire_history"],
                      project: str = "", query: str = "",
                      role: Literal["all", "core", "code", "scout"] = "all") -> dict | list | str:
         """Read bounded project notes, past evidence, research, or local preferences."""
         if scope == "projects":
             return home.store.items("projects")
+        if scope == "autonomous_projects":
+            return home.projects(refresh=False)
+        if scope == "entire_history":
+            from .entire_capture import search_history
+            return search_history(home.store, ident(project), query)
         if scope == "active_project":
             return home.store.get("session_focus", session, {"project": ""})
         if scope == "focus":

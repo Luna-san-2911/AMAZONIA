@@ -200,3 +200,31 @@ Register a general instinct only after reviewing what may be shared.
 The existing ShinkaEvolve capability remains for bounded program optimization.
 There is no scheduled observer, unrestricted self-modification, automatic
 publication, or autonomous cross-project lifecycle manager in this PR.
+
+
+## Local evolution, Entire and manual GitHub publication
+
+Project completion and verified recoveries may trigger bounded learning and
+evaluation, without waiting for a GitHub pull request. Only project-scoped,
+low-risk code-role guidance can activate automatically, and only with
+preapproved independent regression/held-out evaluations, matched provenance,
+and unchanged scientific authorization. Failed comparisons remain rejected.
+Protected scientific methodologies, raw datasets, scheduling safety and
+execution authority are **never** promoted by model-generated advice.
+
+Egin remains the primary reasoning checkpoint. Entire adds opt-in
+development-session history for Git coding workers and read-only local search
+over relevant past coding decisions. \`entire enable --agent amazonia\` sets
+\`manual\` checkpoint upload policy at the clone level. Default Git pushes do
+not upload Entire's potentially sensitive checkpoint refs; review any
+transcripts before explicit publication. Entire is not an execution
+control plane, a biological knowledge authority or a prerequisite for
+running a research campaign.
+
+The researcher chooses when to publish evolved AMAZONIA code (weekly,
+occasionally, or never). The existing reviewed publication path remains
+available only on explicit request; the autonomous project runtime never
+creates, pushes or merges GitHub PRs. A pending PR cannot block local
+learning, scientific execution or project ownership. Obsidian remains
+the scientific knowledge system; its remote observations are separately
+acknowledged before outbox removal and do not trigger scheduler jobs.

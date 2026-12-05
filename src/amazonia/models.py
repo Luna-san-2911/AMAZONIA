@@ -57,6 +57,7 @@ class Step:
     agent_skills: list[str] = field(default_factory=list)
     # Omitted from old records when empty; existing campaign digests survive.
     agent_guidance: str = ""
+    agent_tests: list[list[str]] = field(default_factory=list)
     software_recovery: list[dict] = field(default_factory=list)
     software_environment: str = ""
     preflight_tests: list[list[str]] = field(default_factory=list)
@@ -70,6 +71,8 @@ class Step:
                 or (self.agent_guidance and self.kind != "code")):
             raise ValueError("Only code steps may carry bounded approved guidance")
         if self.kind == "command":
+            if self.agent_tests:
+                raise ValueError("Only coding steps may use approved code tests")
             if not self.argv or any(not isinstance(x, str) or "\0" in x for x in self.argv):
                 raise ValueError("Command step argv must be nonempty strings")
         else:
@@ -80,6 +83,9 @@ class Step:
                 raise ValueError("Code-agent job needs at least three minutes to preserve evidence")
             if self.outputs != ["result.json"]:
                 raise ValueError("Code agent must publish a single result.json receipt")
+            from .code import validate_preflight
+            if validate_preflight(self.agent_tests) != self.agent_tests or len(self.agent_tests) > 6:
+                raise ValueError("Code tests must be bounded and immutable")
             if len(self.agent_skills) > 5:
                 raise ValueError("At most five packaged skills per agent step")
             for name in self.agent_skills:
@@ -187,6 +193,8 @@ class Campaign:
         for step in result["steps"]:
             if not step["agent_guidance"]:
                 step.pop("agent_guidance")
+            if not step["agent_tests"]:
+                step.pop("agent_tests")
             if not step["software_recovery"]:
                 step.pop("software_recovery")
             if not step["software_environment"]:

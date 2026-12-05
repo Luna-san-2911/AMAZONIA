@@ -26,6 +26,9 @@ def parse():
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     egin = sub.add_parser("install-egin", help="Install the pinned Egin binary; on HPC use a compute allocation")
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    projects = sub.add_parser("projects", help="Inspect authorized project owners; --refresh checks Remotes")
+    projects.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    projects.add_argument("--refresh", action="store_true")
     models = sub.add_parser("models", help="List Ollama models available to select")
     models.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models.add_argument("--provider", choices=("ollama-cloud", "ollama-local"), default=None)
@@ -37,11 +40,13 @@ def parse():
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--session", default="default")
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step", "_recover_dependency", "_preflight"):
             p.add_argument("--campaign", required=True)
+        if name == "_project_controller":
+            p.add_argument("--project", required=True)
         if name in ("_agent_step", "_recover_dependency", "_preflight"):
             p.add_argument("--step", required=True)
         if name == "_register_input":
@@ -64,6 +69,15 @@ def read_request():
 def main():
     args = parse()
     try:
+        if args.command == "projects":
+            from .home import Home
+            from .installation import vault_path
+            home = Home(args.state, vault_path(args.state))
+            try:
+                print(json.dumps(home.projects(refresh=args.refresh), indent=2))
+            finally:
+                home.ssh_sessions.close()
+            return 0
         if args.command == "install":
             from .installation import install
             return install(args.state)
@@ -178,6 +192,11 @@ def main():
             from .remote import run_agent_step
             print(json.dumps(run_agent_step(store, args.campaign, args.step)))
             return 0
+        if args.command == "_project_controller":
+            from .project_runtime import run_controller as project_controller
+            status = project_controller(store, args.project)
+            print(status)
+            return 0 if status in {"completed", "waiting_science", "paused", "successor_pending"} else 1
         if args.command == "_controller":
             state = run_controller(store, args.campaign)
             print(state)

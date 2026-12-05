@@ -285,7 +285,21 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
     p = request.get("payload", {})
     config = config_for(store)
     if op == "status":
-        return summary(store, scheduler=scheduler)
+        status = summary(store, scheduler=scheduler)
+        from .project_authorization import project_summary
+        status["autonomous_projects"] = project_summary(store)
+        return status
+    if op == "project_start":
+        from .project_runtime import register_project, launch_project
+        registered = register_project(store, p["grant"], p["fingerprint"], scheduler=scheduler)
+        launched = launch_project(store, registered["id"], scheduler=scheduler)
+        return {"registration": registered, "controller": launched}
+    if op == "project_status":
+        from .project_authorization import project_status
+        return project_status(store, p["project"])
+    if op == "project_directive":
+        from .project_runtime import directive
+        return directive(store, p["project"], p["directive"], scheduler=scheduler)
     if op == "profile":
         profile = store.get("host", "profile")
         if profile is not None:

@@ -101,6 +101,13 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                     response = agent.turn(prompt, timeout=min(coding, 90 if index else coding))
                     trace = evidence / ("turn-" + uuid4().hex + ".json")
                     write_json(trace, {"events": response["turn_events"], "stats": response["stats"]})
+                    from .entire_capture import emit_turn
+                    try:
+                        emit_turn(store, project, work, work["id"])
+                    except (Blocked, OSError):
+                        # Entire is optional evidence, never reason to replay work.
+                        store.put("entire_capture_warnings", work["id"],
+                                  {"status": "needs_reconciliation"})
                     checks = []
                     if tests:
                         end = min(deadline, time.monotonic() +

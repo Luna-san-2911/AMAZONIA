@@ -13,7 +13,38 @@ def describe(record: dict) -> str:
     payload = record["parameters"]
     rows = [f"Proposal {record['id']} · {action.replace('_', ' ')}",
             f"Receipt: {record['fingerprint'][:20]} (SHA256-bound proposal)"]
-    if action == "submit_campaign":
+    if action == "authorize_project":
+        g = payload["grant"]
+        rows += [f"RESEARCH PROJECT-WIDE AUTHORIZATION: {g['id']}",
+                 f"Scientific objective: {g['objective'][:400]}",
+                 f"Host/workspace: {g['host']} / {g['workspace']}",
+                 f"Pinned methodology: {g['method']} ({g['method_revision'][:12]})",
+                 f"Scope: {g['method_scope'][:360]}",
+                 f"Model: {g['model']}",
+                 f"Concurrent campaigns: {g['max_parallel']}; up to five independent projects globally",
+                 f"Campaign ceiling: {g['max_campaigns']} ; reasoning turns: {g['max_reasoning_turns']}",
+                 f"Approved TOTAL CPU-minutes: {g['max_cpu_minutes']}",
+                 f"Approved TOTAL GPU-minutes: {g['max_gpu_minutes']}",
+                 f"Controller allocation: {g['controller']}",
+                 f"Per-step ceiling: {g['step_ceiling']}",
+                 f"Permitted executables: {', '.join(g['permitted_executables']) or 'none'}",
+                 f"Scoped Git projects: {', '.join(g['code_projects']) or 'none'}",
+                 f"Registered scientific inputs: {', '.join(g['input_artifacts']) or 'none'}",
+                 f"Independent QC: {g['qc_validator'] or 'NOT configured; scientific acceptance will be blocked'}",
+                 f"Local learning: {g['auto_learning']}; Entire session capture: {g['entire_capture']}",
+                 "One trusted terminal y/N authorizes bounded tasks and automatic recovery.",
+                 "Methodological changes, scope expansion and scientific acceptance require your opinion.",
+                 "No automatic GitHub PR, push, merge or cross-project publication.",
+                 f"IMMUTABLE PROJECT FINGERPRINT: {payload['fingerprint']}"]
+    elif action in {"pause_project", "resume_project"}:
+        rows += [f"Remote/project: {payload['host']} / {payload['project']}",
+                 "Pause prevents new tasks; already running SLURM allocations are not cancelled."]
+    elif action == "authorize_entire_capture":
+        rows += [f"Git project: {payload['project']}",
+                 f"Entire local session capture: {payload['enabled']}",
+                 "Requires explicit Entire hooks and manual checkpoint upload policy.",
+                 "Transcripts may contain sensitive data. No automatic publication."]
+    elif action == "submit_campaign":
         c = payload["contract"]
         rows += [f"Research objective: {c['objective']}",
                  f"Project / host: {c['project']} / {c['host']}",

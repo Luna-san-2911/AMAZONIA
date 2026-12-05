@@ -19,6 +19,19 @@ def dispatch_action(home, store, action, p):
     from .skills import set_preferences
     from .evolution import EvolutionPolicy, save_policy, engine_evidence
     from .remote import Remote
+    if action == "authorize_project":
+        from .project_authorization import ProjectGrant
+        return home.authorize_project(ProjectGrant.load(p["grant"]), p["fingerprint"])
+    if action in {"pause_project", "resume_project"}:
+        return home.remote_factory(home.host(p["host"])).request(
+            "project_directive", project=p["project"],
+            directive="pause" if action == "pause_project" else "resume")
+    if action == "authorize_entire_capture":
+        project = ident(p["project"])
+        store.put("entire_capture_permissions", project,
+                  {"enabled": p["enabled"], "scope": "local Git coding sessions only"})
+        return {"project": project, "enabled": p["enabled"],
+                "note": "Entire agent hooks and manual checkpoint policy must be enabled separately"}
     if action == "register_host":
         return home.register_host(Host(**p["host"]), roots=p["roots"],
                                        resources=Resources(**p["resources"]),

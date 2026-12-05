@@ -80,7 +80,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
                        task_id="run-" + digest([c.fingerprint, step.id, attempt["number"]])[:40],
                        objective=objective, model=step.agent_model,
                        timeout=min(max(60, step.resources.minutes * 60 - 60), 3600),
-                       write=True)
+                       write=True, preflight_tests=step.agent_tests)
     # Persist technical evidence; independent scientific review comes later.
     output = {"campaign": c.id, "step": step.id, "attempt": attempt["number"],
               "result": result, "scientifically_validated": False}
