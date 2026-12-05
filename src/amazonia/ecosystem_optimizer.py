@@ -121,7 +121,7 @@ def evaluate_pending(store: Store, grant, *, answer=None, max_seconds=300):
 def summarize_project(store: Store, grant):
     """Bounded objective metrics; a recommendation is never scientific acceptance."""
     rows = [x for x in store.items("autonomous_campaigns") if x["grant"] == grant.id]
-     counts = {"campaigns": len(rows), "qc_passed": 0, "scientifically_accepted": 0,
+    counts = {"campaigns": len(rows), "qc_passed": 0, "scientifically_accepted": 0,
               "technical_complete": 0, "failed": 0, "pending": 0}
     for row in rows:
         cid = row["campaign"]
