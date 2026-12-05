@@ -29,6 +29,9 @@ def parse():
     projects = sub.add_parser("projects", help="Inspect authorized project owners; --refresh checks Remotes")
     projects.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     projects.add_argument("--refresh", action="store_true")
+    sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
+    sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    sessions.add_argument("--session", default="", help="Show one named session")
     models = sub.add_parser("models", help="List Ollama models available to select")
     models.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models.add_argument("--provider", choices=("ollama-cloud", "ollama-local"), default=None)
@@ -39,7 +42,11 @@ def parse():
     chat.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
-    chat.add_argument("--session", default="default")
+    session_options = chat.add_mutually_exclusive_group()
+    session_options.add_argument("--session", default=None,
+                                 help="Stable ID for this conversation (default: default)")
+    session_options.add_argument("--new-session", action="store_true",
+                                 help="Generate an independent session ID for this terminal")
     for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
@@ -69,6 +76,10 @@ def read_request():
 def main():
     args = parse()
     try:
+        if args.command == "sessions":
+            from .session_registry import list_sessions
+            print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
+            return 0
         if args.command == "projects":
             from .home import Home
             from .installation import vault_path
@@ -130,6 +141,12 @@ def main():
             from .chat import chat
             from .installation import vault_path
             home = Home(args.state, args.vault or vault_path(args.state))
+            if args.new_session:
+                from .session_registry import new_session_id
+                args.session = new_session_id()
+                print("AMAZONIA session ID: " + args.session)
+            elif args.session is None:
+                args.session = "default"
             try:
                 return chat(home, model=args.model, session=args.session)
             finally:

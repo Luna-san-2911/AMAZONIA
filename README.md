@@ -132,7 +132,7 @@ After upgrading the tool schema, start a new chat session (e.g.
 
 ## Persistent remote projects and Entire
 
-A research project is authorized **once** by the trusted terminal (\`y/N\`)
+A research project is authorized **once** by the trusted terminal (`y/N`)
 using an immutable project-wide biological method, input IDs, host, filesystem,
 model, command allowlist, computational ceilings and independent QC rules.
 AMAZONIA may run bounded campaigns inside that authorization without returning
@@ -141,18 +141,61 @@ SLURM compute allocation; a prepared successor can continue from recorded
 checkpoints when permitted by the site's QOS. Up to five projects are active
 across registered hosts. Scientific-method changes need your opinion.
 
-\`amazonia projects\` reads local owner receipts. Use
-\`amazonia projects --refresh\` when Home is on to reconcile with HPC Remotes.
+`amazonia projects` reads local owner receipts. Use
+`amazonia projects --refresh` when Home is on to reconcile with HPC Remotes.
 The owner sleeps between scheduler changes without calling the LLM. Progress
 flows through the existing acknowledged knowledge outbox; Obsidian Sync is a
 separately authorized optional knowledge channel, never an execution channel.
 
 For optional Entire session provenance on Git coding projects, install Entire,
 register the Git repo, explicitly authorize local capture, then run
-\`entire enable --agent amazonia\` in that repository. The
-\`entire-agent-amazonia\` adapter uses Egin's native session checkpoint format
+`entire enable --agent amazonia` in that repository. The
+`entire-agent-amazonia` adapter uses Egin's native session checkpoint format
 and configures a **manual checkpoint-push policy**; even an ordinary Git push
 does not publish Entire transcripts. Review and publish them yourself if desired.
 
 AMAZONIA keeps learning locally regardless of open PRs. **Only you initiate
 publication of accumulated software improvements to GitHub.**
+
+
+## Parallel interactive sessions (PR #30)
+
+AMAZONIA supports **unlimited named interactive Egin conversations** (subject
+to actual provider/system rate limits). Conversation counts are unrelated to
+the **five concurrent autonomous Remote research project-worker slots**.
+Run separate Zed terminals or shell windows with different named sessions:
+
+```bash
+amazonia chat --session blueberry
+amazonia chat --session coffee
+amazonia chat --session assembly
+amazonia chat --new-session        # generate a safe unique ID
+amazonia sessions                 # local session registry, no model calls
+amazonia sessions --session coffee
+```
+
+The default ID is `default` for backward compatibility. Launching a second
+terminal with the **same** session ID fails immediately while the first owns
+it; use `--session other` or `--new-session`. Platform-native file locks
+(`flock` on Unix, `msvcrt` on Windows) are held for the entire interactive
+lifetime and automatically released when the process dies, so an interrupted
+terminal can be restarted safely without stealing in-flight Egin calls.
+Separate sessions have different Egin checkpoints, project focus, proposal
+approvals and worktree namespaces. Existing pre-PR30 checkpoints are retained
+under their original IDs; new ones are distinguished from Remote and coding
+worker sessions by a stable `chat-` prefix.
+
+Each interactive conversation can approve coding tasks, but the trusted
+runtime includes the **conversation ID** in each task's immutable, signed Git
+worktree identity. A `fix` task started in the coffee conversation cannot
+accidentally share the worktree used by an unrelated `fix` task from
+blueberry, even if they target the same repository. Within one session,
+repeating the same logical task intentionally returns to its recorded
+worktree. All repository Git mutations remain guarded by the existing
+per-project lock, not a global chat lock. Existing approved coding-task
+receipts are unchanged; no pending effect is replayed on upgrade.
+
+No second LLM harness, global session slot manager, cross-project leader,
+resident Home daemon, automatically published PR, or intrusive workflow
+was added. Remote SLURM ownership and scientific authorizations remain as
+introduced in PR #29.

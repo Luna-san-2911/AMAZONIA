@@ -56,6 +56,17 @@ def render(value):
 
 
 def chat(home, *, model, session):
+    """Public interface: one process owns this conversation until exit."""
+    if not model:
+        print("Set AMAZONIA_MODEL to a configured provider:model, or use --model.", file=sys.stderr)
+        return 2
+    from .session_registry import open_interactive
+    with open_interactive(home.store, session, model) as egin_session:
+        return _chat_owned(home, model=model, session=session,
+                           egin_session=egin_session)
+
+
+def _chat_owned(home, *, model, session, egin_session):
     from .forest import banner, green
     ident(session)
     if not model:
@@ -67,9 +78,10 @@ def chat(home, *, model, session):
     actions = Actions(home)
     from .presentation import describe, exact_parameters, trusted_qc_review
     home.active_model = model
-    agent = EginSession(home.store, session, model, SYSTEM,
+    agent = EginSession(home.store, egin_session, model, SYSTEM,
                         create_tools(home, actions, session))
     print(banner())
+    print(f"Session: {session} (independent Egin checkpoint).")
     print("AMAZONIA ready. Ask about your research or HPC projects; exit to close.")
     print("To connect a new cluster, use 'amazonia ssh' in your terminal.")
     while True:
