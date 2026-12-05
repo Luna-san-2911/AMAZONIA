@@ -105,7 +105,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                     capture = "disabled"
                     try:
                         receipt = emit_turn(store, project, work, work["id"])
-                        capture = receipt["status"]
+                        capture = ("disabled" if receipt["status"] == "off" else receipt["status"])
                     except (Blocked, OSError):
                         # Entire is optional evidence, never reason to replay work.
                         capture = "needs_reconciliation"
