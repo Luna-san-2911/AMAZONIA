@@ -207,8 +207,8 @@ def run_bootstrap(root, *, requested=None, install_python=False, runner=subproce
         invoke([python, '-c', CHECK], cwd=root, runner=runner)
         invoke([cli, '--version'], cwd=root, runner=runner)
         print('\nReady. No activation required. Execute:')
+        print('  "{}" install'.format(cli))
         print('  "{}" setup'.format(cli))
-        print('  "{}" check'.format(cli))
         print('  "{}" chat'.format(cli))
         return {'version': version_tag(version), 'environment': str(target), 'dry_run': False}
     # An installed newer candidate may have no binary wheels. If the user

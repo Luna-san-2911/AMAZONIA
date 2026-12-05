@@ -98,7 +98,7 @@ def test_wheel_failure_falls_back_without_deleting_existing_prefix(tmp_path):
             p = Path(argv[-1])
             p.mkdir()
             created[p.name] = (3, 11) if "311" in p.name else (3, 12)
-        if "--dry-run" in argv and str(argv[0]).endswith(".amazonia-home/bin/python"):
+        if "--dry-run" in argv and Path(argv[0]) == bootstrap.python_in(tmp_path.resolve() / ".amazonia-home"):
             return SimpleNamespace(returncode=1)
         return SimpleNamespace(returncode=0)
     result = bootstrap.run_bootstrap(
