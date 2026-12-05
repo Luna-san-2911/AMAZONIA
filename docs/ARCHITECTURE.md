@@ -301,3 +301,12 @@ independently configured account per host; knowledge files never control
 SLURM admission or replace signed permissions. No extra agent frameworks,
 new database, resident Home scheduler or automated GitHub PR publisher
 have been introduced.
+
+On Home, an explicit `amazonia projects --refresh` or reviewed Core
+project refresh batches remote status queries and the **existing**, acknowledged
+knowledge transfers by host. Received progress is imported into the local
+Obsidian vault without turning vault Markdown into execution authority.
+The Home ecosystem scorecard aggregates checked campaign, QC and model-turn
+outcomes across registered projects. Its optimization signals highlight
+verified inefficiencies or pending human decisions, not speculative model
+rankings or automatic scientific-method changes.

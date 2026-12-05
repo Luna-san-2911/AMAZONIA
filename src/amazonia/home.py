@@ -191,23 +191,76 @@ class Home:
         return row
 
     def projects(self, *, refresh=False):
-        """Read local receipts; optionally reconcile live state over SSH."""
+        """Read cached owners; explicit refresh collects bounded status and notes."""
         items = self.store.items("autonomous_home_projects")
         if refresh:
+            by_host = {}
             for row in items:
+                if row["status"] in {"dispatch_intent", "dispatch_uncertain"}:
+                    continue  # Never infer a successful deployment from an intent.
                 try:
                     current = self.remote_factory(self.host(row["host"])).request(
                         "project_status", project=row["id"])
                     self.store.put("autonomous_home_status", row["id"], current)
+                    by_host.setdefault(row["host"], set()).add(row["id"])
                     if current.get("status") in {"completed", "cancelled", "failed"}:
                         row["status"] = current["status"]
                         self.store.put("autonomous_home_projects", row["id"], row)
                 except (Blocked, OSError):
                     self.store.put("autonomous_home_warnings", row["id"],
                                    {"status": "remote_unavailable_or_requires_reconciliation"})
+            # The existing outbox/ack exchange, not Obsidian files, controls
+            # deduplication. Group project IDs by host to avoid extra SSH calls.
+            for host, projects in sorted(by_host.items()):
+                try:
+                    self.sync(host, allowed_projects=projects)
+                except (Blocked, OSError, ValueError) as exc:
+                    self.store.put("autonomous_home_warnings", "memory-" + host,
+                                   {"status": "knowledge_needs_reconciliation",
+                                    "error_type": type(exc).__name__})
         return [{"id": row["id"], "host": row["host"], "status": row["status"],
                  "last_remote": self.store.get("autonomous_home_status", row["id"], {}),
                  "fingerprint": row["fingerprint"]} for row in items]
+
+    def ecosystem_scorecard(self):
+        """Deterministic cross-project efficiency evidence, no speculative model ratings."""
+        owners = self.projects(refresh=False)
+        states = {}
+        results = {"owners": len(owners), "verified_campaigns": 0,
+                   "technical_complete": 0, "unresolved_science": 0,
+                   "model_turns": 0, "campaign_failures": 0}
+        by_model = {}
+        for item in owners:
+            states[item["status"]] = states.get(item["status"], 0) + 1
+            grant = self.store.get("autonomous_home_projects", item["id"], {}).get("grant", {})
+            model = grant.get("model", "unregistered")
+            current = item["last_remote"]
+            model_data = by_model.setdefault(model, {"projects": 0, "turns": 0,
+                                                      "qc_passed": 0, "accepted": 0})
+            model_data["projects"] += 1
+            model_data["turns"] += current.get("model_turns", 0)
+            results["model_turns"] += current.get("model_turns", 0)
+            if current.get("status") == "waiting_science":
+                results["unresolved_science"] += 1
+            for campaign in current.get("campaigns", []):
+                if campaign.get("status") == "technical_complete":
+                    results["technical_complete"] += 1
+                elif campaign.get("status") in {"failed", "blocked"}:
+                    results["campaign_failures"] += 1
+                model_data["qc_passed"] += int(campaign.get("qc_passed") is True)
+                model_data["accepted"] += int(campaign.get("accepted") is True)
+                results["verified_campaigns"] += int(campaign.get("accepted") is True)
+        observations = []
+        if results["campaign_failures"]:
+            observations.append("Review failed campaign receipts and recovery cost")
+        if results["unresolved_science"]:
+            observations.append("Researcher biological decision required")
+        if results["technical_complete"] > results["verified_campaigns"]:
+            observations.append("Reconcile independent scientific QC and acceptance")
+        return {"source": "cached explicitly refreshed Remote receipts",
+                "states": states, "measurements": results, "by_model": by_model,
+                "optimization_signals": observations,
+                "limitation": "Outcomes are not controlled model benchmarks; no model ranking or scientific verdict"}
 
     def sync(self, host_id: str, *, allowed_projects: set[str]):
         remote = self.remote_factory(self.host(host_id))

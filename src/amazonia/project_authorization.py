@@ -21,7 +21,8 @@ FORBIDDEN = {"bash", "sh", "zsh", "fish", "sudo", "su", "rm", "rmdir",
              "scp", "ssh", "srun", "sbatch", "salloc", "scancel", "curl",
              "wget", "chmod", "chown", "git", "docker", "apptainer"}
 TERMINAL = {"completed", "cancelled", "failed"}
-ACTIVE = {"authorized", "running", "waiting", "waiting_science", "paused", "unresolved"}
+ACTIVE = {"authorized", "running", "waiting", "waiting_science", "paused",
+          "unresolved", "dispatch_intent", "dispatch_uncertain"}
 
 
 def _positive(value, name, upper):

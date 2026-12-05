@@ -149,3 +149,45 @@ def test_low_risk_improvement_is_local_and_heldout_gated(runtime):
     from amazonia.learning import scoped_instincts
     assert scoped_instincts(store, grant.id, "code", "unexpected test failure")
     assert not scoped_instincts(store, "", "code", "unexpected test failure")
+
+
+def test_home_refresh_harvests_remote_knowledge_without_agent_or_new_approval(tmp_path):
+    from dataclasses import asdict
+    from amazonia.home import Home
+    from amazonia.remote_transport import Host
+    calls = []
+    class FakeRemote:
+        def request(self, operation, **payload):
+            calls.append((operation, payload))
+            if operation == "project_status":
+                return {"status": "waiting", "model_turns": 3,
+                        "campaigns": [{"id": "c1", "status": "technical_complete",
+                                       "qc_passed": True, "accepted": False}]}
+            if operation == "knowledge":
+                assert payload["projects"] == ["blueberry"]
+                return [{"id": "k-progress", "project": "blueberry", "source": "testhost",
+                         "text": "The remote project completed a computational milestone.",
+                         "outcome": "observed"}]
+            if operation == "ack":
+                return {"acknowledged": payload["receipt"]["id"]}
+            raise AssertionError(operation)
+    home = Home(tmp_path / "state", tmp_path / "vault",
+                remote_factory=lambda host: FakeRemote())
+    host = Host(id="testhost", ssh_alias="testhost",
+                root="/authorized/hpc", revision="a" * 40)
+    home.store.put("hosts", "testhost", {"host": asdict(host)})
+    home.store.put("autonomous_home_projects", "blueberry",
+                   {"id": "blueberry", "host": "testhost",
+                    "fingerprint": "a" * 64, "status": "authorized",
+                    "grant": {"model": "ollama-local:test"}})
+    assert home.projects(refresh=False)[0]["last_remote"] == {}
+    assert not calls
+    refreshed = home.projects(refresh=True)
+    assert refreshed[0]["last_remote"]["model_turns"] == 3
+    assert [op for op, _ in calls] == ["project_status", "knowledge", "ack"]
+    note = tmp_path / "vault" / "Projects" / "blueberry" / "Observations" / "k-progress.md"
+    assert note.is_file()
+    fleet = home.ecosystem_scorecard()
+    assert fleet["measurements"]["model_turns"] == 3
+    assert fleet["by_model"]["ollama-local:test"]["qc_passed"] == 1
+    assert "Reconcile independent scientific QC and acceptance" in fleet["optimization_signals"]

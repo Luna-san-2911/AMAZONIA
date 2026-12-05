@@ -37,7 +37,8 @@ def create_tools(home, actions, session):
             return recent_activity(home.store, limit=limit)
         if scope == "evolution":
             return {"due": due_policies(home.store), "evidence": evidence_index(home.store),
-                    "limitation": "No unattended evolution scheduler or automatic release is enabled."}
+                    "autonomous_ecosystem": home.ecosystem_scorecard(),
+                    "limitation": "Project-local evaluated instincts are autonomous; code release and scientific decisions remain operator-controlled."}
         if not host:
             raise ValueError("Registered host ID is required for remote inspection")
         remote = home.remote_factory(home.host(ident(host)))
