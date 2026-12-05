@@ -1,0 +1,1 @@
+Check organism, ploidy, data type, software version and methodological assumptions. Distinguish evidence from interpretation. Report conflicting sources, limitations and the next discriminating test when justified.

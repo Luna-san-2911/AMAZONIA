@@ -110,6 +110,27 @@ def describe(record: dict) -> str:
                  "Approved preflight tests: " + json.dumps(payload.get("preflight_tests", []))[:1500],
                  "Max automatic sandbox repairs: {}".format(payload.get("max_preflight_repairs", 1)),
                  "Egin traces stay local; no automatic transcript export."]
+    elif action == "learn_instinct":
+        rows += [f"Operation: {payload['operation']}; role: {payload['role']}",
+                 f"Scope: {payload['project'] or 'GLOBAL (explicitly generalized feedback)'}",
+                 f"Name: {payload['name']}; prior: {payload['expected_revision'] or 'new'}"]
+        if payload["operation"] == "record":
+            rows += [f"Trigger: {payload['trigger']}", f"Behavior: {payload['action']}",
+                     f"Source: {payload['source']}; evidence: {payload['evidence']}"]
+        rows.append("Advisory learning only; cannot change permissions or scientific QC.")
+    elif action == "prepare_learning_update":
+        rows += [f"Repository: {payload['repository']}", f"Asset: {payload['path']}",
+                 f"Baseline digest: {payload['expected_baseline']}",
+                 "Creates one local candidate file in an isolated worktree; no activation or upload.",
+                 "Review the complete replacement Markdown with details before approval."]
+    elif action == "evaluate_learning_update":
+        rows += [f"Update: {payload['update']}", f"Model: {payload['model']}",
+                 f"Walltime: {payload['timeout']} seconds; at most {4 * len(payload['cases'])} model steps",
+                 "Paired synthetic evaluation. Review the complete independent expected answers with details.",
+                 "No real tools, HPC effects, monetary ceiling guarantee or scientific acceptance."]
+    elif action == "control_learning_update":
+        rows += [f"Update: {payload['update']}", f"Operation: {payload['operation']}",
+                 "Local advisory asset overlay only; no Git push or permission changes."]
     elif action == "set_evolution_enabled":
         rows += [f"Immutable policy ID: {payload['policy_id']}",
                  "Future experiments: " + ("RESUME" if payload["enabled"] else "PAUSE"),

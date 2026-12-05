@@ -80,13 +80,15 @@ def publish_worktree(store: Store, key: str, title: str, body: str,
     if not rec:
         raise Blocked("Unknown worktree")
     root = Path(rec["path"]).resolve(strict=True)
-    with store.transaction("git-" + digest(rec["project"])[:24]):
+    with store.transaction("git-" + digest(rec["project"])[:24]), store.transaction("worktree-" + digest(key)[:24]):
         if git(root, "symbolic-ref", "--short", "HEAD") != rec["branch"]:
             raise Blocked("Unexpected branch")
         # The preview stages files, after which digest binds the exact contents.
         current = git(root, "diff", "--cached", "--binary")
         if not current or digest(current) != expected_diff:
             raise Blocked("Staged diff changed or empty; re-review")
+        from .learning_assets import check_publishable
+        check_publishable(store, rec)
         origin = git(root, "remote", "get-url", "origin")
         if not re.fullmatch(r"(https://github\.com/|git@github\.com:)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", origin):
             raise Blocked("Expected a GitHub origin")
@@ -124,12 +126,19 @@ def preview_worktree(store: Store, key: str):
     if not rec:
         raise Blocked("Unknown worktree")
     root = Path(rec["path"]).resolve(strict=True)
-    with store.transaction("git-" + digest(rec["project"])[:24]):
+    with store.transaction("git-" + digest(rec["project"])[:24]), store.transaction("worktree-" + digest(key)[:24]):
         git(root, "add", "--all")
         diff = git(root, "diff", "--cached", "--binary")
         if len(diff) > 100_000:
             raise Blocked("Diff too large for safe chat review; inspect manually")
-        return {"worktree": key, "digest": digest(diff), "diff": diff}
+        result = {"worktree": key, "digest": digest(diff), "diff": diff}
+        if rec.get("learning_update"):
+            receipt = store.get("learning_evaluations", rec["learning_update"], {})
+            result["learning"] = {"update": rec["learning_update"],
+                                  "paired_evaluation_passed": receipt.get("passed", False),
+                                  "candidate_sha256": receipt.get("candidate_sha256", ""),
+                                  "case_digest": receipt.get("case_digest", "")}
+        return result
 
 
 def test_worktree(store: Store, key: str, argv: list[str], timeout: int = 300):

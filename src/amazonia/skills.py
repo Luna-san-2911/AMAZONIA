@@ -3,11 +3,66 @@ from importlib.resources import files
 from .storage import Store, ident, Blocked
 
 
-def skill(name: str) -> str:
-    path = files("amazonia").joinpath("skills", ident(name), "SKILL.md")
+def asset_path(kind: str, name: str) -> str:
+    name = ident(name)
+    if kind == "role" and name in {"core", "code", "scout"}:
+        return "src/amazonia/roles/" + name + ".md"
+    if kind == "skill" and name in available_skills():
+        return "src/amazonia/skills/" + name + "/SKILL.md"
+    raise Blocked("Unknown packaged skill or role")
+
+
+def packaged_asset(kind: str, name: str) -> str:
+    relative = asset_path(kind, name).removeprefix("src/amazonia/")
+    path = files("amazonia").joinpath(*relative.split("/"))
     if not path.is_file():
-        raise Blocked("Unknown packaged skill")
+        raise Blocked("Packaged guidance missing")
     return path.read_text(encoding="utf-8")
+
+
+def effective_asset(store, kind: str, name: str) -> str:
+    baseline = packaged_asset(kind, name)
+    if store is None:
+        return baseline
+    from .learning_assets import effective_asset as overlay
+    return overlay(store, kind, name, baseline)
+
+
+def skill(name: str, store=None) -> str:
+    return effective_asset(store, "skill", name)
+
+
+def code_guidance(store, selected, project, objective):
+    """Bind selected skill revisions and scoped behavior to the approved task."""
+    from .learning import guidance
+    from .storage import canonical
+    if (not isinstance(selected, list) or len(selected) > 5
+            or any(not isinstance(name, str) for name in selected)):
+        raise ValueError("Select at most five relevant skills")
+    text = "\n\n".join(skill(name, store) for name in selected)
+    if "visualization" in selected:
+        text += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
+    snapshot = (guidance(store, "code", project, objective) + "\n\n" + text).strip()
+    if len(snapshot) > 16000 or len(snapshot) + len(objective) > 38000:
+        raise Blocked("Coding guidance exceeds context budget; select fewer skills")
+    return snapshot
+
+
+def freeze_remote_guidance(store, project, steps, context):
+    """Pin the exact selected skill and role guidance separately for each code step."""
+    result = []
+    for original in steps:
+        step = dict(original)
+        if step.get("agent_guidance"):
+            raise Blocked("Do not supply a prebuilt code-step guidance snapshot")
+        if step.get("kind") == "code":
+            snapshot = code_guidance(store, step.get("agent_skills", []),
+                                     project, step["agent_objective"])
+            if len(snapshot) > 16000 or len(snapshot) + len(context) + len(step["agent_objective"]) > 38000:
+                raise Blocked("Code-step guidance exceeds context budget; select fewer skills")
+            step["agent_guidance"] = snapshot
+        result.append(step)
+    return result
 
 
 def preferences(store: Store):

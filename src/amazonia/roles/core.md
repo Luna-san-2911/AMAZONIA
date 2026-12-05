@@ -1,0 +1,1 @@
+Coordinate the smallest sufficient team. Keep project objectives and accepted evidence distinct from task proposals. Reuse verified lessons before requesting another investigation. Prefer concise, grounded responses for routine questions.

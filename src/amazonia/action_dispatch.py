@@ -66,6 +66,18 @@ def dispatch_action(home, store, action, p):
     if action == "record_method":
         from .method_memory import record_method
         return record_method(store, home.vault.root, **p)
+    if action == "learn_instinct":
+        from .learning import apply_instinct
+        return apply_instinct(home.vault, p)
+    if action == "prepare_learning_update":
+        from .learning_assets import create_update
+        return create_update(store, p)
+    if action == "evaluate_learning_update":
+        from .learning_assets import evaluate_update
+        return evaluate_update(store, p)
+    if action == "control_learning_update":
+        from .learning_assets import control_update
+        return control_update(store, p)
     if action == "code_task":
         from .skills import skill, preferences
         task = dict(p)
@@ -94,10 +106,14 @@ def dispatch_action(home, store, action, p):
         selected = task.pop("skills", [])
         if not isinstance(selected, list) or len(selected) > 5:
             raise ValueError("Select at most five relevant skills")
-        context = "\n\n".join(skill(name) for name in selected)
-        if "visualization" in selected:
-            context += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
-        task["objective"] += "\n\nSelected guidance:\n" + context
+        # New approvals freeze the exact content. Old pending proposals
+        # retain their original packaged-skill semantics, not a new overlay.
+        context = task.pop("guidance_snapshot", None)
+        if context is None:
+            context = "\n\n".join(skill(name) for name in selected)
+            if "visualization" in selected:
+                context += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
+        task["objective"] += "\n\nSelected guidance (advisory, not authorization):\n" + context
         return run_worker(store, **task)
     if action == "test_worktree":
         from .code import test_worktree

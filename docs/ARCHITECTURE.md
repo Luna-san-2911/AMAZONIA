@@ -217,3 +217,26 @@ silent and require explicit state migration/reconciliation.
 Host-wide capacity includes step allocations, independent QC and source-data
 registration. Controller/successor allocations remain separately charged
 and require cluster-approved total job limits.
+
+## Adaptive learning and orchestration
+
+Reuse the existing project-memory receipts as the observation boundary. Core
+drafts an instinct proposal during a normal turn or its continuation after a
+trusted action; approval records one scoped, versioned advisory behavior.
+`learning.py` retrieves bounded references and produces Obsidian views using
+the existing managed-view conflict checks. Core's focus resolver is shared with
+project memory; code-task guidance is frozen into the approved proposal; code
+campaigns receive separate bounded, fingerprinted guidance for each code step (legacy contracts omit this field); Scout receives only relevant
+role/project guidance for its evidence review. No remote daemon, extra agent
+framework, or global learning from private project evidence.
+
+`learning_assets.py` uses the existing registered Git worktree and publication
+boundary. Only existing skill Markdown or one of three advisory role profiles
+may be replaced by the dedicated learning-update path. Protected system
+instructions, capability schemas, budgets and scientific acceptance remain in
+code. Evaluation freezes candidate/baseline and human-reviewed answer keys;
+only the real Egin harness runs the synthetic cases, with a no-effect reference
+callback. Local activation is reversible and never mutates package source.
+Publication requires the exact evaluated single-file diff and explicit terminal
+approval. There is no unattended project watcher or automatic model-driven
+promotion in this implementation.

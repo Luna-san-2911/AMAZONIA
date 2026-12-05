@@ -51,8 +51,10 @@ def create_tools(home, actions, session):
         raise ValueError("Unsupported inspection scope")
 
     def read_context(scope: Literal["projects", "active_project", "focus", "brief", "notes", "dossiers",
-                                    "methods", "method", "preferences", "memory_domains", "entire_trail"],
-                     project: str = "", query: str = "") -> dict | list | str:
+                                    "methods", "method", "preferences", "memory_domains", "entire_trail",
+                                    "learning", "instincts"],
+                     project: str = "", query: str = "",
+                     role: Literal["all", "core", "code", "scout"] = "all") -> dict | list | str:
         """Read bounded project notes, past evidence, research, or local preferences."""
         if scope == "projects":
             return home.store.items("projects")
@@ -70,6 +72,16 @@ def create_tools(home, actions, session):
         if scope == "memory_domains":
             from .memory_domains import describe_memory
             return describe_memory(home.store)
+        if scope in {"learning", "instincts"}:
+            from .learning import evidence, scoped_instincts
+            rows = scoped_instincts(home.store, project, role, query,
+                                    limit=16, active_only=scope == "instincts")
+            if scope == "instincts":
+                return rows
+            from .learning_assets import status
+            return {"instincts": rows, "evidence": evidence(home.store, project),
+                    "updates": status(home.store),
+                    "limitation": "Verified recovery does not prove cause or scientific validity."}
         project = ident(project)
         if scope == "brief":
             from .project_memory import brief
@@ -117,14 +129,19 @@ def create_tools(home, actions, session):
             return result
         raise ValueError("Unsupported software scope")
 
-    def skill_library(scope: Literal["list", "read", "reference"],
-                      name: str = "", reference: str = "") -> list[str] | str:
-        """List packaged skills, read a skill, or read its reviewed reference."""
-        from .skills import available_skills, skill_reference
+    def skill_library(scope: Literal["list", "read", "reference", "asset"],
+                      name: str = "", reference: str = "") -> list[str] | str | dict:
+        """Read skills or inspect the exact current skill/role revision for evolution."""
+        from .skills import available_skills, skill_reference, effective_asset
         if scope == "list":
             return available_skills()
         if scope == "read":
-            return skill(name)
+            return skill(name, home.store)
+        if scope == "asset":
+            from .storage import digest
+            content = effective_asset(home.store, reference, name)
+            return {"kind": reference, "name": name, "content": content,
+                    "revision": digest(content)}
         if scope == "reference":
             return skill_reference(name, reference)
         raise ValueError("Unsupported skill operation")
@@ -174,7 +191,10 @@ def create_tools(home, actions, session):
             raise Blocked("No active model for independent review")
         reviewer = EginSession(home.store, "scout-" + uuid.uuid4().hex, selected,
                                SCOUT, [review_evidence])
-        outcome = reviewer.turn(question, timeout=85, max_steps=12)
+        from .learning import guidance
+        outcome = reviewer.turn(question + "\n\n" +
+                                guidance(home.store, "scout", project, question),
+                                timeout=85, max_steps=12)
         return {"review": outcome["text"], "project": project, "dossier_id": dossier_id,
                 "scientifically_validated": False}
 

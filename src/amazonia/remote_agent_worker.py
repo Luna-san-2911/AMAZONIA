@@ -66,10 +66,13 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
             raise Blocked("Code worker input was modified")
     from .project_worker import run_worker
     from .skills import preferences, skill
-    guidance = "\n\n".join(skill(name) for name in step.agent_skills)
-    if "visualization" in step.agent_skills:
-        guidance += "\nUser visualization preferences: " + json.dumps(
-            preferences(store), sort_keys=True)
+    guidance = step.agent_guidance
+    if not guidance:
+        # Only legacy approved campaigns use the original packaged guidance.
+        guidance = "\n\n".join(skill(name) for name in step.agent_skills)
+        if "visualization" in step.agent_skills:
+            guidance += "\nUser visualization preferences: " + json.dumps(
+                preferences(store), sort_keys=True)
     objective = (step.agent_objective + "\n\nApproved source context:\n" + c.context
                  + "\n\n" + guidance + "\n\nInput manifest: "
                  + str(manifest) + "\nDo not alter unapproved scientific contracts.")

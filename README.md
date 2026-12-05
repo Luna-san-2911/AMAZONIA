@@ -111,3 +111,20 @@ Run `amazonia ssh` for a new cluster. Provide its SSH hostname, username and exi
 - [Architecture](docs/ARCHITECTURE.md)
 
 AMAZONIA builds on Egin, ShinkaEvolve, and optional Obsidian and Entire integrations. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+
+## Adaptive learning (ECC-inspired)
+
+AMAZONIA drafts learning proposals from existing verified project observations and
+explicit researcher feedback, during ordinary Core interactions. Approved
+instincts are scoped to a project and role (or explicitly generalized), with
+evidence references, immutable revisions and retirement. No background observer,
+new database, raw-transcript capture, or automatic upload is introduced.
+
+Register a local AMAZONIA checkout as a Git project before evolving an existing
+skill or one of the Core/code/Scout advisory profiles. Candidate edits stay in
+isolated worktrees. A bounded, separately approved paired Egin evaluation checks
+synthetic decisions against reviewed answer keys. Passing candidates can be
+activated locally or rolled back, then previewed and published through the
+existing draft-PR workflow. See [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md).
+After upgrading the tool schema, start a new chat session (e.g.
+`amazonia chat --session adaptive-v1`); existing checkpoints remain intact.

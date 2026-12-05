@@ -150,3 +150,53 @@ independently before unattended evolution can be enabled. In their absence
 AMAZONIA fails closed, without touching the Shinka candidate pipeline or
 automatically promoting code. Do not create self-signed attestation records
 and describe them as independent certification.
+
+## Adaptive learning: observe, draft, evaluate, improve
+
+Inspired by [ECC continuous learning](https://github.com/affaan-m/ECC/tree/main/skills/continuous-learning-v2)
+and [Awesome Harness Engineering](https://github.com/walkinglabs/awesome-harness-engineering).
+AMAZONIA uses the existing project-memory events rather than capturing every
+prompt/tool call into a second store. Candidate instincts are ordinary pending
+proposals, not active instructions. Approval creates a bounded atomic
+trigger/action, role, project, version and evidence digest. Source
+`verified` requires current same-project verification or recovery references;
+`feedback` is explicit researcher-approved guidance, not proof. Support
+counts are not calibrated confidence probabilities. Global scope requires
+explicitly generalized feedback; private project data is not automatically
+promoted. The Obsidian Instincts.md files are managed projections.
+
+### Operator flow
+
+Ask Core to inspect learning evidence for a known project, draft an instinct,
+retire outdated guidance or improve an existing skill or role. The normal
+fingerprint approval flow is used. No approval is needed merely to retrieve
+already approved advisory context. A registered local AMAZONIA checkout must
+match the installed packaged asset before preparing a candidate. Select a
+current asset with `skill_library(scope=asset, reference=skill or role)`.
+Register a general instinct only after reviewing what may be shared.
+
+1. `learn_instinct` records or retires one revision.
+2. `prepare_learning_update` writes one existing Markdown asset in an isolated
+   worktree, leaving the installed package unchanged. The candidate and baseline
+   are fixed before evaluation.
+3. `evaluate_learning_update` requires 3–6 distinct short synthetic prompts and
+   independently reviewed expected answers, including held-out and regression
+   cases. The operator should supply cases independently of candidate authorship.
+   The exact-answer gate requires all candidate cases to pass and at least one
+   held-out improvement over baseline. This is a limited behavioral test, not a
+   statistical reliability estimate or scientific QC. A maximum of two model
+   steps per version/case, 24 overall, and a shared 30–600 second walltime are
+   enforced. Model charges are not hard-capped by this evaluator.
+4. `control_learning_update` activates a passing local overlay or rolls back to
+   its predecessor. If the installed packaged asset changes independently, the packaged revision
+   takes precedence and the learning status marks the stale overlay for reconciliation.
+   No stale override is applied. Existing campaign and coding approvals keep their original snapshots.
+5. `preview_worktree` and `publish_worktree` reuse exact-diff review and GitHub
+   draft-PR publication. The specialized learning worktree is blocked from
+   publication unless its one changed asset is the passing candidate, with
+   no additional or unstaged changes. Never include private evidence or
+   credentials in the replacement text or PR body.
+
+The existing ShinkaEvolve capability remains for bounded program optimization.
+There is no scheduled observer, unrestricted self-modification, automatic
+publication, or autonomous cross-project lifecycle manager in this PR.

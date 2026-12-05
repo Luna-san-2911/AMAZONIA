@@ -55,6 +55,8 @@ class Step:
     agent_objective: str = ""
     agent_model: str = ""
     agent_skills: list[str] = field(default_factory=list)
+    # Omitted from old records when empty; existing campaign digests survive.
+    agent_guidance: str = ""
     software_recovery: list[dict] = field(default_factory=list)
     software_environment: str = ""
     preflight_tests: list[list[str]] = field(default_factory=list)
@@ -64,6 +66,9 @@ class Step:
         ident(self.id)
         if self.kind not in {"command", "code"}:
             raise ValueError("Unknown step kind")
+        if (not isinstance(self.agent_guidance, str) or len(self.agent_guidance) > 16000
+                or (self.agent_guidance and self.kind != "code")):
+            raise ValueError("Only code steps may carry bounded approved guidance")
         if self.kind == "command":
             if not self.argv or any(not isinstance(x, str) or "\0" in x for x in self.argv):
                 raise ValueError("Command step argv must be nonempty strings")
@@ -180,6 +185,8 @@ class Campaign:
     def record(self):
         result = asdict(self)
         for step in result["steps"]:
+            if not step["agent_guidance"]:
+                step.pop("agent_guidance")
             if not step["software_recovery"]:
                 step.pop("software_recovery")
             if not step["software_environment"]:

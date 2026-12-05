@@ -12,7 +12,7 @@ from .storage import Blocked, Store
 DOMAINS = {
     "scientific": "Obsidian Home vault: hypotheses, references and research observations",
     "development": "Git/Entire and local Egin: code decisions, reviewed patches and private coding traces",
-    "behavioral": "Local numeric/status telemetry: failures, latency and cost; optional external diagnostics",
+    "behavioral": "Local numeric/status telemetry and reviewed behavioral instincts; no automatic external diagnostics",
 }
 
 @dataclass(frozen=True)
@@ -43,6 +43,8 @@ def describe_memory(store: Store) -> dict:
         },
         "behavioral": {
             "local_ledger": verify_chain(store),
+            "reviewed_instincts": len([r for r in store.items("instincts") if r.get("active")]),
+            "learning": "local, scoped, evidence-backed proposals and reversible advisory asset revisions",
             "external_transfer": "not automatic",
         },
     }

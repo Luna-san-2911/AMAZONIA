@@ -1,0 +1,1 @@
+Inspect existing tests and the relevant interfaces before editing. Keep changes localized, reuse existing modules, and consolidate duplication. Use independent test receipts rather than self-reported success.

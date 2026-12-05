@@ -103,10 +103,29 @@ def _render(project: str, record: dict) -> str:
 
 def _write_view(vault, project: str, record: dict) -> None:
     """Never overwrite a human-edited file or silently redirect a vault."""
-    target = contained(vault.root, Path("Projects") / project / "_AMAZONIA" / "Status.md")
-    expected = _render(project, record).encode("utf-8")
-    record_id = "status-" + digest(project)[:32]
-    with vault.store.transaction("project-view-" + digest(project)[:20]):
+    write_managed_view(vault, Path("Projects") / project / "_AMAZONIA" / "Status.md",
+                       "status-" + digest(project)[:32],
+                       _render(project, record).encode("utf-8"), project)
+
+
+def write_managed_view(vault, relative, record_id, expected, project):
+    """Shared safe projection for status and learned behavioral guidance."""
+    relative = Path(relative)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise Blocked("Generated view must stay in the vault")
+    location = vault.root
+    for part in relative.parts:
+        location /= part
+        if location.is_symlink():
+            raise Blocked("Generated view cannot follow a symlink")
+        try:
+            if getattr(location.lstat(), "st_file_attributes", 0) & 0x400:
+                raise Blocked("Generated view cannot follow a reparse point")
+        except FileNotFoundError:
+            pass
+    target = contained(vault.root, relative)
+    ident(record_id)
+    with vault.store.transaction("project-view-" + digest(record_id)[:20]):
         prior = vault.store.get("project_memory_views", record_id)
         if target.exists():
             if target.is_symlink() or not target.is_file():
@@ -203,7 +222,6 @@ def track_action(home, proposal: dict) -> dict | None:
     project, scope = selected
     mapping = {
         "register_project": ("project", "registered"),
-        "register_remote_project": ("project", "registered"),
         "register_remote_project": ("project", "registered"),
         "remember": ("decision", "saved"),
         "research_dossier": ("research", "collected"),
@@ -389,6 +407,18 @@ def record_active_project_after_turn(store: Store, session: str, events: list) -
     return confirmed
 
 
+def conversation_project(store, session, request):
+    """One shared explicit-name/focus resolver for memory and learned guidance."""
+    projects = _projects(store)
+    terms = _mentioned_projects(projects, request)
+    if len(terms) == 1:
+        return terms[0]
+    if terms:
+        return ""
+    active = store.get("session_focus", ident(session), {}).get("project")
+    return active if active in projects else ""
+
+
 def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIEF_CHARS) -> tuple[str, dict | None]:
     """Inject only explicit project context or a one-time, compact project index.
 
@@ -404,15 +434,7 @@ def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIE
         raise ValueError("Invalid conversation-memory budget")
     projects = _projects(home.store)
     state = home.store.get("memory_sessions", session, {})
-    terms = _mentioned_projects(projects, request)
-    chosen = terms[0] if len(terms) == 1 else None
-    # Explicit names win. Otherwise the last confirmed conversational focus
-    # provides continuity without parsing "continue"/"resume" or English text.
-    if not chosen and not terms:
-        focus = home.store.get("session_focus", session, {})
-        active = focus.get("project") if isinstance(focus, dict) else None
-        if active in projects:
-            chosen = active
+    chosen = conversation_project(home.store, session, request)
     if chosen:
         snippet = brief(home.store, chosen, limit=limit - 130)
         if not snippet:
