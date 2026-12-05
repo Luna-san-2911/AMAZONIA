@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,6 +27,9 @@ def emit_turn(store: Store, project: str, work: dict, session: str,
     repo = Path(work["path"]).resolve(strict=True)
     if not _enabled(repo) or not _policy(repo).is_file() or _policy(repo).read_text(encoding="utf-8").strip() != "manual":
         raise Blocked("Entire requires enabled local hooks and manual checkpoint push policy")
+    entire = client_command(store.root, "entire")
+    if not entire:
+        raise Blocked("Entire CLI must be explicitly installed on this host")
     state = store.get("egin_sessions", session)
     if (not state or state.get("inflight") or state.get("status") != "done"
             or not isinstance(state.get("messages"), list)):
@@ -45,18 +49,20 @@ def emit_turn(store: Store, project: str, work: dict, session: str,
     atomic_bytes(destination.with_suffix(".meta.json"),
                  canonical({"modified_files": modified, "new_files": new_files,
                             "deleted_files": removed}))
-    entire = client_command(store.root, "entire")
-    if not entire:
-        raise Blocked("Entire CLI must be explicitly installed on this host")
     runner = runner or subprocess.run
     event = {"session_id": session, "session_ref": str(destination),
              "timestamp": datetime.now(timezone.utc).isoformat()}
     env = {key: value for key, value in os.environ.items()
            if not any(word in key.upper() for word in (
                "TOKEN", "API_KEY", "SECRET", "PASSWORD", "CREDENTIAL"))}
+    # A Remote compute job need not activate its Python virtualenv, but Entire
+    # discovers external plugins from PATH. Include the trusted Python bin.
+    env["PATH"] = str(Path(sys.executable).resolve().parent) + os.pathsep + env.get("PATH", "")
     # Agent hooks are intentionally local. Git checkpoints are not pushed by
     # AMAZONIA; only the researcher can explicitly publish them with Entire.
-    for name in ("session-start", "turn-start", "stop"):
+    previous = store.get("entire_capture_receipts", session)
+    hooks = ("turn-start", "stop") if previous else ("session-start", "turn-start", "stop")
+    for name in hooks:
         result = runner([*entire, "hooks", "amazonia", name],
                         input=canonical(event), cwd=repo, env=env,
                         capture_output=True, timeout=30)

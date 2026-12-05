@@ -102,12 +102,15 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                     trace = evidence / ("turn-" + uuid4().hex + ".json")
                     write_json(trace, {"events": response["turn_events"], "stats": response["stats"]})
                     from .entire_capture import emit_turn
+                    capture = "disabled"
                     try:
-                        emit_turn(store, project, work, work["id"])
+                        receipt = emit_turn(store, project, work, work["id"])
+                        capture = receipt["status"]
                     except (Blocked, OSError):
                         # Entire is optional evidence, never reason to replay work.
+                        capture = "needs_reconciliation"
                         store.put("entire_capture_warnings", work["id"],
-                                  {"status": "needs_reconciliation"})
+                                  {"status": capture})
                     checks = []
                     if tests:
                         end = min(deadline, time.monotonic() +
@@ -134,7 +137,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                                   "diff_stat": git(root, "diff", "--stat"),
                                   "preflight": receipt if tests else None,
                                   "scientifically_validated": False,
-                                  "development_capture": "disabled"}
+                                  "development_capture": capture}
                         store.put("worker_runs", work["id"],
                                   {"contract": contract, "status": "completed", "result": result})
                         report_event(store, "code_task", work["id"], status="completed",

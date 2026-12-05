@@ -309,13 +309,15 @@ def _turn_functions(store, grant, config, scheduler):
     from .ecosystem_optimizer import submit_candidate
 
     def inspect_project() -> dict:
-        """Review the current approved objectives, outcomes, budgets, and available operations."""
+        """Review current project evidence and allowlisted operations without touching raw data."""
+        from .learning import evidence
         status = project_status(store, grant.id)
         return {"objective": grant.objective, "method": grant.method,
                 "scope": grant.method_scope, "grant": grant.fingerprint,
                 "status": status, "allowed_commands": grant.permitted_executables,
                 "registered_code": grant.code_projects,
-                "model": grant.model}
+                "model": grant.model,
+                "verified_learning_references": evidence(store, grant.id)[-8:]}
 
     def submit_campaign(steps: list[dict]) -> dict:
         """Submit 1-12 typed SLURM steps within the single project grant."""

@@ -79,10 +79,15 @@ def test_native_egin_checkpoint_capture_is_optin(git_repo, monkeypatch):
     assert len(calls) == 3
     assert all("hooks" in row for row in calls)
     assert all(row[0] == "entire" for row in calls)
+    # Subsequent turns continue the same session; no duplicate session-start.
+    again = emit_turn(store, "code", work, "session1", runner=runner)
+    assert again["status"] == "captured_locally"
+    assert [cmd[-1] for cmd in calls] == [
+        "session-start", "turn-start", "stop", "turn-start", "stop"]
     (git_repo / ".git" / "entire" / "checkpoint-push-policy").write_text("automatic\n")
     with pytest.raises(Blocked, match="manual checkpoint"):
         emit_turn(store, "code", work, "session1", runner=runner)
-    assert len(calls) == 3
+    assert len(calls) == 5
 
 
 def test_entire_checkpoint_path_cannot_escape_repo(git_repo):
