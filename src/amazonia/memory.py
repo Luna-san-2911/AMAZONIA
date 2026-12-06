@@ -94,16 +94,32 @@ class Vault:
             prefix = "Source: " + str(file.relative_to(self.root)) + "\n"
             return (prefix + content)[:limit]
 
-        # A blank project query retrieves only the compact managed status.
-        # Shared knowledge must always be explicitly searched.
+        # Keep existing no-query project continuity without dumping the vault:
+        # current status and at most two latest non-duplicate observations.
+        # Shared knowledge always requires an explicit search.
         if not query.strip():
             if base.name == "Knowledge":
                 return ""
+            selected = []
             status = base / "_AMAZONIA" / "Status.md"
-            if not status.is_file() or status.is_symlink():
-                return ""
-            return ("Source: " + str(status.relative_to(self.root)) + "\n" +
-                    status.read_text(encoding="utf-8"))[:limit]
+            if status.is_file() and not status.is_symlink():
+                selected.append(("Source: " + str(status.relative_to(self.root)) +
+                                 "\n" + status.read_text(encoding="utf-8")[:min(1100, limit // 2)]))
+            observations = base / "Observations"
+            if observations.is_dir():
+                candidates = sorted(
+                    (p for p in observations.glob("*.md") if p.is_file() and
+                     not p.is_symlink() and p.stat().st_size <= 200_000),
+                    key=lambda p: (p.stat().st_mtime_ns, str(p)), reverse=True)
+                for p in candidates:
+                    if len(selected) >= 3:
+                        break
+                    content = p.read_text(encoding="utf-8")
+                    if "Status: duplicate observation" in content:
+                        continue
+                    selected.append("Source: " + str(p.relative_to(self.root)) +
+                                    "\n" + content[:800])
+            return "\n\n".join(selected)[:limit]
 
         terms = set(re.findall(r"[a-z0-9_]{3,}", query.casefold()))
         terms -= {"the", "and", "for", "with", "from", "that", "this"}

@@ -24,7 +24,9 @@ Progressive discovery is measured by **total context and calls per successful
 task**, not the number of tool names. The current read_context(notes) capability
 searches a named project's notes; leaving project blank searches the
 shared Knowledge folder only. Source-labeled excerpts support a second
-path:<vault-relative>.md read when more evidence is necessary. Skills,
+path:<vault-relative>.md read when more evidence is necessary. A blank
+project query returns a bounded current status and the two most recent
+nonduplicate observations, never a vault-wide dump. Skills,
 methods and status remain available through existing bounded discovery
 paths. Native Egin compaction and elision are retained instead of installing
 another context compactor. Stable behavior guidance is delivered once per

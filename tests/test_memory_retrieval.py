@@ -18,7 +18,8 @@ def test_project_search_is_scoped_and_focused(tmp_path):
     assert "Prefer streaming VCF" in home.vault.retrieve("blueberry", "path:" + a["note"])
     with pytest.raises(Blocked, match="outside"):
         home.vault.retrieve("blueberry", "path:Projects/coffee/Observations/note.md")
-    assert home.vault.retrieve("blueberry") == ""  # no random vault dump
+    assert "streaming VCF" in home.vault.retrieve("blueberry")
+    assert "coffee assay" not in home.vault.retrieve("blueberry")
     assert home.vault.recall_shared("private coffee") == ""
 
 

@@ -25,8 +25,9 @@ A bounded lookup through the existing read_context tool supports:
 - read_context(scope="notes", project="blueberry",
   query="path:Projects/blueberry/_AMAZONIA/Status.md"): one source in detail.
 
-A blank project query returns the managed Status view only, rather than
-indiscriminately reading all observations. Searches skip archived/superseded
+A blank project query returns bounded current Status and up to two recent
+nonduplicate source-labeled observations, rather than indiscriminately reading
+all observations. Searches skip archived/superseded
 notes, rank relevant snippets and exclude unrelated hits. Researchers may
 use Obsidian properties and links without requiring Obsidian desktop or a
 second memory database.
