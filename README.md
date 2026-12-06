@@ -51,7 +51,41 @@ For example:
 - "Review the results and check whether they pass scientific QC."
 - "Remember this decision for my blueberry project."
 
-You talk only to AMAZONIA. Core and approved project workers use the same Egin runtime. Core decides how to use its existing capabilities; there is no new keyword router, local execution permission system, or separate local-script runner. A bounded HPC campaign is approved as a whole; its authorized jobs and recoveries run within that contract. Actions outside its scope require separate review. Local research-script execution is deferred.
+You talk only to AMAZONIA. Interactive and approved project contexts use the
+same Egin runtime and one agent identity. It chooses among the existing scoped
+capabilities; there is no keyword router, new permission system or separate
+local-script runner. A bounded HPC campaign is approved as a whole; its authorized jobs and recoveries run within that contract. Actions outside its scope require separate review. Local research-script execution is deferred.
+
+## One agent, progressive context, and dynamic project memory
+
+AMAZONIA is one Egin-based agent, not a collection of permanent specialist
+personas. Separate terminal sessions, independent reviews and approved HPC
+project owners are isolated task contexts of the same agent. Egin manages
+checkpointed conversations, compaction and elision. Its native unrestricted
+file/shell tools remain disabled in AMAZONIA: the existing trusted worktree,
+SSH/SLURM and scientific authorization boundaries must not be bypassed.
+
+The Obsidian-compatible vault is AMAZONIA's reusable project memory. Its
+project status records are updated from verified outcomes; repeated identical
+observations are linked rather than copied. Independently verified *technical*
+recoveries appear in Knowledge/Technical Recoveries.md, with original evidence
+references so another project can investigate reuse without assuming the same
+biological method is valid.
+
+Use the existing context capability for progressive retrieval:
+
+- Notes from one project: read_context(scope="notes", project="blueberry",
+  query="VCF").
+- Shared technical experience only: read_context(scope="notes", query="VCF").
+- One full source: read_context(scope="notes", project="blueberry",
+  query="path:Projects/blueberry/_AMAZONIA/Status.md").
+
+Ordinary questions do not inject the entire vault, reissue unchanged behavioral
+instructions or initiate background LLM calls. Asking for autonomous project
+status refreshes authorized Remote owners and imports their bounded, replay-safe
+memory updates. Researcher-authored notes remain protected; scientific-method
+changes still require explicit researcher approval. Graphify may be used for
+optional local code graph navigation, but is not required or installed.
 
 ## How Obsidian memory works
 
@@ -69,9 +103,9 @@ AMAZONIA_Vault/
             └── Status.md  # generated project progress and evidence references
 ```
 
-**Scientific method reuse:** Scout can independently review an approved literature
-dossier when a method is new, outside its known organism/ploidy scope, or due
-for review. Once the researcher has approved a scoped method and the coding worker has
+**Scientific method reuse:** An optional temporary independent Egin context
+can review an approved literature dossier when a method is new, outside its
+known organism/ploidy scope, or due for review. Once the researcher has approved a scoped method and the coding worker has
 independently passing code tests, Core can reuse its pinned revision without
 searching the same literature again. Method notes remain in Obsidian, not in
 GitHub or Entire. New internet searches require explicit terminal approval;
