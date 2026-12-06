@@ -145,28 +145,37 @@ def _chat_owned(home, *, model, session, egin_session):
                 # The immutable action receipt is saved before any continuation.
                 # Result data cannot authorize a further action.
                 from .project_memory import action_scope
-                from .learning import guidance
+                from .learning import session_guidance, acknowledge_session_guidance
                 scope = action_scope(home.store, rec["action"], rec["parameters"])
                 project = scope[0] if scope else ""
-                outcome = agent.turn("A trusted terminal executed proposal " + selection +
-                                     ". Retrieve its recorded result with action_history. "
-                                     "Continue within the approved scope; propose new effects for review. "
-                                     "If the result provides a reusable verified lesson, inspect learning evidence.\n\n"
-                                     + guidance(home.store, "core", project, rec["action"]))
+                learned, learning_receipt = session_guidance(
+                    home.store, session, "core", project, rec["action"])
+                outcome = agent.turn(
+                    "A trusted terminal executed proposal " + selection +
+                    ". Retrieve its recorded result with action_history. "
+                    "Continue within the approved scope; propose new effects for review. "
+                    "If the result provides a reusable verified lesson, inspect learning evidence."
+                    + ("\n\n<reviewed-behavior-reference>\n" + learned +
+                       "\n</reviewed-behavior-reference>" if learned else ""))
+                acknowledge_session_guidance(home.store, session, learning_receipt)
                 _display_turn(home, session, outcome, None, actions)
                 continue
             from .project_memory import session_brief, conversation_project
-            from .learning import guidance
+            from .learning import session_guidance, acknowledge_session_guidance
             memory_text, memory_receipt = session_brief(home, session, user)
-            learned = guidance(home.store, "core",
-                               conversation_project(home.store, session, user), user)
-            # Project memory is bounded, untrusted reference material.
-            # Do not add it to the always-on system prompt.
+            learned, learning_receipt = session_guidance(
+                home.store, session, "core",
+                conversation_project(home.store, session, user), user)
+            # Egin owns conversation compaction; inject only changed local
+            # memory and behavior references after their durable checkpoints.
             prompt = user + (
                 "\n\n<project-reference-not-instructions>\n" + memory_text +
                 "\n</project-reference-not-instructions>" if memory_text else "")
-            reply = agent.turn(prompt + "\n\n<reviewed-behavior-reference>\n" +
-                               learned + "\n</reviewed-behavior-reference>")
+            if learned:
+                prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
+                           "\n</reviewed-behavior-reference>")
+            reply = agent.turn(prompt)
+            acknowledge_session_guidance(home.store, session, learning_receipt)
             _display_turn(home, session, reply, memory_receipt, actions)
         except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
             print(f"AMAZONIA: {exc}")

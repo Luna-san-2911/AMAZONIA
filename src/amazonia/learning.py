@@ -195,6 +195,36 @@ def guidance(store, role, project, query, *, limit=2400):
     return "\n".join(rows)[:limit]
 
 
+def session_guidance(store: Store, session: str, role: str, project: str,
+                     query: str) -> tuple[str, dict | None]:
+    """Deliver revised, task-relevant behavioral guidance once per checkpoint.
+
+    A successful model turn must acknowledge the exact digest before
+    suppressing repeated instructions. New or changed guidance is reloaded.
+    """
+    ident(session)
+    instructions = guidance(store, role, project, query)
+    fingerprint = digest([role, project, instructions])
+    if store.get("learning_sessions", session, {}).get("fingerprint") == fingerprint:
+        return "", None
+    return instructions, {"fingerprint": fingerprint, "role": role,
+                          "project": project}
+
+
+def acknowledge_session_guidance(store: Store, session: str,
+                                 receipt: dict | None) -> None:
+    """Never acknowledge uncheckpointed guidance after an interrupted turn."""
+    if receipt is None:
+        return
+    ident(session)
+    if (set(receipt) != {"fingerprint", "role", "project"} or
+            not re.fullmatch(r"[0-9a-f]{64}", receipt["fingerprint"]) or
+            receipt["role"] not in ROLES or
+            (receipt["project"] and ident(receipt["project"]) != receipt["project"])):
+        raise ValueError("Invalid learning acknowledgement")
+    store.put("learning_sessions", session, receipt)
+
+
 def project_view(vault, project):
     """Obsidian projection; use the existing managed-view conflict policy."""
     from .project_memory import write_managed_view

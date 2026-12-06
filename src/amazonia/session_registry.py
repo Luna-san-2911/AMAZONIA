@@ -82,6 +82,12 @@ def _egin_id(store: Store, session: str) -> str:
     return "chat-" + digest(["AMAZONIA", "interactive", session])[:40]
 
 
+def _claimed_by_another_session(store: Store, internal: str, session: str) -> bool:
+    """Reject metadata aliases; process locks alone cannot protect alias IDs."""
+    return any(row.get("session") != session and row.get("egin_id") == internal
+               for row in store.items("interactive_sessions"))
+
+
 @contextlib.contextmanager
 def open_interactive(store: Store, session: str, model: str) -> Iterator[str]:
     """Register and exclusively own a chat until its CLI returns or crashes.
@@ -105,8 +111,14 @@ def open_interactive(store: Store, session: str, model: str) -> Iterator[str]:
             internal = ident(current["egin_id"])
         else:
             internal = _egin_id(store, session)
+            if _claimed_by_another_session(store, internal, session):
+                # An unregistered legacy checkpoint may belong to another
+                # interactive session. New sessions always get fresh namespaces.
+                internal = "chat-" + digest(["AMAZONIA", "interactive", session])[:40]
             current = {"session": session, "egin_id": internal, "model": model,
                        "created_at": time.time(), "opens": 0}
+        if _claimed_by_another_session(store, internal, session):
+            raise Blocked("Interactive sessions cannot share an Egin checkpoint")
         # All metadata writes are atomic and this particular session is
         # already exclusively locked. There is no shared global session lock.
         current["opens"] += 1

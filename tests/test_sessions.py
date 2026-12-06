@@ -106,3 +106,23 @@ def test_session_generator_and_cli_registry_have_no_model_or_remote_side_effects
                                          "--session", "plotting"])
         assert main() == 0
         assert '"active": true' in capsys.readouterr().out.lower()
+
+
+def test_legacy_checkpoint_alias_isolated_without_reusing_another_session(tmp_path):
+    store = Store(tmp_path)
+    store.put("egin_sessions", "legacy", {"binding": "old", "status": "done"})
+    store.put("interactive_sessions", "another", {
+        "session": "another", "egin_id": "legacy", "model": "ollama-local:first",
+        "opens": 1, "created_at": 1.0,
+    })
+    with open_interactive(store, "legacy", "ollama-local:first") as independent:
+        assert independent != "legacy"
+        assert independent.startswith("chat-")
+    assert store.get("egin_sessions", "legacy")["binding"] == "old"
+    store.put("interactive_sessions", "legacy", {
+        "session": "legacy", "egin_id": "legacy", "model": "ollama-local:first",
+        "opens": 1, "created_at": 1.0,
+    })
+    with pytest.raises(Blocked, match="cannot share"):
+        with open_interactive(store, "legacy", "ollama-local:first"):
+            pytest.fail("Previously saved alias must not be silently reused")
