@@ -165,3 +165,16 @@ def test_native_egin_counters_are_used_without_inventing_tokens():
                                                  "output_tokens": 15}) == {
         "input_tokens": 30, "output_tokens": 15}
     assert _usage_deltas({}, {"not_a_counter": 100}) == {}
+
+
+def test_failed_learning_acknowledgement_does_not_replay_a_successful_turn(
+        tmp_path, monkeypatch, capsys):
+    from amazonia.chat import _acknowledge_behavior
+    home = Home(tmp_path / "state", tmp_path / "vault")
+
+    def unavailable(*_):
+        raise Blocked("Storage temporarily unavailable")
+
+    monkeypatch.setattr("amazonia.learning.acknowledge_session_guidance", unavailable)
+    _acknowledge_behavior(home, "blueberry", {"fingerprint": "a" * 64})
+    assert "pending reconciliation" in capsys.readouterr().out

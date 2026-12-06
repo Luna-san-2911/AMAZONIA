@@ -42,7 +42,7 @@ class Vault:
                     raise Blocked("Previously consolidated knowledge requires reconciliation")
                 alternate = (header +
                              "Status: duplicate observation; not a scientific fact.\n\n"
-                             "Duplicate of: [[" + str(earlier["note"]).removesuffix(".md") +
+                             "Duplicate of: [[" + str(earlier["note"]).replace("\\", "/").removesuffix(".md") +
                              "]]\n").encode("utf-8")
             receipt = self.store.get("memory_receipts", key)
             if receipt:
@@ -56,11 +56,11 @@ class Vault:
                 raise Blocked("Memory note conflict")
             if not note.exists():
                 atomic_bytes(note, alternate)
-            receipt = {"id": key, "digest": payload, "note": str(relative)}
+            receipt = {"id": key, "digest": payload, "note": relative.as_posix()}
             self.store.put("memory_receipts", key, receipt)
             if not earlier:
                 self.store.put("memory_content_index", content_key,
-                               {"id": key, "note": str(relative)})
+                               {"id": key, "note": relative.as_posix()})
             return receipt
 
     def _search(self, base: Path, query: str, limit: int) -> str:
@@ -75,7 +75,7 @@ class Vault:
         if type(limit) is not int or not 100 <= limit <= 12000:
             raise ValueError("Invalid memory response limit")
         if query.startswith("path:"):
-            name = query[5:].strip()
+            name = query[5:].strip().replace("\\", "/")
             relative = PurePosixPath(name)
             if (not name or relative.is_absolute() or
                     any(part in {".", ".."} or "\\" in part or ":" in part
@@ -91,7 +91,7 @@ class Vault:
             if file.stat().st_size > 200_000:
                 raise Blocked("Memory source exceeds safe reading size")
             content = file.read_text(encoding="utf-8")
-            prefix = "Source: " + str(file.relative_to(self.root)) + "\n"
+            prefix = "Source: " + file.relative_to(self.root).as_posix() + "\n"
             return (prefix + content)[:limit]
 
         # Keep existing no-query project continuity without dumping the vault:
@@ -103,7 +103,7 @@ class Vault:
             selected = []
             status = base / "_AMAZONIA" / "Status.md"
             if status.is_file() and not status.is_symlink():
-                selected.append(("Source: " + str(status.relative_to(self.root)) +
+                selected.append(("Source: " + status.relative_to(self.root).as_posix() +
                                  "\n" + status.read_text(encoding="utf-8")[:min(1100, limit // 2)]))
             observations = base / "Observations"
             if observations.is_dir():
@@ -117,7 +117,7 @@ class Vault:
                     content = p.read_text(encoding="utf-8")
                     if "Status: duplicate observation" in content:
                         continue
-                    selected.append("Source: " + str(p.relative_to(self.root)) +
+                    selected.append("Source: " + p.relative_to(self.root).as_posix() +
                                     "\n" + content[:800])
             return "\n\n".join(selected)[:limit]
 
@@ -136,7 +136,7 @@ class Vault:
             front = content[:600].casefold()
             if "status: archived" in front or "status: superseded" in front:
                 continue
-            label = str(path.relative_to(self.root))
+            label = path.relative_to(self.root).as_posix()
             matches = sum(term in content.casefold() for term in terms)
             score = matches + 4 * sum(term in label.casefold() for term in terms)
             if score <= 0:

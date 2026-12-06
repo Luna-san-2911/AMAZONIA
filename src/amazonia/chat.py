@@ -31,6 +31,15 @@ Keep scientific Obsidian memory, Entire development history, and telemetry separ
 """
 
 
+def _acknowledge_behavior(home, session, receipt):
+    """Optional learning index failure never discards a completed Egin response."""
+    from .learning import acknowledge_session_guidance
+    try:
+        acknowledge_session_guidance(home.store, session, receipt)
+    except (Blocked, OSError, ValueError):
+        print("AMAZONIA: behavioral-context receipt pending reconciliation.")
+
+
 def _display_turn(home, session, reply, memory_receipt, actions):
     from .forest import green
     from .presentation import describe
@@ -145,7 +154,7 @@ def _chat_owned(home, *, model, session, egin_session):
                 # The immutable action receipt is saved before any continuation.
                 # Result data cannot authorize a further action.
                 from .project_memory import action_scope
-                from .learning import session_guidance, acknowledge_session_guidance
+                from .learning import session_guidance
                 scope = action_scope(home.store, rec["action"], rec["parameters"])
                 project = scope[0] if scope else ""
                 learned, learning_receipt = session_guidance(
@@ -157,11 +166,11 @@ def _chat_owned(home, *, model, session, egin_session):
                     "If the result provides a reusable verified lesson, inspect learning evidence."
                     + ("\n\n<reviewed-behavior-reference>\n" + learned +
                        "\n</reviewed-behavior-reference>" if learned else ""))
-                acknowledge_session_guidance(home.store, session, learning_receipt)
+                _acknowledge_behavior(home, session, learning_receipt)
                 _display_turn(home, session, outcome, None, actions)
                 continue
             from .project_memory import session_brief, conversation_project
-            from .learning import session_guidance, acknowledge_session_guidance
+            from .learning import session_guidance
             memory_text, memory_receipt = session_brief(home, session, user)
             learned, learning_receipt = session_guidance(
                 home.store, session, "core",
@@ -175,7 +184,7 @@ def _chat_owned(home, *, model, session, egin_session):
                 prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
                            "\n</reviewed-behavior-reference>")
             reply = agent.turn(prompt)
-            acknowledge_session_guidance(home.store, session, learning_receipt)
+            _acknowledge_behavior(home, session, learning_receipt)
             _display_turn(home, session, reply, memory_receipt, actions)
         except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
             print(f"AMAZONIA: {exc}")

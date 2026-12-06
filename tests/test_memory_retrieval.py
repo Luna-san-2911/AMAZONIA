@@ -101,3 +101,12 @@ def test_duplicate_remote_observations_keep_receipts_but_not_duplicate_contents(
     assert home.vault.retrieve("blueberry", "identical").count("Repeated identical") == 1
     with pytest.raises(Blocked):
         home.vault.import_update({**first, "text": "conflicting content"})
+
+
+def test_note_sources_are_portable_posix_paths(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    note = home.remember("blueberry", "A verified local decision from the researcher.")
+    assert "\\" not in note["note"]
+    result = home.vault.retrieve("blueberry", "path:" + note["note"])
+    assert "verified local decision" in result
+    assert "Source: Projects/blueberry/" in result
