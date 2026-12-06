@@ -26,7 +26,7 @@ def setup(tmp_path):
     git(root, "init", "-b", "main")
     git(root, "config", "user.email", "test@example.org")
     git(root, "config", "user.name", "Learning test")
-    path = "src/amazonia/roles/code.md"
+    path = "src/amazonia/agent/skills/github-development/references/coding.md"
     baseline = packaged_asset("role", "code")
     target = root / path
     target.parent.mkdir(parents=True)

@@ -171,12 +171,12 @@ def test_removed_setup_shortcuts_and_new_ssh_cli(monkeypatch):
 def test_hpc_only_architecture_does_not_expose_local_execution(monkeypatch):
     import importlib.util
     from amazonia.actions import ACTIONS
-    from amazonia.chat import SYSTEM
+    from amazonia.skills import AGENT
 
     assert "run_local_script" not in ACTIONS
     assert "run_local_r" not in ACTIONS
     assert importlib.util.find_spec("amazonia.local_scripts") is None
-    assert "remote HPC" in SYSTEM
+    assert "remote HPC" in AGENT.joinpath("instructions.md").read_text(encoding="utf-8")
 
     monkeypatch.setattr(sys, "argv", ["amazonia", "chat"])
     parsed = cli.parse()

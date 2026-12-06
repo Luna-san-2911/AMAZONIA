@@ -6,20 +6,24 @@ The caller owns authorization, callback scope, scientific QC, and promotion.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
 import tempfile
 import time
+import tomllib
 import uuid
 from pathlib import Path
 
+from .skills import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
+PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
 MAX_TRACE = 16_000_000
 
 
@@ -32,19 +36,12 @@ def model_settings(selection):
     credential = "ollama-local" if provider == "ollama-local" else read_credential(provider)
     if not credential:
         raise Blocked("Configure " + KEYS[provider] + " with amazonia setup")
-    return {
-        "model": model, "provider": "anthropic" if provider == "anthropic" else "openai",
-        "base_url": endpoints[provider],
-        "api_key_env": "AMAZONIA_EGIN_MODEL_KEY",
-        "tool_style": "external", "web": "off", "mcp_tools": "listed",
-        "sandbox": "local", "network": [], "approval": "never",
-        "profile": False, "review": False, "helper": False, "ask": False,
-        "planning": False, "index": False, "memory_max": 0,
-        "batching": False, "compaction": True, "elision": True,
-        "summarisation": False, "context_limit": 32768, "context_focus": 32768,
-        "tool_output_max": 20000, "max_turns": 1000000, "max_cost": 0.0,
-        "bash_background": False, "vision": False,
-    }, {"AMAZONIA_EGIN_MODEL_KEY": credential}
+    settings = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
+    if settings.get("tool_style") != "external":
+        raise Blocked("AMAZONIA requires Egin external-tools-only mode")
+    settings.update(model=model, provider="anthropic" if provider == "anthropic" else "openai",
+                    base_url=endpoints[provider])
+    return settings, {"AMAZONIA_EGIN_MODEL_KEY": credential}
 
 
 def verified_binary(store=None):
@@ -69,15 +66,13 @@ def _toml(values):
                    for key, value in values.items())
 
 
-def _agent_folder(directory, settings, instructions, url):
+def _agent_folder(directory, settings, instructions):
     (directory / "workspace").mkdir()
     (directory / "connections").mkdir()
     (directory / "agent.toml").write_text(_toml(settings), encoding="utf-8")
     (directory / "instructions.md").write_text(instructions, encoding="utf-8")
-    (directory / "connections" / "amazonia.toml").write_text(
-        'url = ' + json.dumps(url) + '\n'
-        '[headers]\nAuthorization = "Bearer ${AMAZONIA_EGIN_BRIDGE_TOKEN}"\n',
-        encoding="utf-8")
+    (directory / "connections" / "amazonia.toml").write_bytes(
+        AGENT.joinpath("connections", "amazonia.toml").read_bytes())
 
 
 def _parse_step(response):
@@ -116,6 +111,24 @@ def _usage_deltas(previous, current):
     return metrics
 
 
+def _upgrade_home_prompt(state, identity, specs, instructions, binding):
+    """Migrate a settled PR #33 chat only when its entire old binding verifies."""
+    if state.get("status") != "done" or state.get("inflight") or not state.get("messages"):
+        return False
+    first = state["messages"][0]
+    if first.get("role") != "system" or not isinstance(first.get("content"), str):
+        return False
+    prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
+    old = prompt + "\n"
+    if (not separator or hashlib.sha256(old.encode()).hexdigest() != PR33_HOME_PROMPT_SHA256
+            or digest([*identity, old, specs]) != state.get("binding")):
+        return False
+    state["previous_definition"] = {"binding": state["binding"], "system_message": first}
+    state["messages"][0] = {**first, "content": instructions + separator + environment}
+    state["binding"] = binding
+    return True
+
+
 class EginSession:
     """One durable reasoning session, with an exclusive owner and bounded turns.
 
@@ -126,7 +139,10 @@ class EginSession:
     def __init__(self, store: Store, session: str, selection: str, instructions: str,
                  functions, *, runner=run):
         self.store, self.session = store, ident(session)
-        self.selection, self.instructions = selection, instructions
+        self.selection = selection
+        self.home_chat = not instructions.strip()
+        base = AGENT.joinpath("instructions.md").read_text(encoding="utf-8").strip()
+        self.instructions = base + ("\n\n" + instructions.strip() if instructions.strip() else "")
         self.functions, self.runner = tuple(functions), runner
 
     def turn(self, message, *, timeout=600, max_steps=30):
@@ -140,15 +156,18 @@ class EginSession:
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
         caps = Capabilities(self.functions)
-        binding = digest([EGIN_REVISION, binary_sha, self.selection, settings,
-                          self.instructions, caps.specs])
+        identity = [EGIN_REVISION, binary_sha, self.selection, settings]
+        binding = digest([*identity, self.instructions, caps.specs])
         with self.store.transaction("egin-" + digest(self.session)[:32]):
             state = self.store.get("egin_sessions", self.session)
             if state is None:
                 state = {"binding": binding, "id": uuid.uuid4().hex, "status": "idle",
                          "messages": [], "events": [], "stats": {}, "inflight": False}
             if state.get("binding") != binding:
-                raise Blocked("Egin session binding changed; start a new session")
+                if not self.home_chat or not _upgrade_home_prompt(
+                        state, identity, caps.specs, self.instructions, binding):
+                    raise Blocked("Egin session binding changed; reconcile with the pinned version "
+                                  "or start a new session")
             if state.get("inflight"):
                 raise Blocked("Interrupted Egin step requires reconciliation; never replay blindly")
             baseline_stats = state.get("stats", {})
@@ -164,11 +183,11 @@ class EginSession:
                 self.store.put("egin_sessions", self.session, state)
             with bridge(caps) as (url, token), tempfile.TemporaryDirectory(prefix="amazonia-egin-") as tmp:
                 directory = Path(tmp)
-                _agent_folder(directory, settings, self.instructions, url)
+                _agent_folder(directory, settings, self.instructions)
                 allow = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
                          "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL"}
                 env = {k: v for k, v in os.environ.items() if k.upper() in allow}
-                env.update(credentials, AMAZONIA_EGIN_BRIDGE_TOKEN=token)
+                env.update(credentials, AMAZONIA_EGIN_BRIDGE_TOKEN=token, AMAZONIA_EGIN_BRIDGE_URL=url)
                 while state["remaining"] > 0:
                     left = int(state["expires"] - time.time())
                     if left < 1:

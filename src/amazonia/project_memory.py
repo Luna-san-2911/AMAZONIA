@@ -110,20 +110,7 @@ def _write_view(vault, project: str, record: dict) -> None:
 
 def write_managed_view(vault, relative, record_id, expected, project):
     """Shared safe projection for status and learned behavioral guidance."""
-    relative = Path(relative)
-    if relative.is_absolute() or ".." in relative.parts:
-        raise Blocked("Generated view must stay in the vault")
-    location = vault.root
-    for part in relative.parts:
-        location /= part
-        if location.is_symlink():
-            raise Blocked("Generated view cannot follow a symlink")
-        try:
-            if getattr(location.lstat(), "st_file_attributes", 0) & 0x400:
-                raise Blocked("Generated view cannot follow a reparse point")
-        except FileNotFoundError:
-            pass
-    target = contained(vault.root, relative)
+    target = vault.note_path(relative)
     ident(record_id)
     with vault.store.transaction("project-view-" + digest(record_id)[:20]):
         prior = vault.store.get("project_memory_views", record_id)

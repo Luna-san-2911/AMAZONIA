@@ -10,3 +10,5 @@ exact commit hashes. Never expose tokens, private datasets or personal
 records in commits, CI logs or Entire transcripts. Never force-push, change
 repository visibility or merge without authorization. Maintain rollback and
 version compatibility between Home and Remote installations.
+
+For a scoped worktree edit, see `references/coding.md`.

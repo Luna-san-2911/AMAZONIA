@@ -1,7 +1,7 @@
 """Entire external agent protocol v1 for AMAZONIA's native Egin checkpoints.
 
-Installed as \`entire-agent-amazonia\`. Entire is optional: only an operator
-running \`entire enable --agent amazonia\` activates local Git hook capture.
+Installed as `entire-agent-amazonia`. Entire is optional: only an operator
+running `entire enable --agent amazonia` activates local Git hook capture.
 We enforce manual checkpoint pushes for public-repository privacy.
 """
 from __future__ import annotations

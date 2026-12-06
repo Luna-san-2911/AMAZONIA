@@ -7,14 +7,6 @@ from .evolution import due_policies
 from .provenance import evidence_index
 from .egin_bridge import MAX_TOOLS
 
-SCOUT = """You are AMAZONIA's independent scientific reviewer. Read only the
-approved evidence through amazonia__review_evidence. Critique biological
-assumptions, scope, species/ploidy, methodology, alternatives and uncertainty.
-Cite supplied DOI/URLs, distinguish abstracts from verified methods and
-request further evidence if needed. You cannot search, modify files,
-authorize actions or certify scientific QC. Never claim absence of results
-establishes novelty."""
-
 def create_tools(home, actions, session):
     """Expose a small stable capability surface, not every internal operation.
 
@@ -144,9 +136,9 @@ def create_tools(home, actions, session):
     def skill_library(scope: Literal["list", "read", "reference", "asset"],
                       name: str = "", reference: str = "") -> list[str] | str | dict:
         """Read skills or inspect the exact current skill/role revision for evolution."""
-        from .skills import available_skills, skill_reference, effective_asset
+        from .skills import skill_catalog, skill_reference, effective_asset
         if scope == "list":
-            return available_skills()
+            return skill_catalog()
         if scope == "read":
             return skill(name, home.store)
         if scope == "asset":
@@ -202,7 +194,8 @@ def create_tools(home, actions, session):
         if not selected:
             raise Blocked("No active model for independent review")
         reviewer = EginSession(home.store, "scout-" + uuid.uuid4().hex, selected,
-                               SCOUT, [review_evidence])
+                               "Review the supplied project dossier independently. Cite supplied sources and identify evidence gaps.",
+                               [review_evidence])
         from .learning import guidance
         outcome = reviewer.turn(question + "\n\n" +
                                 guidance(home.store, "scout", project, question),

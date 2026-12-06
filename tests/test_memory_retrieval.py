@@ -115,3 +115,28 @@ def test_note_sources_are_portable_posix_paths(tmp_path):
     result = home.vault.retrieve("blueberry", "path:" + note["note"])
     assert "verified local decision" in result
     assert "Source: Projects/blueberry/" in result
+
+
+def test_edited_source_blocks_duplicate_ack_and_preserves_evidence(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    payload = {"project": "coffee", "source": "remote", "id": "one", "text": "Observation A"}
+    original = home.vault.import_update(payload)
+    path = home.vault.root / original["note"]
+    path.write_text("Researcher's edited note")
+    with pytest.raises(Blocked, match="reconciliation"):
+        home.vault.import_update({**payload, "id": "two"})
+    assert path.read_text() == "Researcher's edited note"
+    assert home.store.get("memory_receipts", "two") is None
+
+
+def test_links_between_projects_are_rejected_on_read_and_import(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    home.remember("blueberry", "Project private observation")
+    root = home.vault.root / "Projects"
+    (root / "coffee").symlink_to(root / "blueberry", target_is_directory=True)
+    with pytest.raises(Blocked, match="symlink"):
+        home.vault.retrieve("coffee")
+    with pytest.raises(Blocked, match="symlink"):
+        home.vault.import_update({"project": "coffee", "source": "HPC",
+                                  "id": "one", "text": "Should remain separate"})
+    assert home.store.get("memory_receipts", "one") is None

@@ -3,12 +3,23 @@ from importlib.resources import files
 from .storage import Store, ident, Blocked
 
 
+AGENT = files("amazonia").joinpath("agent")
+
+# Historical record keys identify reviewed overlays and signed worktree receipts.
+# Their targets are now ordinary skill references in the canonical definition.
+_ROLE_REFERENCES = {
+    "core": "project-memory/references/recall.md",
+    "code": "github-development/references/coding.md",
+    "scout": "scientific-research/references/review.md",
+}
+
+
 def asset_path(kind: str, name: str) -> str:
     name = ident(name)
-    if kind == "role" and name in {"core", "code", "scout"}:
-        return "src/amazonia/roles/" + name + ".md"
+    if kind == "role" and name in _ROLE_REFERENCES:
+        return "src/amazonia/agent/skills/" + _ROLE_REFERENCES[name]
     if kind == "skill" and name in available_skills():
-        return "src/amazonia/skills/" + name + "/SKILL.md"
+        return "src/amazonia/agent/skills/" + name + "/SKILL.md"
     raise Blocked("Unknown packaged skill or role")
 
 
@@ -88,11 +99,30 @@ def set_preferences(store: Store, values: dict):
 
 def available_skills() -> list[str]:
     """List packaged skills without using an LLM or probing external code."""
-    root = files("amazonia").joinpath("skills")
+    root = AGENT.joinpath("skills")
     return sorted(
         entry.name for entry in root.iterdir()
         if entry.is_dir() and entry.joinpath("SKILL.md").is_file()
     )
+
+
+def skill_catalog() -> list[str]:
+    """Read only the Egin-compatible single-line front matter for discovery."""
+    result = []
+    for name in available_skills():
+        with AGENT.joinpath("skills", name, "SKILL.md").open(encoding="utf-8") as stream:
+            if stream.readline().strip() != "---":
+                raise Blocked("Missing skill front matter: " + name)
+            description = ""
+            for line in stream:
+                if line.strip() == "---":
+                    break
+                if line.startswith("description:"):
+                    description = line.removeprefix("description:").strip()
+            if not description:
+                raise Blocked("Missing skill description: " + name)
+            result.append(f"{name}: {description}")
+    return result
 
 
 def skill_reference(name: str, reference: str) -> str:
@@ -105,7 +135,7 @@ def skill_reference(name: str, reference: str) -> str:
             not path.parts[1].endswith(".md") or
             not path.parts[1].replace("-", "").replace("_", "").replace(".", "").isalnum()):
         raise Blocked("Only a bundled references/<name>.md may be read")
-    root = files("amazonia").joinpath("skills", name)
+    root = AGENT.joinpath("skills", name)
     target = root.joinpath(*path.parts)
     if not target.is_file():
         raise Blocked("Unknown packaged skill reference")
