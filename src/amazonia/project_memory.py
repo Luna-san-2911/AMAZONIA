@@ -143,6 +143,47 @@ def write_managed_view(vault, relative, record_id, expected, project):
                          "path": str(target.relative_to(vault.root))})
 
 
+def _write_reusable_recoveries(vault) -> None:
+    """Consolidate verified technical recoveries into one searchable vault index.
+
+    The source project receipts remain authoritative and immutable. This view
+    contains only project IDs, task scopes and evidence references; it never
+    invents a root cause or promotes a biological method across projects.
+    """
+    recovered = {}
+    for record in vault.store.items("project_memory"):
+        project = ident(record["project"])
+        for lesson in record.get("lessons", []):
+            if lesson["kind"] not in {"code", "test"}:
+                continue
+            key = (project, lesson["kind"], lesson["scope"])
+            if key not in recovered or lesson["verified_at"] > recovered[key]["verified_at"]:
+                recovered[key] = lesson
+    if not recovered:
+        return
+    rows = [
+        "---",
+        "type: technical-evidence-index",
+        "status: active",
+        "---",
+        "# Verified technical recoveries",
+        "",
+        "Generated from independently verified project receipts. A recovered task",
+        "does not establish the root cause, general applicability, or scientific validity.",
+        "Review the originating task, code, environment and tests before reuse.",
+        "",
+    ]
+    for (project, kind, scope), item in sorted(recovered.items())[:256]:
+        refs = ", ".join(item["evidence"][-4:])
+        rows.append("- " + kind + " " + scope + " in [[" +
+                    "Projects/" + project + "/_AMAZONIA/Status|" + project +
+                    "]] — repeated failure followed by independently verified "
+                    "recovery. Evidence: " + refs)
+    write_managed_view(vault, Path("Knowledge") / "Technical Recoveries.md",
+                       "technical-recoveries-index",
+                       ("\n".join(rows) + "\n").encode("utf-8"), "")
+
+
 def digest_bytes(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()
@@ -206,6 +247,15 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
             vault.store.put("project_memory_receipts", receipt_id, {"digest": digest(event)})
     # The Markdown projection is secondary and may be repaired/rebuilt safely.
     _write_view(vault, project, record)
+    if record["lessons"]:
+        try:
+            _write_reusable_recoveries(vault)
+        except (Blocked, OSError, ValueError) as exc:
+            # A secondary Obsidian index must not replay a completed action.
+            vault.store.put("project_memory_warnings",
+                            "knowledge-" + digest(project)[:32],
+                            {"status": "shared_index_needs_reconciliation",
+                             "error_type": type(exc).__name__})
     return {"project": project, "source": source, "recorded": True,
             "lesson_count": len(record["lessons"])}
 

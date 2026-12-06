@@ -1,6 +1,7 @@
 """Home Markdown knowledge and replay-safe import acknowledgements."""
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from itertools import islice
+import re
 from .storage import Store, ident, digest, atomic_bytes, Blocked, contained
 
 
@@ -40,19 +41,96 @@ class Vault:
             self.store.put("memory_receipts", key, receipt)
             return receipt
 
-    def retrieve(self, project: str, query: str = "", limit: int = 12_000) -> str:
-        base = contained(self.root, Path("Projects") / ident(project))
-        terms = {t.lower() for t in query.split() if len(t) > 2}
-        candidates = []
-        for p in sorted(islice(base.rglob("*.md"), 500)):
-            if p.is_symlink() or p.stat().st_size > 200_000:
+    def _search(self, base: Path, query: str, limit: int) -> str:
+        """Progressive, source-labeled retrieval; never inject a whole vault.
+
+        Query by terms for short excerpts, or explicitly request path:<vault
+        relative Markdown path> to inspect one matched source in more detail.
+        Search is scoped to the given project or the shared Knowledge folder.
+        """
+        if not isinstance(query, str) or len(query) > 2000:
+            raise ValueError("Provide a bounded memory query")
+        if type(limit) is not int or not 100 <= limit <= 12000:
+            raise ValueError("Invalid memory response limit")
+        if query.startswith("path:"):
+            name = query[5:].strip()
+            relative = PurePosixPath(name)
+            if (not name or relative.is_absolute() or
+                    any(part in {".", ".."} or "\\" in part or ":" in part
+                        for part in relative.parts) or
+                    not name.endswith(".md")):
+                raise Blocked("Invalid vault memory path")
+            candidate = self.root.joinpath(*relative.parts)
+            if candidate.is_symlink():
+                raise Blocked("Do not follow a linked memory note")
+            file = contained(self.root, candidate)
+            if base not in file.parents or not file.is_file():
+                raise Blocked("Memory source is outside the permitted scope")
+            if file.stat().st_size > 200_000:
+                raise Blocked("Memory source exceeds safe reading size")
+            content = file.read_text(encoding="utf-8")
+            prefix = "Source: " + str(file.relative_to(self.root)) + "\n"
+            return (prefix + content)[:limit]
+
+        # A blank project query retrieves only the compact managed status.
+        # Shared knowledge must always be explicitly searched.
+        if not query.strip():
+            if base.name == "Knowledge":
+                return ""
+            status = base / "_AMAZONIA" / "Status.md"
+            if not status.is_file() or status.is_symlink():
+                return ""
+            return ("Source: " + str(status.relative_to(self.root)) + "\n" +
+                    status.read_text(encoding="utf-8"))[:limit]
+
+        terms = set(re.findall(r"[a-z0-9_]{3,}", query.casefold()))
+        terms -= {"the", "and", "for", "with", "from", "that", "this"}
+        if not terms or not base.exists():
+            return ""
+        ranked = []
+        for path in sorted(islice(base.rglob("*.md"), 500)):
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 200_000:
                 continue
-            p = contained(self.root, p)
-            text = p.read_text(encoding="utf-8")
-            score = sum(t in text.lower() for t in terms)
-            candidates.append((score, str(p.relative_to(self.root)), text))
-        candidates.sort(key=lambda x: (-x[0], x[1]))
-        return "\n\n".join(f"--- {n} ---\n{t}" for _, n, t in candidates)[:limit]
+            path = contained(self.root, path)
+            if any(part.lower() in {"archive", "archived"} for part in path.relative_to(base).parts):
+                continue
+            content = path.read_text(encoding="utf-8")
+            front = content[:600].casefold()
+            if "status: archived" in front or "status: superseded" in front:
+                continue
+            label = str(path.relative_to(self.root))
+            matches = sum(term in content.casefold() for term in terms)
+            score = matches + 4 * sum(term in label.casefold() for term in terms)
+            if score <= 0:
+                continue
+            lines = content.splitlines()
+            first = next((i for i, line in enumerate(lines)
+                          if any(term in line.casefold() for term in terms)), 0)
+            # Show the relevant passage, not 200 KB of observations or logs.
+            excerpt = "\n".join(lines[max(0, first - 1):first + 9])[:900]
+            ranked.append((-score, label, excerpt))
+        ranked.sort()
+        results = []
+        for _, path, excerpt in ranked[:6]:
+            item = "Source: " + path + "\n" + excerpt
+            if sum(len(row) + 2 for row in results) + len(item) > limit:
+                break
+            results.append(item)
+        return "\n\n".join(results)
+
+    def retrieve(self, project: str, query: str = "", limit: int = 12_000) -> str:
+        """Read one project's evidence and notes, never another project's raw data."""
+        root = contained(self.root, Path("Projects") / ident(project))
+        return self._search(root, query, limit)
+
+    def recall_shared(self, query: str, limit: int = 4000) -> str:
+        """Discover cross-project technical evidence, not private project notes.
+
+        This does not transfer scientific-method authority or generalize a
+        biological result. Inspect the referenced project's receipts before reuse.
+        """
+        root = contained(self.root, Path("Knowledge"))
+        return self._search(root, query, limit)
 
 
 def acknowledge(store: Store, receipt: dict) -> None:

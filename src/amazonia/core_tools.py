@@ -63,7 +63,8 @@ def create_tools(home, actions, session):
         if scope == "projects":
             return home.store.items("projects")
         if scope == "autonomous_projects":
-            return home.projects(refresh=False)
+            # Explicit inspection reconciles scoped Remote memory on reconnect.
+            return home.projects(refresh=True)
         if scope == "entire_history":
             from .entire_capture import search_history
             return search_history(home.store, ident(project), query)
@@ -91,12 +92,14 @@ def create_tools(home, actions, session):
             return {"instincts": rows, "evidence": evidence(home.store, project),
                     "updates": status(home.store),
                     "limitation": "Verified recovery does not prove cause or scientific validity."}
+        if scope == "notes":
+            # Existing tool: blank project searches only shared knowledge.
+            return (home.vault.retrieve(ident(project), query, limit=4000)
+                    if project else home.vault.recall_shared(query, limit=4000))
         project = ident(project)
         if scope == "brief":
             from .project_memory import brief
             return brief(home.store, project, limit=1200)
-        if scope == "notes":
-            return home.vault.retrieve(project, query, limit=4000)
         if scope == "dossiers":
             from .research import summary
             return summary(home.store, project)
