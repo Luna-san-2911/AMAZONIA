@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .storage import Blocked, Store
@@ -16,6 +17,17 @@ EVOLUTION_IMPORT = ("from shinka.core import ShinkaEvolveRunner, EvolutionConfig
 def _invoke(argv, *, cwd=None, timeout=1800, env=None):
     print("Preparing " + Path(str(argv[0])).name + " ...", flush=True)
     subprocess.run([str(x) for x in argv], cwd=cwd, check=True, timeout=timeout, env=env)
+
+
+def _check_evolution(python):
+    # Shinka creates ~/docker_cache just by importing its SLURM module.
+    # A status check must not touch the researcher's home or credentials.
+    from .managed_code import clean_environment
+    with tempfile.TemporaryDirectory(prefix="amazonia-evolution-check-") as directory:
+        env = {**clean_environment(), "HOME": directory, "USERPROFILE": directory,
+               "MPLCONFIGDIR": directory, "XDG_CACHE_HOME": directory}
+        subprocess.run([str(python), "-I", "-c", EVOLUTION_IMPORT], cwd=directory, env=env,
+                       check=True, capture_output=True, timeout=90)
 
 
 def _python(prefix):
@@ -110,7 +122,7 @@ def install(state, *, repository=None, with_evolution=False):
                 _invoke([sys.executable, "-m", "venv", prefix], timeout=120)
             _invoke([python, "-m", "pip", "install", str(repo) + "[evolution]"])
             _invoke([python, "-m", "pip", "check"], timeout=60)
-            _invoke([python, "-c", EVOLUTION_IMPORT], timeout=90)
+            _check_evolution(python)
             store.put("runtime", "installation", {**record, "evolution_python": str(python)})
             print("Optional ShinkaEvolve installation verified.")
     from .managed_code import provision_tests, test_runtime_available
@@ -137,7 +149,7 @@ def component_status(state):
         result["Egin"] = "missing or failed; run amazonia install"
     try:
         python = evolution_python(store)
-        subprocess.run([python, "-c", EVOLUTION_IMPORT], capture_output=True, check=True, timeout=30)
+        _check_evolution(python)
         result["ShinkaEvolve"] = "installed"
     except (Blocked, OSError, subprocess.SubprocessError):
         result["ShinkaEvolve"] = "optional; run amazonia install --with-evolution"

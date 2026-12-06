@@ -135,6 +135,8 @@ def skill_reference(name: str, reference: str) -> str:
             not path.parts[1].endswith(".md") or
             not path.parts[1].replace("-", "").replace("_", "").replace(".", "").isalnum()):
         raise Blocked("Only a bundled references/<name>.md may be read")
+    if name not in available_skills():
+        raise Blocked("Unknown packaged skill")
     root = AGENT.joinpath("skills", name)
     target = root.joinpath(*path.parts)
     if not target.is_file():

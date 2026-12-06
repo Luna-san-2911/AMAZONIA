@@ -190,8 +190,16 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
                           evidence=evidence)
     receipt_id = "e-" + digest([project, source])[:40]
     with vault.store.transaction("project-" + digest(project)[:20]):
-        seen = vault.store.get("project_memory_receipts", receipt_id)
         record = vault.store.get("project_memory", project)
+        # The project record is committed first. Finish its last receipt before
+        # adding any event, including a retry after an interrupted disk write.
+        if record and record.get("recent"):
+            last = record["recent"][-1]
+            last_key = "e-" + digest([project, last["source"]])[:40]
+            if vault.store.get("project_memory_receipts", last_key) is None:
+                fields = {key: last[key] for key in event}
+                vault.store.put("project_memory_receipts", last_key, {"digest": digest(fields)})
+        seen = vault.store.get("project_memory_receipts", receipt_id)
         if seen:
             if seen["digest"] != digest(event):
                 raise Blocked("Project evidence changed after recording")

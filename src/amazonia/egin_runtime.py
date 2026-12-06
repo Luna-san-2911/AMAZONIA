@@ -119,7 +119,7 @@ def _upgrade_home_prompt(state, identity, specs, instructions, binding):
     if first.get("role") != "system" or not isinstance(first.get("content"), str):
         return False
     prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
-    old = prompt + "\n"
+    old = prompt.replace("\r\n", "\n") + "\n"
     if (not separator or hashlib.sha256(old.encode()).hexdigest() != PR33_HOME_PROMPT_SHA256
             or digest([*identity, old, specs]) != state.get("binding")):
         return False

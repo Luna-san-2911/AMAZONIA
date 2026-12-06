@@ -219,3 +219,27 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_home_prompt_migration_requires_the_complete_prior_binding(monkeypatch, newline):
+    import hashlib
+    from copy import deepcopy
+    from amazonia import egin_runtime as runtime
+    from amazonia.storage import digest
+    old = "Known prior scope\nSecond line\n"
+    monkeypatch.setattr(runtime, "PR33_HOME_PROMPT_SHA256", hashlib.sha256(old.encode()).hexdigest())
+    identity, specs = ["revision", "binary", "model", {"tool_style": "external"}], ["read_context"]
+    first = {"role": "system", "content": old.strip().replace("\n", newline) + "\n\n# Environment\nWorkspace"}
+    original = {"binding": digest([*identity, old, specs]), "messages": [first, {"role": "assistant", "content": "prior turn"}],
+                "status": "done", "inflight": False}
+    for change in ({"status": "running"}, {"inflight": True}, {"binding": "different model or binary"}):
+        state = deepcopy({**original, **change})
+        assert not runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
+        assert state["messages"] == original["messages"]
+    state = deepcopy(original)
+    assert not runtime._upgrade_home_prompt(state, identity, ["different_tools"], "New scope", "next")
+    assert runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
+    assert state["previous_definition"] == {"binding": original["binding"], "system_message": first}
+    assert state["messages"][1:] == original["messages"][1:]
+    assert state["messages"][0]["content"] == "New scope\n\n# Environment\nWorkspace"

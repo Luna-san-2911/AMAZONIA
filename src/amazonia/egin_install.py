@@ -169,7 +169,13 @@ def install_egin(store: Store) -> dict:
             subprocess.run([git, "checkout", "--detach", "FETCH_HEAD"], cwd=source,
                            env=env, check=True, timeout=60)
             patch_checkout(source)
-            subprocess.run([cargo, "build", "--locked", "--release", "--bin", "egin"],
+            # External mode never launches a microVM. Remove its build-time
+            # hypervisor download and the three unused crates from Cargo.lock.
+            patch = Path(__file__).with_name("patches") / "egin-no-runtime-download.patch"
+            subprocess.run([git, "apply", "--", str(patch)], cwd=source, env=env,
+                           check=True, timeout=30)
+            subprocess.run([cargo, "build", "--locked", "--release", "--bin", "egin",
+                            "--target-dir", str(source / "target")],
                            cwd=source, env=env, check=True, timeout=7200)
             name = "egin.exe" if os.name == "nt" else "egin"
             built = source / "target" / "release" / name

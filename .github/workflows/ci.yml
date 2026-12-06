@@ -92,7 +92,7 @@ jobs:
           path: |
             ${{ runner.temp }}/amazonia-home/runtime/egin
             ${{ runner.temp }}/amazonia-home/runtime/egin.json
-          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py') }}
+          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py', 'src/amazonia/patches/**') }}
       - name: Verify complete Home installer and real offline sandbox
         run: |
           amazonia install --state "$RUNNER_TEMP/amazonia-home"
@@ -144,7 +144,7 @@ jobs:
           path: |
             ${{ runner.temp }}/amazonia-home/runtime/egin
             ${{ runner.temp }}/amazonia-home/runtime/egin.json
-          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py') }}
+          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py', 'src/amazonia/patches/**') }}
       - name: Verify complete Windows Home installer
         shell: pwsh
         run: |
