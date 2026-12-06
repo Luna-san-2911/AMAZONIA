@@ -31,8 +31,8 @@ class Vault:
                   f"Record digest: {payload}\n\n")
         original = (header + "Status: observation; not automatically a scientific fact.\n\n"
                     + content + "\n").encode("utf-8")
-        content_key = "o-" + digest([project, content, update.get("outcome"),
-                                    update.get("campaign")])[:40]
+        content_key = "o-" + digest([project, content, update.get("source", "unknown"),
+                                    update.get("outcome"), update.get("campaign")])[:40]
         with self.store.transaction("memory"):
             earlier = self.store.get("memory_content_index", content_key)
             alternate = original

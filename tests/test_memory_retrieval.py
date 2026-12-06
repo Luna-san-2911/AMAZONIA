@@ -98,7 +98,12 @@ def test_duplicate_remote_observations_keep_receipts_but_not_duplicate_contents(
     third = home.vault.import_update({**second, "id": "remote-three",
                                      "project": "coffee"})
     assert "Repeated identical" in (home.vault.root / third["note"]).read_text()
-    assert home.vault.retrieve("blueberry", "identical").count("Repeated identical") == 1
+    # Identical words from a different authority must not become a duplicate
+    # of an unverified HPC observation.
+    researcher = home.vault.import_update({**first, "id": "researcher-confirmed",
+                                         "source": "researcher"})
+    assert "Repeated identical" in (home.vault.root / researcher["note"]).read_text()
+    assert home.vault.retrieve("blueberry", "identical").count("Repeated identical") == 2
     with pytest.raises(Blocked):
         home.vault.import_update({**first, "text": "conflicting content"})
 
