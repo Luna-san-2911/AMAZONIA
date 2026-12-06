@@ -78,3 +78,25 @@ def test_human_edits_to_generated_shared_index_are_not_overwritten(tmp_path):
     warning = home.store.get("project_memory_warnings",
                              "knowledge-" + digest("coffee")[:32])
     assert warning["status"] == "shared_index_needs_reconciliation"
+
+
+def test_duplicate_remote_observations_keep_receipts_but_not_duplicate_contents(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    first = {"id": "remote-one", "project": "blueberry",
+             "source": "HPC", "text": "Repeated identical task observation"}
+    second = {**first, "id": "remote-two"}
+    a = home.vault.import_update(first)
+    b = home.vault.import_update(second)
+    assert a["id"] != b["id"]
+    assert "Repeated identical" in (home.vault.root / a["note"]).read_text()
+    duplicate = (home.vault.root / b["note"]).read_text()
+    assert "Duplicate of:" in duplicate
+    assert "Repeated identical task observation" not in duplicate
+    assert home.vault.import_update(second) == b
+    # The content index never crosses project boundaries.
+    third = home.vault.import_update({**second, "id": "remote-three",
+                                     "project": "coffee"})
+    assert "Repeated identical" in (home.vault.root / third["note"]).read_text()
+    assert home.vault.retrieve("blueberry", "identical").count("Repeated identical") == 1
+    with pytest.raises(Blocked):
+        home.vault.import_update({**first, "text": "conflicting content"})

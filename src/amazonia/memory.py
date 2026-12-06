@@ -12,33 +12,55 @@ class Vault:
         self.store = store
 
     def import_update(self, update: dict) -> dict:
+        """Import once, keeping distinct receipts while consolidating duplicates.
+
+        Exact duplicate observations get a short reference note instead of
+        another full copy. The original evidence remains in its project folder;
+        no biological assertion is silently promoted to reusable guidance.
+        """
         key = ident(update["id"])
         project = ident(update["project"])
         content = update["text"]
         if not isinstance(content, str) or len(content.encode("utf-8")) > 200_000:
             raise ValueError("Invalid knowledge text")
-        # Append-only note per update; never silently overwrite a user's note.
         payload = digest(update)
-        note = contained(self.root, Path("Projects") / project / "Observations" / (key + ".md"))
-        expected = (f"# Observation {key}\n\n"
-                    f"Scope: {project}\n\nSource: {update.get('source', 'unknown')}\n\n"
-                    f"Record digest: {payload}\n\n"
-                    "Status: observation; not automatically a scientific fact.\n\n"
-                    f"{content}\n").encode("utf-8")
+        relative = Path("Projects") / project / "Observations" / (key + ".md")
+        note = contained(self.root, relative)
+        header = (f"# Observation {key}\n\n"
+                  f"Scope: {project}\n\nSource: {update.get('source', 'unknown')}\n\n"
+                  f"Record digest: {payload}\n\n")
+        original = (header + "Status: observation; not automatically a scientific fact.\n\n"
+                    + content + "\n").encode("utf-8")
+        content_key = "o-" + digest([project, content, update.get("outcome"),
+                                    update.get("campaign")])[:40]
         with self.store.transaction("memory"):
+            earlier = self.store.get("memory_content_index", content_key)
+            alternate = original
+            if earlier and earlier["id"] != key:
+                previous = contained(self.root, earlier["note"])
+                if not previous.is_file() or previous.is_symlink():
+                    raise Blocked("Previously consolidated knowledge requires reconciliation")
+                alternate = (header +
+                             "Status: duplicate observation; not a scientific fact.\n\n"
+                             "Duplicate of: [[" + str(earlier["note"]).removesuffix(".md") +
+                             "]]\n").encode("utf-8")
             receipt = self.store.get("memory_receipts", key)
             if receipt:
                 if receipt["digest"] != payload:
                     raise Blocked("Knowledge ID collision")
-                if not note.exists() or note.read_bytes() != expected:
+                # Accept the original representation for pre-index legacy notes.
+                if not note.exists() or note.read_bytes() not in {original, alternate}:
                     raise Blocked("Previously imported note was edited or removed; reconcile before ack")
                 return receipt
-            if note.exists() and note.read_bytes() != expected:
+            if note.exists() and note.read_bytes() != alternate:
                 raise Blocked("Memory note conflict")
             if not note.exists():
-                atomic_bytes(note, expected)
-            receipt = {"id": key, "digest": payload, "note": str(note.relative_to(self.root))}
+                atomic_bytes(note, alternate)
+            receipt = {"id": key, "digest": payload, "note": str(relative)}
             self.store.put("memory_receipts", key, receipt)
+            if not earlier:
+                self.store.put("memory_content_index", content_key,
+                               {"id": key, "note": str(relative)})
             return receipt
 
     def _search(self, base: Path, query: str, limit: int) -> str:
