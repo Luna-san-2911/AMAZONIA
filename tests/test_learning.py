@@ -140,3 +140,41 @@ def test_remote_code_steps_freeze_separate_guidance_without_changing_legacy_cont
     assert Campaign.load(contract).fingerprint == proposal["parameters"]["fingerprint"]
     with pytest.raises(Blocked, match="prebuilt"):
         actions.propose("submit_campaign", {"contract": contract}, "session")
+
+
+def test_behavioral_guidance_is_not_repeated_before_it_changes(tmp_path):
+    from amazonia.learning import session_guidance, acknowledge_session_guidance
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    first, receipt = session_guidance(home.store, "blueberry-chat", "core", "", "hello")
+    assert first and receipt
+    # A failed model invocation does not acknowledge the content.
+    again, pending = session_guidance(home.store, "blueberry-chat", "core", "", "hello")
+    assert again == first and pending == receipt
+    acknowledge_session_guidance(home.store, "blueberry-chat", receipt)
+    assert session_guidance(home.store, "blueberry-chat", "core", "", "hello") == ("", None)
+    # The other conversation is independent.
+    assert session_guidance(home.store, "coffee-chat", "core", "", "hello")[0] == first
+    known(home, "coffee")
+    text, revised = session_guidance(home.store, "blueberry-chat", "core", "coffee", "hello")
+    assert text and revised["fingerprint"] != receipt["fingerprint"]
+
+
+def test_native_egin_counters_are_used_without_inventing_tokens():
+    from amazonia.egin_runtime import _usage_deltas
+    assert _usage_deltas({"input_tokens": 100}, {"input_tokens": 130,
+                                                 "output_tokens": 15}) == {
+        "input_tokens": 30, "output_tokens": 15}
+    assert _usage_deltas({}, {"not_a_counter": 100}) == {}
+
+
+def test_failed_learning_acknowledgement_does_not_replay_a_successful_turn(
+        tmp_path, monkeypatch, capsys):
+    from amazonia.chat import _acknowledge_behavior
+    home = Home(tmp_path / "state", tmp_path / "vault")
+
+    def unavailable(*_):
+        raise Blocked("Storage temporarily unavailable")
+
+    monkeypatch.setattr("amazonia.learning.acknowledge_session_guidance", unavailable)
+    _acknowledge_behavior(home, "blueberry", {"fingerprint": "a" * 64})
+    assert "pending reconciliation" in capsys.readouterr().out

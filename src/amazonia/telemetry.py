@@ -11,7 +11,8 @@ from pathlib import Path
 from .storage import Blocked, Store, atomic_bytes, canonical, digest, ident, write_json
 
 ALLOWED = {"campaign_state", "action_outcome", "code_task", "evolution",
-           "host_status", "memory_sync", "scientific_qc", "research_search"}
+           "host_status", "memory_sync", "scientific_qc", "research_search",
+           "egin_turn"}
 
 
 def append_event(store: Store, kind: str, subject: str, *, status: str,

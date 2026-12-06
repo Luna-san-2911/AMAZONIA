@@ -8,6 +8,66 @@ AMAZONIA deliberately keeps three types of memory separate.
 | Development | GitHub and optional Entire | coding sessions, change intent, reviewer findings, history | Off by default |
 | Behavioral | Host-local telemetry ledger | numeric status, failures and performance evidence | No |
 
+## Dynamic Obsidian knowledge and reuse
+
+The Obsidian-compatible vault is AMAZONIA's persistent scientific knowledge
+surface, not merely a human notebook. Runtime authorization, HPC accounting and
+immutable scientific receipts remain authoritative in the private Store. The
+vault contains original project observations plus safely rebuilt current views;
+changing a Markdown file cannot authorize a scientific action.
+
+A bounded lookup through the existing read_context tool supports:
+
+- read_context(scope="notes", project="blueberry", query="VCF"): short,
+  source-labeled excerpts from only that project's vault subtree.
+- read_context(scope="notes", query="VCF"): a *shared* Knowledge search, not
+  a search of other projects' private notes.
+- read_context(scope="notes", project="blueberry",
+  query="path:Projects/blueberry/_AMAZONIA/Status.md"): one source in detail.
+
+A blank project query returns bounded current Status and up to two recent
+nonduplicate source-labeled observations, rather than indiscriminately reading
+all observations. Searches skip archived/superseded
+notes, rank relevant snippets and exclude unrelated hits. Researchers may
+use Obsidian properties and links without requiring Obsidian desktop or a
+second memory database.
+
+**Consolidation:** Imported HPC/user observations remain independently
+acknowledgeable. Identical content for the same project/campaign/outcome is
+saved once; later matching update IDs receive a small reference note, and
+each retains its own delivery receipt. The existing evidence-linked project
+status is updated from approved receipts. When one technical task has at least
+two recorded failures followed by independently verified success, AMAZONIA
+rebuilds Knowledge/Technical Recoveries.md. This is a provenance index
+for cross-project *consideration*, not proof of root cause, portable code or
+scientific applicability. Before reusing code, compare the tested worktree,
+version, operating environment, genome ploidy and scientific assumptions.
+No raw prompts, genotype datasets or entire HPC logs enter the index.
+
+**Dynamic lifecycle:** An observed change updates current managed views; exact
+duplicates are consolidated and archived/superseded notes are excluded from
+ordinary retrieval without deleting original evidence. Generated views never
+overwrite researcher edits; conflicts require reconciliation. There is no
+scheduled memory agent, automatic semantic assertion or unreviewed deletion.
+
+**Remote reconnect:** Home.projects(refresh=True) already reconciles authorized
+project status and calls the existing replay-safe, bounded knowledge/ack exchange,
+grouped by host. Explicit read_context(autonomous_projects) uses that refresh;
+normal conversation turns never poll HPC or model servers. Remote observations
+arrive only from approved projects and are not copied back to the cluster.
+User notes are not uploaded to third parties automatically.
+
+**Learning:** Auto-learning of project-local, low-risk coding advice already
+uses independently verified evidence and researcher-pinned evaluation cases.
+Protected scientific methodologies, approval policy, budgets, and Git publishing
+are not subject to autonomous learning. Existing Core/Code/Scout role labels in
+older receipts remain accepted for compatibility; they do not represent
+permanent agents. No new configurable token budget has been introduced.
+Numeric Egin model/tool calls and provider-reported token deltas, when present,
+are appended to the existing local telemetry ledger; absent values are not
+estimated. Stable behavioral guidance is sent once per successful session
+checkpoint and resent only if it changes.
+
 ## Persistent project continuity (local-first)
 
 Home keeps three separate memory domains: scientific/project knowledge in a
@@ -43,10 +103,10 @@ or generalizable root cause is assumed.
 For remote HPC work, the only shared context is a **project-specific snapshot**
 of at most **900 characters** included in the human-reviewed, fingerprinted
 campaign contract. No Obsidian vault is copied to a cluster. Remote workers
-publish bounded, scoped observations. The approved `sync_memory` action
-fetches only named projects (at most 24 updates per batch), stores local notes,
-and acknowledges each update; interrupted imports are replay-safe. Sync can be
-called again to fetch another batch. No automatic external uploads or
+publish bounded, scoped observations. The existing `sync_memory` action or an
+explicit authorized-project status refresh fetches only named projects (at most
+24 updates per batch), stores local notes and acknowledges each update;
+interrupted imports are replay-safe. Refresh can fetch further batches. No automatic external uploads or
 third-party memory service are enabled.
 
 **Obsidian**: the seven official skills from obsidianmd/obsidian-skills are pinned

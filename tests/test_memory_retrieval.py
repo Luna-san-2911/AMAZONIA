@@ -1,0 +1,117 @@
+"""Offline checks for progressive Obsidian memory and portable evidence."""
+import pytest
+
+from amazonia.home import Home
+from amazonia.project_memory import observe
+from amazonia.storage import Blocked, digest
+from amazonia.actions import Actions
+from amazonia.core_tools import create_tools
+
+
+def test_project_search_is_scoped_and_focused(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    a = home.remember("blueberry", "Prefer streaming VCF parsing for large input files.")
+    home.remember("coffee", "Private coffee assay decision; do not share automatically.")
+    assert "streaming VCF" in home.vault.retrieve("blueberry", "streaming")
+    assert "coffee assay" not in home.vault.retrieve("blueberry", "streaming")
+    assert home.vault.retrieve("blueberry", "utterlyabsentkeyword") == ""
+    assert "Prefer streaming VCF" in home.vault.retrieve("blueberry", "path:" + a["note"])
+    with pytest.raises(Blocked, match="outside"):
+        home.vault.retrieve("blueberry", "path:Projects/coffee/Observations/note.md")
+    assert "streaming VCF" in home.vault.retrieve("blueberry")
+    assert "coffee assay" not in home.vault.retrieve("blueberry")
+    assert home.vault.recall_shared("private coffee") == ""
+
+
+def test_reusable_verified_recovery_is_consolidated_and_not_a_science_claim(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    for i in range(2):
+        observe(home.vault, "blueberry", "proposal:fail-" + str(i),
+                "code", "code:vcf_filter", "failed")
+    observe(home.vault, "blueberry", "proposal:recovered",
+            "code", "code:vcf_filter", "verified",
+            independently_verified=True, evidence="preflight:vcf_filter")
+    shared = home.vault.root / "Knowledge" / "Technical Recoveries.md"
+    original = shared.read_bytes()
+    assert "vcf_filter" in original.decode()
+    assert "scientific validity" in original.decode()
+    assert "preflight:vcf_filter" in home.vault.recall_shared("vcf_filter")
+    observe(home.vault, "blueberry", "proposal:recovered",
+            "code", "code:vcf_filter", "verified",
+            independently_verified=True, evidence="preflight:vcf_filter")
+    assert shared.read_bytes() == original
+    assert home.vault.recall_shared("madeupbiology") == ""
+    with pytest.raises(Blocked):
+        home.vault.recall_shared("path:Projects/blueberry/_AMAZONIA/Status.md")
+
+
+def test_shared_knowledge_is_retrieved_from_existing_context_tool(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    for i in range(2):
+        observe(home.vault, "blueberry", "proposal:bad-" + str(i),
+                "test", "worktree:matrix", "failed")
+    observe(home.vault, "blueberry", "proposal:good", "test",
+            "worktree:matrix", "verified", independently_verified=True,
+            evidence="test:matrix")
+    tools = {fn.__name__: fn for fn in create_tools(home, Actions(home), "research")}
+    assert len(tools) == 8  # no new model-visible capability
+    assert "worktree:matrix" in tools["read_context"]("notes", query="matrix")
+    assert "worktree:matrix" in tools["read_context"](
+        "notes", project="blueberry", query="matrix")
+    assert "worktree:matrix" not in tools["read_context"](
+        "notes", project="coffee", query="matrix")
+
+
+def test_human_edits_to_generated_shared_index_are_not_overwritten(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    for i in range(2):
+        observe(home.vault, "coffee", "proposal:fail-" + str(i),
+                "code", "code:plot", "failed")
+    observe(home.vault, "coffee", "proposal:success",
+            "code", "code:plot", "verified",
+            independently_verified=True, evidence="preflight:plot")
+    path = home.vault.root / "Knowledge" / "Technical Recoveries.md"
+    path.write_text("Manual editing", encoding="utf-8")
+    result = observe(home.vault, "coffee", "proposal:next",
+                     "code", "code:plot", "completed")
+    assert result["recorded"]
+    assert path.read_text() == "Manual editing"
+    warning = home.store.get("project_memory_warnings",
+                             "knowledge-" + digest("coffee")[:32])
+    assert warning["status"] == "shared_index_needs_reconciliation"
+
+
+def test_duplicate_remote_observations_keep_receipts_but_not_duplicate_contents(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    first = {"id": "remote-one", "project": "blueberry",
+             "source": "HPC", "text": "Repeated identical task observation"}
+    second = {**first, "id": "remote-two"}
+    a = home.vault.import_update(first)
+    b = home.vault.import_update(second)
+    assert a["id"] != b["id"]
+    assert "Repeated identical" in (home.vault.root / a["note"]).read_text()
+    duplicate = (home.vault.root / b["note"]).read_text()
+    assert "Duplicate of:" in duplicate
+    assert "Repeated identical task observation" not in duplicate
+    assert home.vault.import_update(second) == b
+    # The content index never crosses project boundaries.
+    third = home.vault.import_update({**second, "id": "remote-three",
+                                     "project": "coffee"})
+    assert "Repeated identical" in (home.vault.root / third["note"]).read_text()
+    # Identical words from a different authority must not become a duplicate
+    # of an unverified HPC observation.
+    researcher = home.vault.import_update({**first, "id": "researcher-confirmed",
+                                         "source": "researcher"})
+    assert "Repeated identical" in (home.vault.root / researcher["note"]).read_text()
+    assert home.vault.retrieve("blueberry", "identical").count("Repeated identical") == 2
+    with pytest.raises(Blocked):
+        home.vault.import_update({**first, "text": "conflicting content"})
+
+
+def test_note_sources_are_portable_posix_paths(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    note = home.remember("blueberry", "A verified local decision from the researcher.")
+    assert "\\" not in note["note"]
+    result = home.vault.retrieve("blueberry", "path:" + note["note"])
+    assert "verified local decision" in result
+    assert "Source: Projects/blueberry/" in result

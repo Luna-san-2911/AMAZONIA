@@ -102,6 +102,20 @@ def _parse_step(response):
     return result
 
 
+def _usage_deltas(previous, current):
+    """Report only actual numeric Egin counters; never estimate token costs."""
+    if not isinstance(previous, dict) or not isinstance(current, dict):
+        return {}
+    metrics = {}
+    for name in ("input_tokens", "output_tokens", "total_tokens",
+                 "prompt_tokens", "completion_tokens"):
+        old, new = previous.get(name, 0), current.get(name)
+        if (type(new) is int and new >= 0 and type(old) is int and
+                0 <= old <= new):
+            metrics[name] = new - old
+    return metrics
+
+
 class EginSession:
     """One durable reasoning session, with an exclusive owner and bounded turns.
 
@@ -137,6 +151,8 @@ class EginSession:
                 raise Blocked("Egin session binding changed; start a new session")
             if state.get("inflight"):
                 raise Blocked("Interrupted Egin step requires reconciliation; never replay blindly")
+            baseline_stats = state.get("stats", {})
+            model_calls = 0
             if message is None:
                 if state["status"] != "running":
                     raise Blocked("No checkpointed Egin turn to resume")
@@ -164,6 +180,7 @@ class EginSession:
                     # Save the intent before any model call or trusted callback.
                     state["inflight"] = True
                     self.store.put("egin_sessions", self.session, state)
+                    model_calls += 1
                     response = self.runner([str(binary), "step", str(directory)],
                                            cwd=directory, env=env,
                                            data=json.dumps(payload, ensure_ascii=False) + "\n",
@@ -178,8 +195,16 @@ class EginSession:
                         done = [ev for ev in result["events"] if ev.get("type") == "done"]
                         if not done or not isinstance(done[-1].get("text"), str):
                             raise Blocked("Egin completion lacks a confirmed answer")
+                        recent = state["events"][state.get("turn_event_start", 0):]
+                        from .telemetry import report_event
+                        metrics = {"model_calls": model_calls,
+                                   "tool_calls": sum(ev.get("type") == "tool_call"
+                                                     for ev in recent if isinstance(ev, dict))}
+                        metrics.update(_usage_deltas(baseline_stats, state["stats"]))
+                        report_event(self.store, "egin_turn", self.session,
+                                     status="completed", metrics=metrics)
                         return {"text": done[-1]["text"], "messages": state["messages"],
-                                "events": state["events"], "turn_events": state["events"][state.get("turn_event_start", 0):],
+                                "events": state["events"], "turn_events": recent,
                                 "stats": state["stats"]}
                     if state["status"] != "running":
                         raise Blocked("Egin did not complete: " + state["status"])

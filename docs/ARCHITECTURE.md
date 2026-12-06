@@ -1,8 +1,48 @@
 # AMAZONIA architecture
 
-One Python package installs Home and Remote components. Core is the sole
-conversation supervisor; Core, project coding workers and optional independent
-scientific evidence review share one Egin harness. Evolution is an on-demand, bounded capability.
+## Single-agent, native-Egin architecture (current)
+
+AMAZONIA is one agent identity. "Core", "Code", and "Scout" are legacy
+compatibility labels for scoped instructions and stored learning records,
+**not permanent specialist agents**. Interactive sessions, an authorized HPC
+project owner, a temporary coding task and an optional independent scientific
+evidence review may use separate Egin checkpoints for isolation while retaining
+the same AMAZONIA identity. The five-project authorization limit applies only
+to persistent HPC owners, not independent terminal sessions.
+
+Egin already supplies the agent-folder structure, transport, checkpoints,
+compaction, elision and MCP connection. AMAZONIA reuses these and its existing
+eight typed external capabilities. We deliberately retain the pinned Egin
+external-only execution mode: Egin's native unrestricted shell/filesystem and
+built-in memory/subagent tools are *not* safe substitutes for approved Git
+worktree, SSH or SLURM boundaries. They remain disabled until an individually
+reviewed, sandbox-enforced native capability can replace an existing wrapper.
+There is no second orchestrator, additional model-facing tool or new permission
+framework.
+
+Progressive discovery is measured by **total context and calls per successful
+task**, not the number of tool names. The current read_context(notes) capability
+searches a named project's notes; leaving project blank searches the
+shared Knowledge folder only. Source-labeled excerpts support a second
+path:<vault-relative>.md read when more evidence is necessary. A blank
+project query returns a bounded current status and the two most recent
+nonduplicate observations, never a vault-wide dump. Skills,
+methods and status remain available through existing bounded discovery
+paths. Native Egin compaction and elision are retained instead of installing
+another context compactor. Stable behavior guidance is delivered once per
+successful session checkpoint until it changes; unacknowledged guidance is
+resent after a failed turn.
+
+Graphify is **optional** and not a runtime requirement. When an approved code
+workspace already has a local deterministic graph index, it may be consulted
+as untrusted reference data; normal file/path search remains the baseline.
+Ponytail's "inspect, reuse, simplify, independently test" engineering discipline
+is part of the existing coding instructions. No LangChain, MCPFS, or
+SkillSpector dependency has been added.
+
+One Python package installs Home and Remote components. AMAZONIA is the sole
+conversational identity; its temporary scoped reasoning contexts share one Egin
+harness. Evolution is an on-demand, bounded capability.
 Remote compute-node controllers may continue finite approved campaigns while
 Home is offline. There is **no always-running login-node LLM agent**.
 
@@ -35,9 +75,9 @@ AMAZONIA persists session checkpoints atomically in its existing Store.
 
 ## Cluster-only operating scope
 
-Home is the sole user-facing assistant. Core reasons about scientific goals
-and delegates optional evidence reviews to Scout and code tasks to project workers; it does
-not route requests using natural-language keyword or regex rules. Scientific
+Home is the sole user-facing assistant. AMAZONIA reasons about scientific goals
+and uses isolated task contexts for code or independent evidence review when needed;
+it does not route requests using natural-language keyword or regex rules. Scientific
 execution currently takes place on registered HPC Remote installations.
 There is **no Home local-script runner, auto-execution trust workspace,
 or additional permission framework**.
@@ -86,19 +126,19 @@ validation; these are safety checks, not conversational reasoning. SSH
 keyboard-interactive authentication always presents the server challenge to
 the operator, rather than guessing Duo menu options from text.
 
-## Scout evidence and method reuse
+## Independent evidence review and method reuse
 
-Core remains the only scientific supervisor. Scout is an optional independent
-reviewer for new biology, changed species/ploidy, consequential methodological
-choices and overdue evidence. It has **one** custom tool:
+AMAZONIA remains the sole scientific supervisor. An ephemeral Egin review
+context is available for new biology, changed species/ploidy, consequential
+methodological choices and overdue evidence. It has **one** custom tool:
 `review_evidence`, which reads a single previously authorized, project-scoped
 research dossier (and optional registered method). It cannot browse, install, run code, modify scientific
 memory or approve actions.
 
-For fresh external evidence, Core uses the existing immutable, terminal-
+For fresh external evidence, AMAZONIA uses the existing immutable, terminal-
 approved `research_dossier`, `search_literature` or `search_repositories`
-actions, then asks Scout to review the returned sources. No always-on polling
-or independent Scout search scheduler is introduced.
+actions, then requests an isolated review of the returned sources. No always-on
+review scheduler is introduced.
 
 Methods can be registered using the existing `propose` tool's
 `record_method` action. Home stores versioned methods in its private Store
@@ -111,9 +151,10 @@ until a fresh scientific review and explicit approval.
 
 ## Task-dependent delegation
 
-Core reasons about the requested objective and available evidence. Ordinary
-coding uses one Egin project worker; established scheduler checks run deterministically;
-new or consequential scientific methods may involve optional Scout critique.
+AMAZONIA reasons about the requested objective and available evidence. A scoped
+temporary Egin session performs coding; established scheduler checks run
+deterministically; consequential scientific methods may receive independent
+critique in another temporary Egin context.
 No static keyword/router or improvement-method classifier selects agent roles.
 Extra agents and persistent literature crawlers are intentionally absent.
 
