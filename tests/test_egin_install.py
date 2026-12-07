@@ -62,6 +62,7 @@ def test_runtime_patch_accepts_crlf_with_empty_context_line(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    subprocess.run(["git", "config", "core.autocrlf", "true"], cwd=source, check=True)
     manifest = source / "Cargo.toml"
     manifest.write_bytes(b'features = ["download-binaries"]\n\n')
     patch = tmp_path / "runtime.patch"
@@ -74,6 +75,7 @@ def test_runtime_patch_accepts_crlf_with_empty_context_line(tmp_path):
         b'\r\n'
     )
 
-    installer._apply_runtime_patch("git", source, patch, env=None)
+    installer._apply_runtime_patch(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf"],
+                                   source, patch, env=None)
 
     assert manifest.read_bytes() == b'features = []\n\n'

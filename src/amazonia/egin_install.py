@@ -123,11 +123,11 @@ def patch_checkout(root: Path) -> None:
         path.write_text(source, encoding="utf-8", newline="\n")
 
 
-def _apply_runtime_patch(git, source, patch, env):
+def _apply_runtime_patch(git_lf, source, patch, env):
     # Git for Windows can check out the packaged diff with CRLF. Pass LF
     # bytes on stdin so neither the checkout nor Windows text I/O alters it.
     data = patch.read_bytes().replace(b"\r\n", b"\n")
-    subprocess.run([git, "apply", "-"], cwd=source, env=env, input=data,
+    subprocess.run([*git_lf, "apply", "-"], cwd=source, env=env, input=data,
                    check=True, timeout=30)
 
 
@@ -176,14 +176,14 @@ def install_egin(store: Store) -> dict:
                            env=env, check=True, timeout=300)
             # Keep the pinned source's LF line endings even with core.autocrlf
             # enabled in the user's Git configuration.
-            subprocess.run([git, "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-                            "checkout", "--detach", "FETCH_HEAD"], cwd=source,
+            git_lf = [git, "-c", "core.autocrlf=false", "-c", "core.eol=lf"]
+            subprocess.run([*git_lf, "checkout", "--detach", "FETCH_HEAD"], cwd=source,
                            env=env, check=True, timeout=60)
             patch_checkout(source)
             # External mode never launches a microVM. Remove its build-time
             # hypervisor download and the three unused crates from Cargo.lock.
             patch = Path(__file__).with_name("patches") / "egin-no-runtime-download.patch"
-            _apply_runtime_patch(git, source, patch, env)
+            _apply_runtime_patch(git_lf, source, patch, env)
             subprocess.run([cargo, "build", "--locked", "--release", "--bin", "egin",
                             "--target-dir", str(source / "target")],
                            cwd=source, env=env, check=True, timeout=7200)
