@@ -219,7 +219,9 @@ def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
     from amazonia.skills import AGENT
 
     source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source or os.name == "nt":
+    if not source:
+        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
+    if os.name == "nt":
         pytest.skip("The pinned Egin eval runner uses the POSIX cp command")
     cases = [tomllib.loads(path.read_text(encoding="utf-8"))
              for path in sorted(AGENT.joinpath("evals").iterdir(), key=lambda p: p.name)]
