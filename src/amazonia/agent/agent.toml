@@ -1,0 +1,26 @@
+# The trusted launcher supplies the selected model, provider and endpoint.
+api_key_env = "AMAZONIA_EGIN_MODEL_KEY"
+tool_style = "external"
+web = "off"
+mcp_tools = "listed"
+sandbox = "local"
+network = []
+approval = "never"
+profile = false
+review = false
+helper = false
+ask = false
+planning = false
+index = false
+memory_max = 0
+batching = false
+compaction = true
+elision = true
+summarisation = false
+context_limit = 32768
+context_focus = 32768
+tool_output_max = 20000
+max_turns = 1000000
+max_cost = 0.0
+bash_background = false
+vision = false

@@ -11,6 +11,22 @@ class Vault:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.store = store
 
+    def note_path(self, relative: str | Path) -> Path:
+        """Resolve a vault-relative path without following links between projects."""
+        relative = Path(relative)
+        if relative.is_absolute() or relative.drive or ".." in relative.parts:
+            raise Blocked("Invalid vault-relative path")
+        current = self.root
+        for part in relative.parts:
+            current /= part
+            try:
+                info = current.lstat()
+            except FileNotFoundError:
+                break
+            if current.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+                raise Blocked("Vault path cannot follow a symlink or reparse point")
+        return contained(self.root, relative)
+
     def import_update(self, update: dict) -> dict:
         """Import once, keeping distinct receipts while consolidating duplicates.
 
@@ -25,22 +41,27 @@ class Vault:
             raise ValueError("Invalid knowledge text")
         payload = digest(update)
         relative = Path("Projects") / project / "Observations" / (key + ".md")
-        note = contained(self.root, relative)
-        header = (f"# Observation {key}\n\n"
-                  f"Scope: {project}\n\nSource: {update.get('source', 'unknown')}\n\n"
-                  f"Record digest: {payload}\n\n")
-        original = (header + "Status: observation; not automatically a scientific fact.\n\n"
-                    + content + "\n").encode("utf-8")
+        note = self.note_path(relative)
+        def header(observation_id, record_digest):
+            return (f"# Observation {observation_id}\n\nScope: {project}\n\n"
+                    f"Source: {update.get('source', 'unknown')}\n\nRecord digest: {record_digest}\n\n")
+
+        body = "Status: observation; not automatically a scientific fact.\n\n" + content + "\n"
+        original = (header(key, payload) + body).encode("utf-8")
         content_key = "o-" + digest([project, content, update.get("source", "unknown"),
                                     update.get("outcome"), update.get("campaign")])[:40]
         with self.store.transaction("memory"):
             earlier = self.store.get("memory_content_index", content_key)
             alternate = original
             if earlier and earlier["id"] != key:
-                previous = contained(self.root, earlier["note"])
-                if not previous.is_file() or previous.is_symlink():
+                previous = self.note_path(earlier["note"])
+                source_receipt = self.store.get("memory_receipts", earlier["id"], {})
+                expected = (header(earlier["id"], source_receipt.get("digest")) + body).encode("utf-8")
+                if (source_receipt.get("note", "").replace("\\", "/") != earlier["note"].replace("\\", "/")
+                        or not previous.is_file() or previous.stat().st_size != len(expected)
+                        or previous.read_bytes() != expected):
                     raise Blocked("Previously consolidated knowledge requires reconciliation")
-                alternate = (header +
+                alternate = (header(key, payload) +
                              "Status: duplicate observation; not a scientific fact.\n\n"
                              "Duplicate of: [[" + str(earlier["note"]).replace("\\", "/").removesuffix(".md") +
                              "]]\n").encode("utf-8")
@@ -51,6 +72,9 @@ class Vault:
                 # Accept the original representation for pre-index legacy notes.
                 if not note.exists() or note.read_bytes() not in {original, alternate}:
                     raise Blocked("Previously imported note was edited or removed; reconcile before ack")
+                if not earlier and note.read_bytes() == original:
+                    self.store.put("memory_content_index", content_key,
+                                   {"id": key, "note": relative.as_posix()})
                 return receipt
             if note.exists() and note.read_bytes() != alternate:
                 raise Blocked("Memory note conflict")
@@ -82,10 +106,7 @@ class Vault:
                         for part in relative.parts) or
                     not name.endswith(".md")):
                 raise Blocked("Invalid vault memory path")
-            candidate = self.root.joinpath(*relative.parts)
-            if candidate.is_symlink():
-                raise Blocked("Do not follow a linked memory note")
-            file = contained(self.root, candidate)
+            file = self.note_path(relative)
             if base not in file.parents or not file.is_file():
                 raise Blocked("Memory source is outside the permitted scope")
             if file.stat().st_size > 200_000:
@@ -101,11 +122,11 @@ class Vault:
             if base.name == "Knowledge":
                 return ""
             selected = []
-            status = base / "_AMAZONIA" / "Status.md"
-            if status.is_file() and not status.is_symlink():
+            status = self.note_path(base.relative_to(self.root) / "_AMAZONIA" / "Status.md")
+            if status.is_file() and status.stat().st_size <= 200_000:
                 selected.append(("Source: " + status.relative_to(self.root).as_posix() +
                                  "\n" + status.read_text(encoding="utf-8")[:min(1100, limit // 2)]))
-            observations = base / "Observations"
+            observations = self.note_path(base.relative_to(self.root) / "Observations")
             if observations.is_dir():
                 candidates = sorted(
                     (p for p in observations.glob("*.md") if p.is_file() and
@@ -129,7 +150,7 @@ class Vault:
         for path in sorted(islice(base.rglob("*.md"), 500)):
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 200_000:
                 continue
-            path = contained(self.root, path)
+            path = self.note_path(path.relative_to(self.root))
             if any(part.lower() in {"archive", "archived"} for part in path.relative_to(base).parts):
                 continue
             content = path.read_text(encoding="utf-8")
@@ -158,7 +179,7 @@ class Vault:
 
     def retrieve(self, project: str, query: str = "", limit: int = 12_000) -> str:
         """Read one project's evidence and notes, never another project's raw data."""
-        root = contained(self.root, Path("Projects") / ident(project))
+        root = self.note_path(Path("Projects") / ident(project))
         return self._search(root, query, limit)
 
     def recall_shared(self, query: str, limit: int = 4000) -> str:
@@ -167,7 +188,7 @@ class Vault:
         This does not transfer scientific-method authority or generalize a
         biological result. Inspect the referenced project's receipts before reuse.
         """
-        root = contained(self.root, Path("Knowledge"))
+        root = self.note_path(Path("Knowledge"))
         return self._search(root, query, limit)
 
 

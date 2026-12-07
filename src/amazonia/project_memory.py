@@ -110,20 +110,7 @@ def _write_view(vault, project: str, record: dict) -> None:
 
 def write_managed_view(vault, relative, record_id, expected, project):
     """Shared safe projection for status and learned behavioral guidance."""
-    relative = Path(relative)
-    if relative.is_absolute() or ".." in relative.parts:
-        raise Blocked("Generated view must stay in the vault")
-    location = vault.root
-    for part in relative.parts:
-        location /= part
-        if location.is_symlink():
-            raise Blocked("Generated view cannot follow a symlink")
-        try:
-            if getattr(location.lstat(), "st_file_attributes", 0) & 0x400:
-                raise Blocked("Generated view cannot follow a reparse point")
-        except FileNotFoundError:
-            pass
-    target = contained(vault.root, relative)
+    target = vault.note_path(relative)
     ident(record_id)
     with vault.store.transaction("project-view-" + digest(record_id)[:20]):
         prior = vault.store.get("project_memory_views", record_id)
@@ -203,8 +190,16 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
                           evidence=evidence)
     receipt_id = "e-" + digest([project, source])[:40]
     with vault.store.transaction("project-" + digest(project)[:20]):
-        seen = vault.store.get("project_memory_receipts", receipt_id)
         record = vault.store.get("project_memory", project)
+        # The project record is committed first. Finish its last receipt before
+        # adding any event, including a retry after an interrupted disk write.
+        if record and record.get("recent"):
+            last = record["recent"][-1]
+            last_key = "e-" + digest([project, last["source"]])[:40]
+            if vault.store.get("project_memory_receipts", last_key) is None:
+                fields = {key: last[key] for key in event}
+                vault.store.put("project_memory_receipts", last_key, {"digest": digest(fields)})
+        seen = vault.store.get("project_memory_receipts", receipt_id)
         if seen:
             if seen["digest"] != digest(event):
                 raise Blocked("Project evidence changed after recording")

@@ -19,3 +19,21 @@ def test_core_uses_scoped_capabilities_and_human_approval(tmp_path):
     assert result["status"] == "pending"
     assert actions.pending("core")
     assert home.store.get("project_memory", "blueberry") is None
+
+
+def test_packaged_skill_metadata_and_progressive_reads(tmp_path):
+    from amazonia.skills import AGENT, available_skills, skill
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    library = next(f for f in create_tools(home, Actions(home), "test") if f.__name__ == "skill_library")
+    entries = dict(line.split(": ", 1) for line in library("list"))
+    assert set(entries) == set(available_skills())
+    for name, description in entries.items():
+        front, body = skill(name).removeprefix("---\n").split("\n---\n", 1)
+        assert f"name: {name}" in front.splitlines()
+        assert f"description: {description}" in front.splitlines()
+        assert body.strip() and body.strip() not in description
+        assert "unlocks:" not in front
+    assert library("read", "hpc") == skill("hpc")
+    assert library("reference", "github-development", "references/coding.md")
+    assert AGENT.joinpath("evals", "approval.toml").is_file()
+    assert not AGENT.joinpath("subagents").is_dir()

@@ -2,7 +2,7 @@
 
 ## Current scope: remote HPC only
 
-AMAZONIA's Home computer hosts Core, optional Scout review and Egin worker coordination and private
+AMAZONIA’s Home computer hosts the conversational Egin runtime, isolated reviews and private
 research memory; scientific pipeline execution is currently deployed only
 to registered HPC Remotes. `amazonia ssh` collects the SSH host, user,
 existing key path and (immediately after SSH verification) asks for the
@@ -46,8 +46,8 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   Each optional account setup continues even if another fails; AMAZONIA
   never receives account passwords.
 - The final setup stage automatically verifies dependency imports, package
-  compatibility, selected model credentials, local Git, installed Egin and
-  ShinkaEvolve runtimes, and the Obsidian vault. Missing essential components
+  compatibility, selected model credentials, local Git, the installed Egin runtime and the Obsidian vault.
+  ShinkaEvolve is an optional status check. Missing essential components
   make setup exit nonzero. SSH and isolated offline tests are reported
   separately because they may be optional for local-only workflows.
 - Setup performs a **bounded, read-only** provider connectivity probe using
@@ -59,7 +59,7 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
 - Existing cloud keys can be reused from the operating system's credential
   vault and are shown only as **configured**, not as authenticated. Local
   Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.
-  Egin does not export native transcripts to Entire.
+  Local Egin checkpoint capture requires separate authorization for each Git project.
 
 Managed GitHub and Entire CLI downloads are pinned and checksum verified.
 Failed or interrupted binary promotions restore an executable backup when
@@ -157,14 +157,19 @@ must not be automatically retried. This separation preserves bounded spend.
 
 ## Development and GitHub review
 
-The first integrated branch is `amazonia/distributed-foundation`, reviewed
-through a draft GitHub PR. CI tests Python 3.11, 3.12 and 3.13, a separately
-installed Egin runtime, mock SLURM failure injection and the
-published wheel's packaged skills. These tests **do not** establish live
-cluster compatibility or independent scientific validation. Entire can
-observe mirrored GitHub changes if synchronization is enabled, but native
-coding checkpoints require authenticated Entire-enabled coding sessions.
+Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux job checks the offline test sandbox and optional ShinkaEvolve install. The Windows job checks the MSVC build and optional managed clients.
 
+Run the equivalent package checks from the checkout:
+
+```sh
+python -m pip install -e '.[agents,test]' build
+python -m build
+python scripts/check_distribution.py dist
+amazonia install
+AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
+```
+
+In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](AUDIT.md)
 
 ## Host-wide concurrency and references
 

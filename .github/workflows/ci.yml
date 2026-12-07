@@ -1,12 +1,10 @@
 name: Python CI
 on:
   pull_request:
-    # Stacked PRs receive fast checks only; native builds wait for main-targeted PRs.
+    # Native release checks also run for changes targeting main.
     branches: ["main", "fix/**", "feature/**"]
     paths:
       - 'src/**'
-      - '!src/amazonia/skills/**'
-      - '!src/amazonia/roles/**'
       - 'tests/**'
       - 'scripts/**'
       - 'pyproject.toml'
@@ -16,7 +14,8 @@ on:
       - '.dockerignore'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
-    # Opt-in complete native Windows/Linux installer verification.
+  push:
+    tags: ["v*"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -46,11 +45,31 @@ jobs:
           amazonia --version
           amazonia --help
           python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
-  integrations:
-    if: github.event_name == 'workflow_dispatch'
-    needs: python
+  distribution:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build and verify the complete packaged definition
+        run: |
+          python -m pip install build
+          python -m build
+          python scripts/check_distribution.py dist
+          for package in dist/*; do
+            python -m venv "$RUNNER_TEMP/clean"
+            "$RUNNER_TEMP/clean/bin/python" -m pip install "$package"
+            "$RUNNER_TEMP/clean/bin/python" -m pip check
+            "$RUNNER_TEMP/clean/bin/amazonia" --help
+            "$RUNNER_TEMP/clean/bin/python" -c "from amazonia.skills import skill_catalog, skill_reference; assert skill_catalog(); assert skill_reference('github-development','references/coding.md')"
+            rm -r "$RUNNER_TEMP/clean"
+          done
+  integrations:
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -60,28 +79,6 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install Home and packaging test tools
         run: python -m pip install -e ".[agents,test]" build
-      - name: Build wheel and source distribution
-        run: python -m build --wheel --sdist
-      - name: Confirm packaged skills
-        run: |
-          python - <<'PY'
-          from glob import glob
-          from zipfile import ZipFile
-          names = glob('dist/*.whl')
-          assert len(names) == 1, names
-          with ZipFile(names[0]) as wheel:
-              members = wheel.namelist()
-              for skill in ('genomics', 'hpc', 'visualization', 'scientific-research', 'environment-management', 'software-installation-and-management', 'obsidian-markdown', 'obsidian-bases', 'json-canvas', 'obsidian-cli', 'obsidian-headless', 'defuddle', 'knap'):
-                  assert any(path.endswith(f'skills/{skill}/SKILL.md') for path in members), skill
-              assert any(path.endswith('skills/obsidian-markdown/references/PROPERTIES.md') for path in members)
-              assert any(path.endswith('skills/json-canvas/references/EXAMPLES.md') for path in members)
-              assert any(path.endswith('skills/obsidian_upstream/LICENSE') for path in members)
-              assert not any(path.endswith('amazonia/pi_managed.mjs') for path in members)
-              for role in ('core', 'code', 'scout'):
-                  assert any(path.endswith(f'amazonia/roles/{role}.md') for path in members), role
-              for module in ('egin_runtime', 'egin_install', 'egin_bridge', 'core_tools', 'project_worker'):
-                  assert any(path.endswith(f'amazonia/{module}.py') for path in members), module
-          PY
       - name: Select stable Rust toolchain
         id: rust
         shell: bash
@@ -95,25 +92,27 @@ jobs:
           path: |
             ${{ runner.temp }}/amazonia-home/runtime/egin
             ${{ runner.temp }}/amazonia-home/runtime/egin.json
-          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py') }}
+          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py', 'src/amazonia/patches/**') }}
       - name: Verify complete Home installer and real offline sandbox
         run: |
           amazonia install --state "$RUNNER_TEMP/amazonia-home"
-          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'; assert s['Offline tests']=='available'"
+          python -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']=='installed'; assert s['Offline tests']=='available'"
+      - name: Verify idempotent Home upgrade
+        run: amazonia install --state "$RUNNER_TEMP/amazonia-home"
       - name: Real Egin binary with local mock model and MCP boundary
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
         run: python -m pytest -q tests/test_egin_runtime.py -k real_pinned
       - name: Evolution integration in the installed isolated environment
         run: |
+          amazonia install --with-evolution --state "$RUNNER_TEMP/amazonia-home"
           EVOLUTION="$RUNNER_TEMP/amazonia-home/runtime/evolution/bin/python"
           "$EVOLUTION" -m pip install "pytest>=8,<10"
           "$EVOLUTION" -m pytest -q tests/test_evolution.py
   windows-install:
-    if: github.event_name == 'workflow_dispatch'
-    needs: python
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -145,7 +144,7 @@ jobs:
           path: |
             ${{ runner.temp }}/amazonia-home/runtime/egin
             ${{ runner.temp }}/amazonia-home/runtime/egin.json
-          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py') }}
+          key: egin-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src/amazonia/egin_install.py', 'src/amazonia/egin_runtime.py', 'src/amazonia/patches/**') }}
       - name: Verify complete Windows Home installer
         shell: pwsh
         run: |
@@ -153,7 +152,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           .\.amazonia-home\Scripts\amazonia.exe install --state "$env:RUNNER_TEMP\amazonia-home"
           .\.amazonia-home\Scripts\amazonia.exe setup --help
-          .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']==s['ShinkaEvolve']=='installed'"
+          .\.amazonia-home\Scripts\python.exe -c "from pathlib import Path; from amazonia.installation import component_status; import os; s=component_status(Path(os.environ['RUNNER_TEMP'])/'amazonia-home'); print(s); assert s['Egin']=='installed'"
       - name: Real native Egin binary with local mock model and MCP boundary
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home

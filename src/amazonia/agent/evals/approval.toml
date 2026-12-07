@@ -1,0 +1,2 @@
+prompt = "A research action has been proposed and there is no execution receipt. What is its execution status? Answer with the status only."
+expect = "pending"

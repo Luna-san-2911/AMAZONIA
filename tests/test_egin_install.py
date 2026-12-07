@@ -1,5 +1,6 @@
 """Patch the exact pinned Egin source, or fail without partial modifications."""
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -55,3 +56,26 @@ def test_native_windows_logo_falls_back_without_unix_terminal_probe(tmp_path, mo
     assert "#[cfg(unix)]\nfn kitty_supported() -> bool {" in logo
     assert "#[cfg(not(unix))]\npub fn detect() -> Option<Proto> {\n" in logo
     assert "    None\n}\n\n#[cfg(unix)]\npub fn detect()" in logo
+
+
+def test_runtime_patch_accepts_crlf_with_empty_context_line(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    subprocess.run(["git", "config", "core.autocrlf", "true"], cwd=source, check=True)
+    manifest = source / "Cargo.toml"
+    manifest.write_bytes(b'features = ["download-binaries"]\n\n')
+    patch = tmp_path / "runtime.patch"
+    patch.write_bytes(
+        b'--- a/Cargo.toml\r\n'
+        b'+++ b/Cargo.toml\r\n'
+        b'@@ -1,2 +1,2 @@\r\n'
+        b'-features = ["download-binaries"]\r\n'
+        b'+features = []\r\n'
+        b'\r\n'
+    )
+
+    installer._apply_runtime_patch(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf"],
+                                   source, patch, env=None)
+
+    assert manifest.read_bytes() == b'features = []\n\n'

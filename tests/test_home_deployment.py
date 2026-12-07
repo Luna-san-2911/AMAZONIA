@@ -195,3 +195,38 @@ def test_headquarters_install_status_does_not_claim_ready_from_completed_sbatch(
     assert not view["reachable"]
     assert view["installation"] == "bootstrap_completed_unverified"
     assert home.store.get("hosts", "remote")["status"] == "bootstrap_submitted"
+
+
+def test_concurrent_bootstrap_has_one_submission_owner(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    staged, release = Event(), Event()
+    submitted = []
+    bundle = _bundle(tmp_path)
+    monkeypatch.setattr("amazonia.bootstrap_package.build_bundle", lambda *args: bundle)
+
+    class Connection:
+        def stage_bundle(self, item):
+            staged.set()
+            assert release.wait(5)
+            return {"sha256": item["sha256"]}
+        def bootstrap(self, **kwargs):
+            submitted.append(1)
+            return "100"
+
+    home = Home(tmp_path / "state", tmp_path / "vault", remote_factory=lambda host: Connection())
+    host = Host("farm", "farm", "/remote", bundle["revision"])
+    def register():
+        return home.register_host(host, roots=["/work"], resources=Resources("cpu", 1, 1000, 10),
+                                  policy={})
+    with ThreadPoolExecutor() as pool:
+        owner = pool.submit(register)
+        assert staged.wait(5)
+        try:
+            with pytest.raises(Blocked, match="Busy"):
+                register()
+        finally:
+            release.set()
+        assert owner.result()["bootstrap_job_id"] == "100"
+    assert register()["bootstrap_job_id"] == "100"
+    assert submitted == [1]

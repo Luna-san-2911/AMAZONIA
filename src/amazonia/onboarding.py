@@ -235,9 +235,9 @@ def verify_runtime(state, *, probe_provider=True) -> int:
 
     from .installation import component_status, vault_path
     statuses = component_status(state)
-    for name in ("Egin", "ShinkaEvolve"):
-        status = statuses.get(name, "missing")
-        outcome(name, status == "installed", status)
+    status = statuses.get("Egin", "missing")
+    outcome("Egin", status == "installed", status)
+    print("INFO  Optional ShinkaEvolve: " + statuses.get("ShinkaEvolve", "not checked"))
     vault = vault_path(state)
     outcome("Obsidian local vault", vault.is_dir(), str(vault))
     print("INFO  Isolated offline tests: " + statuses.get("Offline tests", "not checked"))
@@ -257,5 +257,5 @@ def verify_runtime(state, *, probe_provider=True) -> int:
     if failures:
         print("FAIL  Setup verification: " + ", ".join(failures))
         return 1
-    print("PASS  Core runtime ready. No billable model inference was sent.")
+    print("PASS  AMAZONIA runtime ready. No billable model inference was sent.")
     return 0

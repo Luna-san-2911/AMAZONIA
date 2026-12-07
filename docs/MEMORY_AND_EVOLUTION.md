@@ -119,8 +119,7 @@ memory observations with acknowledgement.
 **Entire**: review of existing Trails is read-only by default via
 `entire trail show`, `entire trail finding` and `entire status` when an
 authenticated CLI is configured. Entire is the development review interface,
-not an optimization engine. Egin-native transcript export is not supported.
-Private Egin session checkpoints and worker turn traces remain local.
+not an optimization engine. The optional Entire adapter can capture completed Egin checkpoints locally in explicitly authorized Git projects. Its checkpoint push policy is manual.
 Review confidential content and Git checkpoints before any external upload.
 
 **Behavioral**: status and numeric metrics remain in the local
@@ -146,20 +145,19 @@ merges, change scientific contracts or auto-promote evolved candidates.
 External integrations and privacy settings are opt-in. GitHub mirroring does
 not provide native Egin session capture.
 
-## Scientific methods and Scout freshness
+## Scientific methods and evidence freshness
 
 Home stores approved scientific methods in
 `Projects/<project>/Methods/<method>-<revision>.md`, together with small
 private Store records. Each captures exact species/ploidy/data applicability,
 reviewed procedure, limitations, source dossier, review interval, and optional
-independently passing independent test receipt. Records without verified technical
+independent passing test receipt. Records without verified technical
 execution remain candidates. A tested record may be reused by a project worker only when
-Core supplies an exact applicability scope and locked current revision,
+AMAZONIA supplies an exact applicability scope and locked current revision,
 and the underlying literature review has not expired.
 
-Scout reviews a bounded, read-only packet from an existing approved dossier.
-Scout cannot initiate arbitrary web searches or update the vault; Core
-requests a new, explicitly approved search when evidence is missing, stale,
+The independent Egin context reviews a bounded, read-only packet from an approved dossier.
+Home requests a new, explicitly approved search when evidence is missing, stale,
 or materially changed. These checks are **on demand** when needed, not a
 background literature-monitoring service. Bibliographic metadata and test
 results do not replace scientific QC or researcher acceptance.
@@ -227,7 +225,7 @@ promoted. The Obsidian Instincts.md files are managed projections.
 
 ### Operator flow
 
-Ask Core to inspect learning evidence for a known project, draft an instinct,
+Ask AMAZONIA to inspect learning evidence for a known project, draft an instinct,
 retire outdated guidance or improve an existing skill or role. The normal
 fingerprint approval flow is used. No approval is needed merely to retrieve
 already approved advisory context. A registered local AMAZONIA checkout must

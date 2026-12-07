@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .storage import Blocked, Store
@@ -18,6 +19,17 @@ def _invoke(argv, *, cwd=None, timeout=1800, env=None):
     subprocess.run([str(x) for x in argv], cwd=cwd, check=True, timeout=timeout, env=env)
 
 
+def _check_evolution(python):
+    # Shinka creates ~/docker_cache just by importing its SLURM module.
+    # A status check must not touch the researcher's home or credentials.
+    from .managed_code import clean_environment
+    with tempfile.TemporaryDirectory(prefix="amazonia-evolution-check-") as directory:
+        env = {**clean_environment(), "HOME": directory, "USERPROFILE": directory,
+               "MPLCONFIGDIR": directory, "XDG_CACHE_HOME": directory}
+        subprocess.run([str(python), "-I", "-c", EVOLUTION_IMPORT], cwd=directory, env=env,
+                       check=True, capture_output=True, timeout=90)
+
+
 def _python(prefix):
     return prefix / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -27,7 +39,7 @@ def evolution_python(store):
     selected = rec.get("evolution_python")
     if selected:
         if not Path(selected).is_file():
-            raise Blocked("Recorded ShinkaEvolve environment missing; run amazonia install")
+            raise Blocked("Recorded ShinkaEvolve environment missing; run amazonia install --with-evolution")
         return selected
     return sys.executable
 
@@ -81,45 +93,45 @@ def setup_vault(state, *, show_current=True):
     return 0
 
 
-def install(state, *, repository=None):
-    """Install Egin, isolated evolution support and local memory.
-
-    No credentials, scientific data, SSH connections, or paid model calls.
-    Fail with a nonzero exit if an essential installation check fails.
-    """
+def install(state, *, repository=None, with_evolution=False):
+    """Verify Home and update optional evolution support only when requested."""
     store = Store(state)
-    root = store.root / "runtime"
-    repo = Path(repository or Path(__file__).resolve().parents[2])
-    source = str(repo) if (repo / "pyproject.toml").is_file() else "amazonia-research"
     with store.transaction("home-install"):
-        root.mkdir(parents=True, exist_ok=True)
         from .egin_install import install_egin
         install_egin(store)
-        evolution = root / "evolution"
-        python = _python(evolution)
-        if not evolution.exists():
-            _invoke([sys.executable, "-m", "venv", evolution], timeout=120)
-        if not python.is_file():
-            raise Blocked("Existing evolution environment incomplete; reconcile before reinstalling")
-        # Shinka has independent constraints, including pure-Python source
-        # distributions. Never merge this dependency solve into Home.
-        _invoke([python, "-m", "pip", "install", "--upgrade", "pip"], timeout=300)
-        spec = source + "[evolution]"
-        _invoke([python, "-m", "pip", "install", spec], timeout=1800)
-        _invoke([python, "-m", "pip", "check"], timeout=60)
-        _invoke([python, "-c", EVOLUTION_IMPORT], timeout=90)
         _invoke([sys.executable, "-c", "import paramiko, keyring; import amazonia.chat, amazonia.egin_runtime"], timeout=60)
         _invoke([sys.executable, "-m", "pip", "check"], timeout=60)
         from .home import Home
         vault = vault_path(state)
         Home(Path(state), vault)
         store.put("runtime", "vault", {"path": str(vault)})
-        store.put("runtime", "installation", {"evolution_python": str(python),
-                  "home_python": sys.executable, "vault": str(vault)})
-    from .managed_code import provision_tests
-    if not provision_tests(store):
-        print("Docker not running: managed editing is available; offline tests need amazonia setup sandbox.")
-    print("Home, Egin, ShinkaEvolve and local Obsidian-compatible memory installed.")
+        record = store.get("runtime", "installation", {})
+        record.update(home_python=sys.executable, vault=str(vault))
+        store.put("runtime", "installation", record)
+        if with_evolution:
+            repo = Path(repository or Path(__file__).resolve().parents[2])
+            if not (repo / "pyproject.toml").is_file() or not (repo / "src/amazonia").is_dir():
+                raise Blocked("Install the reviewed AMAZONIA checkout with pip install -e '.[agents]' "
+                              "before running install --with-evolution")
+            python = (Path(record["evolution_python"]) if record.get("evolution_python")
+                      else _python(store.root / "runtime" / "evolution"))
+            if not python.is_file():
+                prefix = python.parent.parent
+                if prefix.exists():
+                    raise Blocked("Existing evolution environment incomplete: " + str(prefix))
+                _invoke([sys.executable, "-m", "venv", prefix], timeout=120)
+            _invoke([python, "-m", "pip", "install", str(repo) + "[evolution]"])
+            _invoke([python, "-m", "pip", "check"], timeout=60)
+            _check_evolution(python)
+            store.put("runtime", "installation", {**record, "evolution_python": str(python)})
+            print("Optional ShinkaEvolve installation verified.")
+    from .managed_code import provision_tests, test_runtime_available
+    try:
+        if not test_runtime_available(store) and not provision_tests(store):
+            print("Offline code tests need a Linux Docker engine or amazonia setup sandbox.")
+    except (Blocked, OSError, subprocess.SubprocessError) as exc:
+        print("Optional test sandbox unavailable: " + str(exc))
+    print("Home, Egin and local Obsidian-compatible memory installed.")
     print("Run amazonia setup to configure accounts and verify runtime readiness.")
     return 0
 
@@ -137,10 +149,10 @@ def component_status(state):
         result["Egin"] = "missing or failed; run amazonia install"
     try:
         python = evolution_python(store)
-        subprocess.run([python, "-c", EVOLUTION_IMPORT], capture_output=True, check=True, timeout=30)
+        _check_evolution(python)
         result["ShinkaEvolve"] = "installed"
     except (Blocked, OSError, subprocess.SubprocessError):
-        result["ShinkaEvolve"] = "missing or failed; run amazonia install"
+        result["ShinkaEvolve"] = "optional; run amazonia install --with-evolution"
     vault = vault_path(state)
     result["Obsidian vault"] = str(vault) if vault.is_dir() else "missing; run amazonia install"
     from .managed_clients import client_command

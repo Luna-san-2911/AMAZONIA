@@ -16,7 +16,7 @@ simulated-test record, **not** evidence of live deployment certification.
 | Host concurrency | Campaign scientific steps, QC and source-data hashing use one shared admission lock. Unknown auxiliary jobs consume capacity conservatively. |
 | Home/Remote revision | SSH responses and remote operations require exact installed Git revision and state-schema compatibility; no silent updates to an active installation. |
 | Evolution | Reviewed objectives, evaluation contracts and resource budgets are immutable by policy ID; future scheduling can be paused separately. No candidate is automatically promoted or merged. |
-| Entire | Existing authorized project Trails may be reviewed read-only. Native transcript capture is not implemented for Egin. |
+| Entire | Existing authorized project Trails may be reviewed read-only. Explicitly authorized Git projects can capture Egin checkpoints locally with the Entire adapter. |
 | Git confidentiality | Agent/Entire worktree metadata, private development session paths and common genomic data formats are blocked from ordinary PR publication. |
 | Agent observability | Numeric/status-only local event ledger, bounded activity reader, and separate audit-failure warnings. No prompts or biological data in operational event payloads. |
 
@@ -26,7 +26,7 @@ simulated-test record, **not** evidence of live deployment certification.
 - Real SLURM integration, controller kill/requeue, multi-node lock semantics and quota/QOS/partition handling must be tested from the actual intended cluster.
 - Generated tests require audited OS isolation. Egin has no model-visible shell and rejects unlisted tool dispatch. The patched binary and the real provider/tool interface must pass exact-revision integration tests.
 - ShinkaEvolve needs a separate enforced spending ceiling, protected holdout evaluator and network/credential isolation; its internal cost setting is not a hard account limit.
-- Entire does not natively capture the Egin sessions in this integration. Local Egin checkpoints and the privacy-limited operational ledger remain separate.
+- Verify the optional Entire adapter and manual checkpoint-push policy on a disposable registered Git project before enabling capture.
 - Independent scientific QC evaluates the criteria in the *approved* validator, and cannot prove the chosen criteria are biologically adequate. Researchers must review standards, thresholds and controls before campaign approval.
 - Cross-cluster artifact transfer, deployment migration and unmanaged external programs remain blocked where state cannot be reconciled. Existing alpha data require explicit migration before upgrading to a schema-bound runtime.
 - Some arbitrary raw command steps are user-approved and require appropriate host permissions; they are not equivalent to fully sandboxed model-generated coding tasks.

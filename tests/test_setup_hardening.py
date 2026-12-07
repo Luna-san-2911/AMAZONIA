@@ -169,12 +169,13 @@ def test_optional_accounts_survive_provider_configuration_error(tmp_path, monkey
     assert "provider unavailable" in capsys.readouterr().out
 
 
-def test_setup_offline_verification_does_not_send_model_requests(tmp_path, monkeypatch):
+@pytest.mark.parametrize("evolution_status", ["installed", "optional; not installed", "incomplete"])
+def test_setup_offline_verification_does_not_send_model_requests(tmp_path, monkeypatch, evolution_status):
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
     monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
-        "Egin": "installed", "ShinkaEvolve": "installed",
+        "Egin": "installed", "ShinkaEvolve": evolution_status,
         "Obsidian vault": str(vault), "Offline tests": "available"})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(onboarding, "load_home", lambda *args: "ollama-local:llama3.2")

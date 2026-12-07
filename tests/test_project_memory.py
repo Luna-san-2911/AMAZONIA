@@ -329,3 +329,22 @@ def test_hpc_workspace_must_remain_posix_on_windows_home(campaign_factory):
     assert campaign.workspace.startswith("/")
     with pytest.raises(ValueError, match="absolute workspace"):
         replace(campaign, workspace="C:/Users/researcher/project")
+
+
+def test_interruption_between_project_and_receipt_writes_does_not_double_count(tmp_path, monkeypatch):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    put = home.store.put
+    def interrupted(category, key, value):
+        if category == "project_memory_receipts":
+            raise OSError("interrupted receipt")
+        put(category, key, value)
+    with monkeypatch.context() as patch:
+        patch.setattr(home.store, "put", interrupted)
+        with pytest.raises(OSError, match="interrupted receipt"):
+            observe(home.vault, "coffee", "test:first", "test", "work:one", "failed")
+    observe(home.vault, "coffee", "test:first", "test", "work:one", "failed")
+    observe(home.vault, "coffee", "test:passed", "test", "work:one", "verified",
+            independently_verified=True, evidence="test:receipt")
+    rec = home.store.get("project_memory", "coffee")
+    assert rec["incidents"]["work:one"]["count"] == 1
+    assert rec["lessons"] == []

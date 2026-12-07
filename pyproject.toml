@@ -26,7 +26,9 @@ entire-agent-amazonia = "amazonia.entire_agent:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-amazonia = ["skills/*/SKILL.md", "skills/*/references/*.md", "skills/obsidian_upstream/LICENSE", "roles/*.md"]
+amazonia = ["patches/*.patch", "agent/*.toml", "agent/*.md", "agent/connections/*.toml", "agent/evals/*.toml",
+            "agent/skills/*/SKILL.md", "agent/skills/*/references/*", "agent/skills/*/scripts/*",
+            "agent/skills/obsidian_upstream/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

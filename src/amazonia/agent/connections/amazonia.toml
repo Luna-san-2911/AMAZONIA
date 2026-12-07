@@ -1,0 +1,3 @@
+url = "${AMAZONIA_EGIN_BRIDGE_URL}"
+[headers]
+Authorization = "Bearer ${AMAZONIA_EGIN_BRIDGE_TOKEN}"

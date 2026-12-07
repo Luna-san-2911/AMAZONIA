@@ -56,6 +56,10 @@ class Home:
         Wheel building is local. Package staging can be repeated safely, but
         an uncertain SLURM submission is never blindly resubmitted.
         """
+        with self.store.transaction("host-bootstrap-" + digest(host.id)[:24]):
+            return self._register_host(host, roots, resources, policy)
+
+    def _register_host(self, host, roots, resources, policy):
         from .bootstrap_package import build_bundle
         host = replace(host, headquarters_id=self.headquarters["id"])
         bundle = build_bundle(self.store, host.revision)

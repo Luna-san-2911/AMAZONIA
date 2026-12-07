@@ -24,6 +24,8 @@ def parse():
     ssh.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    install.add_argument("--with-evolution", action="store_true",
+                         help="Install or upgrade the optional isolated ShinkaEvolve environment")
     egin = sub.add_parser("install-egin", help="Install the pinned Egin binary; on HPC use a compute allocation")
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     projects = sub.add_parser("projects", help="Inspect authorized project owners; --refresh checks Remotes")
@@ -91,7 +93,7 @@ def main():
             return 0
         if args.command == "install":
             from .installation import install
-            return install(args.state)
+            return install(args.state, with_evolution=args.with_evolution)
         if args.command == "install-egin":
             from .egin_install import install_egin
             print(json.dumps(install_egin(Store(args.state))))

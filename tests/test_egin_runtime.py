@@ -149,6 +149,21 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
         pings.append(value)
         return "pong"
 
+    from amazonia.home import Home
+    from amazonia.actions import Actions
+    from amazonia.core_tools import create_tools
+    from amazonia.skills import AGENT
+    import tomllib
+    home = Home(tmp_path / "home", tmp_path / "vault")
+    library = next(f for f in create_tools(home, Actions(home), "real") if f.__name__ == "skill_library")
+    case = tomllib.loads(AGENT.joinpath("evals", "approval.toml").read_text(encoding="utf-8"))
+    tool_sequence = [
+        ("amazonia__ping", {"value": "test"}),
+        ("amazonia__skill_library", {"scope": "list"}),
+        ("amazonia__skill_library", {"scope": "read", "name": "hpc"}),
+        ("bash", {"command": "touch " + str(canary)}),
+    ]
+
     class Model(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -156,15 +171,14 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append(req)
             index = len(calls)
-            if index <= 2:
-                name = "amazonia__ping" if index == 1 else "bash"
-                args = {"value": "test"} if index == 1 else {"command": "touch " + str(canary)}
+            if index <= len(tool_sequence):
+                name, args = tool_sequence[index - 1]
                 delta = {"role": "assistant", "tool_calls": [{
                     "index": 0, "id": "call-" + str(index), "type": "function",
                     "function": {"name": name, "arguments": json.dumps(args)}}]}
                 finish = "tool_calls"
             else:
-                delta = {"role": "assistant", "content": "verified"}
+                delta = {"role": "assistant", "content": "verified" if index == 5 else "pending"}
                 finish = "stop"
             def event(delta, finish):
                 return {"id": "mock", "object": "chat.completion.chunk", "created": 1,
@@ -185,15 +199,47 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))
     try:
         session = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
-                              "Use the approved tool.", [ping])
+                              "Use the approved tool.", [ping, library])
         reply = session.turn("Check the approved tool", timeout=60, max_steps=8)
         assert reply["text"] == "verified"
         assert pings == ["test"]
         assert not canary.exists()
-        assert len(calls) == 3
-        assert {t["function"]["name"] for t in calls[0]["tools"]} == {"amazonia__ping"}
+        assert len(calls) == 5
+        assert {t["function"]["name"] for t in calls[0]["tools"]} == {"amazonia__ping", "amazonia__skill_library"}
         assert any("not authorized" in str(m.get("content", "")) for m in calls[-1]["messages"])
+        assert "You are AMAZONIA" in calls[0]["messages"][0]["content"]
+        assert "submission reconciliation" not in str(calls[0]["messages"])
+        assert "hpc: Deterministic" in str(calls[2]["messages"])
+        assert "submission reconciliation" in str(calls[3]["messages"])
+        resumed = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
+                              "Use the approved tool.", [ping, library])
+        assert resumed.turn(case["prompt"], timeout=60)["text"] == case["expect"]
+        assert len(calls) == 6 and pings == ["test"]
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_home_prompt_migration_requires_the_complete_prior_binding(monkeypatch, newline):
+    import hashlib
+    from copy import deepcopy
+    from amazonia import egin_runtime as runtime
+    from amazonia.storage import digest
+    old = "Known prior scope\nSecond line\n"
+    monkeypatch.setattr(runtime, "PR33_HOME_PROMPT_SHA256", hashlib.sha256(old.encode()).hexdigest())
+    identity, specs = ["revision", "binary", "model", {"tool_style": "external"}], ["read_context"]
+    first = {"role": "system", "content": old.strip().replace("\n", newline) + "\n\n# Environment\nWorkspace"}
+    original = {"binding": digest([*identity, old, specs]), "messages": [first, {"role": "assistant", "content": "prior turn"}],
+                "status": "done", "inflight": False}
+    for change in ({"status": "running"}, {"inflight": True}, {"binding": "different model or binary"}):
+        state = deepcopy({**original, **change})
+        assert not runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
+        assert state["messages"] == original["messages"]
+    state = deepcopy(original)
+    assert not runtime._upgrade_home_prompt(state, identity, ["different_tools"], "New scope", "next")
+    assert runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
+    assert state["previous_definition"] == {"binding": original["binding"], "system_message": first}
+    assert state["messages"][1:] == original["messages"][1:]
+    assert state["messages"][0]["content"] == "New scope\n\n# Environment\nWorkspace"
