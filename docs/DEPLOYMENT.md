@@ -171,6 +171,34 @@ AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 
 In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](AUDIT.md)
 
+### Verify an upgrade from PR #33
+
+The Linux integration job builds both package revisions and installs them in sequence into one clean test environment. The prior wheel generates checkpoints, project focus, vault notes and receipts through its original code. Both chat turns use the pinned Egin executable and a loopback mock provider. The test preserves reviewed learning, pending and unresolved proposals, installation records and approvals. It also verifies that an in-flight step remains blocked.
+
+Replay the upgrade test from a Linux development checkout with the native runtime installed:
+
+```sh
+upgrade_dir="$(mktemp -d)"
+git worktree add --detach "$upgrade_dir/pr33" def6b7b511e1f3c1280301c17c5b7a88088c0b5b
+python -m build --wheel --outdir "$upgrade_dir/old" "$upgrade_dir/pr33"
+python -m build --wheel --outdir "$upgrade_dir/new"
+AMAZONIA_UPGRADE_WHEELS="$upgrade_dir" AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" \
+  python -m pytest -q tests/test_upgrade.py tests/test_deployment_lifecycle.py
+git worktree remove "$upgrade_dir/pr33"
+```
+
+The simulated deployment uses fake SSH and SLURM, a synthetic validator, and temporary files. It checks bootstrap receipts, project authorization, interrupted submissions, QC, acceptance and replay-safe memory sync. With the native test state set, it also resumes the Home conversation after synchronization.
+
+### Evaluate skill and policy decisions with a local model
+
+Run from a POSIX development checkout with a verified Egin install and an already installed, locally served Ollama model. The script uses the loopback endpoint and makes no paid-provider requests.
+
+```sh
+python scripts/evaluate_local.py qwen2.5:7b --state "$HOME/.amazonia"
+```
+
+The opt-in command runs Egin's existing evaluator on synthetic decision scenarios. It checks answer text against the TOML criteria. These are model behavior checks, with no access to live Home capabilities, real projects or SLURM. The native mock-provider tests separately verify tool calls, progressive loading, rejected unlisted calls, and continuation from disk. Scripted responses in CI verify integration and scoring, while the opt-in run measures the selected local model's choices.
+
 ## Host-wide concurrency and references
 
 Set `policy.max_active_steps` to an explicit positive integer after confirming

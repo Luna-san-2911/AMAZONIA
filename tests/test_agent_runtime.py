@@ -37,3 +37,14 @@ def test_packaged_skill_metadata_and_progressive_reads(tmp_path):
     assert library("reference", "github-development", "references/coding.md")
     assert AGENT.joinpath("evals", "approval.toml").is_file()
     assert not AGENT.joinpath("subagents").is_dir()
+
+
+def test_packaged_eval_cases_are_local_answer_checks():
+    import tomllib
+    from amazonia.skills import AGENT
+
+    cases = [tomllib.loads(path.read_text(encoding="utf-8"))
+             for path in AGENT.joinpath("evals").iterdir() if path.name.endswith(".toml")]
+    assert len(cases) >= 9
+    assert len({case["prompt"] for case in cases}) == len(cases)
+    assert all(set(case) == {"prompt", "expect"} and case["expect"].strip() for case in cases)

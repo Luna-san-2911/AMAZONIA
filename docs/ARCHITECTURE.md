@@ -7,7 +7,7 @@ src/amazonia/agent/
 ├── agent.toml                Egin's external-tools-only settings
 ├── instructions.md           universal research and authorization guidance
 ├── connections/amazonia.toml authenticated loopback MCP connection
-├── evals/approval.toml       synthetic proposal-status example
+├── evals/*.toml              synthetic Egin scenario checks
 └── skills/
     └── <name>/
         ├── SKILL.md
@@ -24,7 +24,7 @@ At upstream Egin commit `72cf605ab91258336009d7f9c59a16310ea58330`, `Agent::load
 2. Home offers eight capabilities. `inspect_status`, `read_context`, `software_context` and `skill_library` retrieve bounded domain information. `action_schema` describes a supported action, `propose` records its exact parameters, `action_history` reads receipts, and `review_science` reviews an approved dossier in an isolated context. The review can read only evidence from its approved dossier. Native Egin tools cannot replace these checks.
 3. The terminal displays the fingerprint and obtains approval. Actions persist execution intent before dispatch. Independent coding contexts can edit only the registered worktree and receive the approved skill snapshot. A separate runtime executes approved tests with an isolated wrapper or Docker.
 4. Home stages a content-addressed wheel for the approved revision. SLURM runs installation, reasoning, scientific steps and independent QC in compute allocations. Remote controllers reconcile submitted job identities and accounting, enforce ceilings and stop on ambiguous outcomes. A project grant can cover multiple finite campaigns within its method, inputs and budgets. Researchers decide method changes and acceptance.
-5. Remote publishes scoped updates to its durable outbox. Home imports each observation into the vault before acknowledging it. Identical observations can link to the original evidence with distinct receipts. Project-specific decisions, superseded notes and verified technical recoveries retain their provenance. Search shared Knowledge for transfer candidates and recheck the source before reuse.
+5. Remote publishes scoped updates to its durable outbox. Home imports each observation into the vault and indexes its provenance before acknowledging it. Retrying an interrupted transfer reuses the same observation receipt. Identical observations can link to the original evidence with distinct receipts. Project-specific decisions, superseded notes and verified technical recoveries retain their provenance. Search shared Knowledge for transfer candidates and recheck the source before reuse.
 
 ## Extending skills
 
@@ -38,7 +38,7 @@ description: Check a completed analysis against its approved inputs and QC recei
 Locate the signed campaign contract. Compare its pinned input and output hashes with the recorded receipts. Record missing evidence and leave acceptance pending until the researcher reviews independent QC.
 ```
 
-Historical learning record keys `core`, `code` and `scout` address reference files in the project-memory, github-development and scientific-research skills. The moved references retain their bytes so evaluated overlays can still match their baselines. Existing proposals, candidate worktrees and approval fingerprints retain their original paths. Re-prepare an outstanding path-bound change against the current checkout before applying it there.
+Historical learning record keys `core`, `code` and `scout` address reference files in the project-memory, github-development and scientific-research skills. The moved references retain their bytes so evaluated overlays can still match their baselines. When a skill baseline changes, its prior local overlay and evaluation remain readable for review. A mismatched overlay stays inactive until a new candidate is evaluated. Existing proposals, candidate worktrees and approval fingerprints retain their original paths. Re-prepare an outstanding path-bound change against the current checkout before applying it there.
 
 ## Session and release compatibility
 

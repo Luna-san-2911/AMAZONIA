@@ -82,3 +82,62 @@ def campaign_factory(runtime):
                         controller=Resources("cpu", 1, 100, 10), steps=[step],
                         max_cpu_minutes=cpu_budget, depends_on=depends or [])
     return build
+
+
+@pytest.fixture
+def mock_provider():
+    """A scripted loopback OpenAI stream for native Egin integration tests."""
+    import json
+    from collections import deque
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from types import SimpleNamespace
+
+    replies, requests, answers = deque(), [], {}
+
+    class Provider(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            if self.path != "/v1/chat/completions":
+                self.send_error(400)
+                return
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append(request)
+            if answers:
+                prompt = next(message["content"] for message in reversed(request["messages"])
+                              if message["role"] == "user")
+                reply = answers.get(prompt)
+            else:
+                reply = replies.popleft() if replies else None
+            if reply is None:
+                self.send_error(400)
+                return
+            if isinstance(reply, tuple):
+                name, args = reply
+                delta = {"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": f"call-{len(requests)}", "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)}}]}
+                finish = "tool_calls"
+            else:
+                delta, finish = {"role": "assistant", "content": reply}, "stop"
+            chunks = [{"id": "mock", "object": "chat.completion.chunk", "created": 1,
+                       "model": "fixture", "choices": [{"index": 0, "delta": part, "finish_reason": stop}]}
+                      for part, stop in ((delta, None), ({}, finish))]
+            data = ("".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield SimpleNamespace(url=f"http://127.0.0.1:{server.server_port}",
+                                  replies=replies, requests=requests, answers=answers)
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)

@@ -19,7 +19,8 @@ def main():
     args = parser.parse_args()
     selection = f"ollama-local:{args.model}"
     _, model = parse_model(selection)
-    if ":" not in model or model.partition(":")[2].casefold() == "cloud" or "/" in model:
+    tag = model.partition(":")[2].casefold()
+    if not tag or tag == "cloud" or tag.endswith("-cloud") or "/" in model:
         parser.error("Use a local Ollama model name and tag, such as qwen2.5:7b")
     binary, _ = verified_binary(Store(args.state))
     settings, credentials = model_settings(selection)

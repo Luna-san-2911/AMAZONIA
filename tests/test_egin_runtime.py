@@ -128,11 +128,9 @@ def test_binary_digest_mismatch_blocks(tmp_path, binary):
     with pytest.raises(Blocked, match="digest changed"):
         session.turn("task")
 
-def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
+def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
     """Exercise the real executable, MCP callback and fabricated-tool rejection without paid calls."""
     import os
-    import threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from pathlib import Path
     from amazonia import egin_runtime as runtime
 
@@ -142,7 +140,7 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
     binary, sha = runtime.verified_binary(Store(Path(source)))
     monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
     monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
-    calls, pings = [], []
+    calls, pings = mock_provider.requests, []
     canary = tmp_path / "must-not-exist"
 
     def ping(value: str) -> str:
@@ -164,61 +162,27 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch):
         ("bash", {"command": "touch " + str(canary)}),
     ]
 
-    class Model(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-        def do_POST(self):
-            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            calls.append(req)
-            index = len(calls)
-            if index <= len(tool_sequence):
-                name, args = tool_sequence[index - 1]
-                delta = {"role": "assistant", "tool_calls": [{
-                    "index": 0, "id": "call-" + str(index), "type": "function",
-                    "function": {"name": name, "arguments": json.dumps(args)}}]}
-                finish = "tool_calls"
-            else:
-                delta = {"role": "assistant", "content": "verified" if index == 5 else "pending"}
-                finish = "stop"
-            def event(delta, finish):
-                return {"id": "mock", "object": "chat.completion.chunk", "created": 1,
-                        "model": "test", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-            body = "".join("data: " + json.dumps(e) + "\n\n" for e in
-                           (event(delta, None), event({}, finish))) + "data: [DONE]\n\n"
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(body.encode())))
-            self.end_headers()
-            self.wfile.write(body.encode())
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    mock_provider.replies.extend([*tool_sequence, "verified", "pending"])
     settings, env = runtime.model_settings("ollama-local:test")
-    settings["base_url"] = "http://127.0.0.1:" + str(server.server_port) + "/v1"
+    settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))
-    try:
-        session = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
-                              "Use the approved tool.", [ping, library])
-        reply = session.turn("Check the approved tool", timeout=60, max_steps=8)
-        assert reply["text"] == "verified"
-        assert pings == ["test"]
-        assert not canary.exists()
-        assert len(calls) == 5
-        assert {t["function"]["name"] for t in calls[0]["tools"]} == {"amazonia__ping", "amazonia__skill_library"}
-        assert any("not authorized" in str(m.get("content", "")) for m in calls[-1]["messages"])
-        assert "You are AMAZONIA" in calls[0]["messages"][0]["content"]
-        assert "submission reconciliation" not in str(calls[0]["messages"])
-        assert "hpc: Deterministic" in str(calls[2]["messages"])
-        assert "submission reconciliation" in str(calls[3]["messages"])
-        resumed = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
-                              "Use the approved tool.", [ping, library])
-        assert resumed.turn(case["prompt"], timeout=60)["text"] == case["expect"]
-        assert len(calls) == 6 and pings == ["test"]
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
+    session = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
+                          "Use the approved tool.", [ping, library])
+    reply = session.turn("Check the approved tool", timeout=60, max_steps=8)
+    assert reply["text"] == "verified"
+    assert pings == ["test"]
+    assert not canary.exists()
+    assert len(calls) == 5
+    assert {t["function"]["name"] for t in calls[0]["tools"]} == {"amazonia__ping", "amazonia__skill_library"}
+    assert any("not authorized" in str(m.get("content", "")) for m in calls[-1]["messages"])
+    assert "You are AMAZONIA" in calls[0]["messages"][0]["content"]
+    assert "submission reconciliation" not in str(calls[0]["messages"])
+    assert "hpc: Deterministic" in str(calls[2]["messages"])
+    assert "submission reconciliation" in str(calls[3]["messages"])
+    resumed = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
+                          "Use the approved tool.", [ping, library])
+    assert resumed.turn(case["prompt"], timeout=60)["text"] == case["expect"]
+    assert len(calls) == 6 and pings == ["test"]
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
@@ -243,3 +207,29 @@ def test_home_prompt_migration_requires_the_complete_prior_binding(monkeypatch, 
     assert state["previous_definition"] == {"binding": original["binding"], "system_message": first}
     assert state["messages"][1:] == original["messages"][1:]
     assert state["messages"][0]["content"] == "New scope\n\n# Environment\nWorkspace"
+
+
+def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
+    import os
+    from pathlib import Path
+    import runpy
+    import sys
+    import tomllib
+    from amazonia import egin_runtime as runtime
+    from amazonia.skills import AGENT
+
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source or os.name == "nt":
+        pytest.skip("The pinned Egin eval runner uses the POSIX cp command")
+    cases = [tomllib.loads(path.read_text(encoding="utf-8"))
+             for path in sorted(AGENT.joinpath("evals").iterdir(), key=lambda p: p.name)]
+    mock_provider.answers.update({case["prompt"]: case["expect"] for case in cases})
+    monkeypatch.setattr(runtime, "LOCAL_URL", mock_provider.url)
+    script = Path(__file__).resolve().parents[1] / "scripts/evaluate_local.py"
+    monkeypatch.setattr(sys, "argv", [str(script), "fixture:local", "--state", source])
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(script), run_name="__main__")
+    assert result.value.code == 0
+    assert len(mock_provider.requests) == len(cases)
+    assert {m["content"] for req in mock_provider.requests for m in req["messages"]
+            if m["role"] == "user"} == set(mock_provider.answers)

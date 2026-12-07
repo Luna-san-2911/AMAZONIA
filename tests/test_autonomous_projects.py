@@ -200,3 +200,22 @@ def test_home_refresh_harvests_remote_knowledge_without_agent_or_new_approval(tm
     assert fleet["measurements"]["model_turns"] == 3
     assert fleet["by_model"]["ollama-local:test"]["qc_passed"] == 1
     assert "Reconcile independent scientific QC and acceptance" in fleet["optimization_signals"]
+
+
+def test_project_campaign_lost_submission_reply_is_reported_as_unresolved(runtime, monkeypatch):
+    store, scheduler, config, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    submit = scheduler.submit
+
+    def lose_reply(**kwargs):
+        submit(**kwargs)
+        raise OSError("Connection lost after submission")
+
+    monkeypatch.setattr(scheduler, "submit", lose_reply)
+    with pytest.raises(OSError, match="Connection lost"):
+        submit_plan(store, grant, command_plan(), config, scheduler=scheduler)
+    assert store.items("autonomous_campaigns")[0]["state"] == "submission_intent"
+    with pytest.raises(Blocked, match="reconcile the original job"):
+        submit_plan(store, grant, command_plan(), config, scheduler=scheduler)
+    assert len(scheduler.jobs) == 1

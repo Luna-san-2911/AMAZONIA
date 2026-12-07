@@ -481,7 +481,9 @@ def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIE
         raise ValueError("Invalid conversation-memory budget")
     projects = _projects(home.store) if project is None else None
     state = home.store.get("memory_sessions", session, {})
-    chosen = conversation_project(home.store, session, request, projects=projects) if project is None else project
+    chosen = project
+    if chosen is None:
+        chosen = conversation_project(home.store, session, request, projects=projects)
     if chosen:
         snippet = brief(home.store, chosen, limit=limit - 130)
         if not snippet:
