@@ -146,10 +146,10 @@ def _chat_owned(home, *, model, session, egin_session):
                 continue
             from .project_memory import session_brief, conversation_project
             from .learning import session_guidance
-            memory_text, memory_receipt = session_brief(home, session, user)
+            project = conversation_project(home.store, session, user)
+            memory_text, memory_receipt = session_brief(home, session, user, project=project)
             learned, learning_receipt = session_guidance(
-                home.store, session, "core",
-                conversation_project(home.store, session, user), user)
+                home.store, session, "core", project, user)
             # Egin owns conversation compaction; inject only changed local
             # memory and behavior references after their durable checkpoints.
             prompt = user + (

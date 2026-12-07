@@ -63,6 +63,15 @@ A default reinstall preserves configured optional integrations. Rerun `amazonia 
 
 The agent definition lives in `src/amazonia/agent/`. Add a skill directory with a description and a `SKILL.md` procedure. Home discovers it through the existing read-only skill capability. Site-specific scheduler accounting, shared filesystem durability, compute-node isolation and scientific acceptance require validation at each cluster.
 
+For development, install test dependencies and run the fast suite from the checkout.
+
+```sh
+python -m pip install -e '.[agents,test]' build
+python -m pytest -q
+```
+
+With a verified Egin installation, set `AMAZONIA_EGIN_TEST_STATE` to its state directory to enable native tests. The deployment guide gives the wheel upgrade and opt-in local model evaluation commands.
+
 - [Architecture, skill development and checkpoint compatibility](docs/ARCHITECTURE.md)
 - [Installation, HPC onboarding and release verification](docs/DEPLOYMENT.md)
 - [Memory, reviewed learning and optional evolution](docs/MEMORY_AND_EVOLUTION.md)

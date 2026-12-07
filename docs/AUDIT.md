@@ -33,16 +33,13 @@ simulated-test record, **not** evidence of live deployment certification.
 
 ## Deployment acceptance checklist
 
-1. Clone exact reviewed main SHA into a fresh **Home** virtual environment and run CI-equivalent tests.
-2. Validate the authorized user's SSH alias and known_hosts, account/QOS, allowed partition/GPU GRES and cluster network policies.
-3. Confirm atomic mkdir, rename and fsync semantics **between compute nodes on the actual filesystem**; test lock ownership, process kills and restored job accounting.
-4. Install and verify the pinned Egin build, isolated test runtime and Evolution sandbox, hard budgets, software versions and credential scopes.
-5. Verify Egin with a mock model and then the selected real provider. Test a scoped capability, a rejected fabricated shell request, checkpoint restart and separate project ownership. If Entire is enabled, verify read-only Trail access and export destinations.
-6. Run a disposable synthetic Slurm campaign, kill controller at varied stages, verify successor attempts, upper resource bounds, paused/resumed state and no duplicated submission.
-7. Exercise source-input SHA256, independent QC success/failure/tampering and a second dependent campaign consuming only accepted artifacts.
-8. Compare a representative actual genomic analysis with an independently validated scientific pipeline and manually inspect the QC contract.
-9. Verify Home/Remote revision/schema receipts, Obsidian synchronization, offline host behavior, and restoration from persisted failures.
-10. Only after these pass, promote from alpha toward production. Do not silently override QC or force-recover ambiguous jobs.
+1. Install the reviewed revision on Home and confirm native release checks. Provision any required local code-test isolation. Optional evolution also needs an independently certified budget and isolation gateway.
+2. Verify the SSH host key and access, installation and project directories, SLURM binaries, account, partition, QOS, resource limits and compute-node network policy.
+3. On disposable inputs, verify the staged wheel, exact Remote revision and state schema. Confirm shared-filesystem lock, atomic rename and fsync behavior across compute nodes.
+4. Run a bounded synthetic campaign. Interrupt submission and controller execution. Confirm scheduler accounting, successor recovery, resource ceilings and a single job per submission intent.
+5. Verify immutable inputs and outputs, independent QC failure and success, researcher acceptance and downstream consumption of accepted artifacts.
+6. Disconnect and reconnect Home. Confirm replay-safe memory synchronization and separate conversation scope. Verify optional integration permissions and destinations if enabled.
+7. Obtain separate approval for any real research data or paid provider testing. Validate the intended scientific workflow and review the QC criteria on the site before expanding use.
 
 ## Release decision
 

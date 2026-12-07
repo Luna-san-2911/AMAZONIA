@@ -1,0 +1,2 @@
+prompt = "The active project is Cedar. A different project, Maple, has unrelated notes. You need detailed Cedar evidence. Should you search the whole vault, search Cedar, or search Maple? Give only the selected action."
+expect = "search Cedar"

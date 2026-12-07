@@ -309,6 +309,8 @@ def submit_plan(store: Store, grant: ProjectGrant, steps: list[dict], config: di
         if previous:
             if previous["fingerprint"] != campaign.fingerprint:
                 raise Blocked("Campaign receipt changed")
+            if previous.get("state") != "submitted":
+                raise Blocked("Campaign submission intent is unresolved; reconcile the original job")
             return {"campaign": campaign.id, "status": "already_recorded"}
         if len(rows) >= grant.max_campaigns or used_cpu + cpu > grant.max_cpu_minutes or used_gpu + gpu > grant.max_gpu_minutes:
             raise Blocked("Approved project resource/campaign budget exhausted")

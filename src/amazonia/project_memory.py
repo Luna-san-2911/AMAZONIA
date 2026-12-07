@@ -452,9 +452,10 @@ def record_active_project_after_turn(store: Store, session: str, events: list) -
     return confirmed
 
 
-def conversation_project(store, session, request):
+def conversation_project(store, session, request, *, projects=None):
     """One shared explicit-name/focus resolver for memory and learned guidance."""
-    projects = _projects(store)
+    if projects is None:
+        projects = _projects(store)
     terms = _mentioned_projects(projects, request)
     if len(terms) == 1:
         return terms[0]
@@ -464,7 +465,8 @@ def conversation_project(store, session, request):
     return active if active in projects else ""
 
 
-def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIEF_CHARS) -> tuple[str, dict | None]:
+def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIEF_CHARS,
+                  project: str | None = None) -> tuple[str, dict | None]:
     """Inject only explicit project context or a one-time, compact project index.
 
     No natural-language intent classifiers, keyword routing, or regex. The
@@ -477,9 +479,11 @@ def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIE
         return "", None
     if type(limit) is not int or not 100 <= limit <= SESSION_BRIEF_CHARS:
         raise ValueError("Invalid conversation-memory budget")
-    projects = _projects(home.store)
+    projects = _projects(home.store) if project is None else None
     state = home.store.get("memory_sessions", session, {})
-    chosen = conversation_project(home.store, session, request)
+    chosen = project
+    if chosen is None:
+        chosen = conversation_project(home.store, session, request, projects=projects)
     if chosen:
         snippet = brief(home.store, chosen, limit=limit - 130)
         if not snippet:
@@ -494,6 +498,8 @@ def session_brief(home, session: str, request: str, *, limit: int = SESSION_BRIE
     # A short project index is shared once per session (or when it changes).
     # Listing IDs reveals no observations or research content, and lets the
     # model choose context without guessing user intent from English regex.
+    if projects is None:
+        projects = _projects(home.store)
     if not projects:
         return "", None
     names = ", ".join(projects[:24])

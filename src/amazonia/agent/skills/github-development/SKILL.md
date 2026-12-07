@@ -12,3 +12,5 @@ repository visibility or merge without authorization. Maintain rollback and
 version compatibility between Home and Remote installations.
 
 For a scoped worktree edit, see `references/coding.md`.
+
+After a verified recovery or an explicit researcher correction, inspect the project learning view. Check existing guidance before proposing a reusable update. Cite evidence IDs and scope the proposal to the project unless the researcher explicitly generalized it. For a skill improvement, compare the candidate against independently reviewed synthetic regression and held-out cases before activation. Roll back a regressing revision through the existing learning controls.

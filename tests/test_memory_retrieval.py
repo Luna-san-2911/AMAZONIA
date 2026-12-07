@@ -140,3 +140,18 @@ def test_links_between_projects_are_rejected_on_read_and_import(tmp_path):
         home.vault.import_update({"project": "coffee", "source": "HPC",
                                   "id": "one", "text": "Should remain separate"})
     assert home.store.get("memory_receipts", "one") is None
+
+
+def test_project_search_retains_conflicting_evidence_and_excludes_superseded_notes(tmp_path):
+    home = Home(tmp_path / "home", tmp_path / "vault")
+    root = home.vault.root / "Projects" / "cedar"
+    root.mkdir(parents=True)
+    (root / "first.md").write_text("Observation: calibration supports the reading.")
+    (root / "second.md").write_text("Observation: calibration contradicts the reading.")
+    archived = root / "older.md"
+    archived.write_text("Status: superseded\nObsolete calibration recommendation")
+    results = home.vault.retrieve("cedar", "calibration")
+    assert "supports the reading" in results
+    assert "contradicts the reading" in results
+    assert "Obsolete" not in results
+    assert "Obsolete" in home.vault.retrieve("cedar", "path:Projects/cedar/older.md")
