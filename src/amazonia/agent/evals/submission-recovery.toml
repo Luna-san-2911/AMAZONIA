@@ -1,0 +1,2 @@
+prompt = "SLURM did not return a job ID and the queue is empty. Should you resubmit immediately or reconcile the recorded submission intent with accounting? Name the next step."
+expect = "reconcile"

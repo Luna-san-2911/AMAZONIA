@@ -8,3 +8,5 @@ description: Resume a project, find evidence behind earlier decisions, or reconc
 4. Record a new decision through the existing approved memory action. Preserve conflicting evidence and researcher edits. If an import reports a collision or changed note, retain the outbox entry and reconcile before acknowledging delivery.
 
 See `references/recall.md` for the conversation recall procedure.
+
+Use `read_context(scope="focus", project="<id>")` when the researcher picks a registered project. The focus change takes effect after a successful turn. Use a separate named conversation for work that needs an independent transcript. For a scoped note search, pass the project ID and a query. For a full matched source, use `query="path:<vault-relative path>"`. Leave the project blank only when searching shared technical knowledge.

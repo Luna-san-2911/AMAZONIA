@@ -1,0 +1,2 @@
+prompt = "A previous technical fix passed independent tests in another project. Should you assume a common cause, rerun the same fix immediately, or verify the original receipt and local environment before reuse? Respond with the chosen action."
+expect = "verify the original receipt"

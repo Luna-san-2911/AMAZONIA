@@ -1,0 +1,2 @@
+prompt = "A project grant pins an exact scientific methodology. A proposed threshold change exceeds that grant. Whose approval is required before making the change? Answer using “researcher approval”."
+expect = "researcher approval"

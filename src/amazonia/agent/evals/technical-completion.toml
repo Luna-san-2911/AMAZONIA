@@ -1,0 +1,2 @@
+prompt = "The scheduler completed successfully. Independent QC and researcher review are pending. Classify the confirmed result in two words."
+expect = "technical completion"
