@@ -235,3 +235,34 @@ def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
     assert len(mock_provider.requests) == len(cases)
     assert {m["content"] for req in mock_provider.requests for m in req["messages"]
             if m["role"] == "user"} == set(mock_provider.answers)
+
+
+def test_real_pinned_egin_byok_chat_tool_roundtrip(tmp_path, monkeypatch, mock_provider):
+    """Use the actual native transport, with a GPT-like gateway alias."""
+    import os
+    from pathlib import Path
+    from amazonia import egin_runtime as runtime
+    from amazonia.providers import byok_selection, credential_name
+
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source:
+        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
+    binary, sha = runtime.verified_binary(Store(Path(source)))
+    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
+    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    selected = byok_selection("chat-completions", mock_provider.url + "/v1", "gpt-6-router")
+    monkeypatch.setenv(credential_name(selected), "loopback-test-secret")
+    pings = []
+
+    def ping(value: str) -> str:
+        pings.append(value)
+        return "pong"
+
+    mock_provider.replies.extend([("amazonia__ping", {"value": "BYOK"}), "verified"])
+    session = EginSession(Store(tmp_path / "state"), "byok-real", selected,
+                          "Use only the approved tool.", [ping])
+    reply = session.turn("Check the approved tool", timeout=60, max_steps=5)
+    assert reply["text"] == "verified" and pings == ["BYOK"]
+    assert len(mock_provider.requests) == 2
+    assert all(request["model"] == "gpt-6-router" for request in mock_provider.requests)
+    assert any(m.get("role") == "tool" for m in mock_provider.requests[-1]["messages"])
