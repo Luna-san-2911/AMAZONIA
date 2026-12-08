@@ -20,7 +20,7 @@ def compute_only():
             return
         except (OSError, ValueError, RuntimeError) as exc:
             raise Blocked("Unverified direct execution identity") from exc
-    raise Blocked("This operation requires a verified remote execution")
+    raise Blocked("This operation requires a scheduled compute allocation or verified direct execution")
 
 
 def inventory(roots: list[str], *, scheduler: Slurm | None = None,
