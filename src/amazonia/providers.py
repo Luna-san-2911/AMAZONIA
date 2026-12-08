@@ -5,8 +5,12 @@ Provider credentials never appear in stored model configuration or in logs.
 """
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import os
 import re
+from dataclasses import dataclass
+from urllib.parse import urlsplit, urlunsplit
 import urllib.error
 import urllib.request
 import json
@@ -17,19 +21,99 @@ KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
         "ollama-cloud": "OLLAMA_API_KEY"}
 LOCAL_URL = "http://localhost:11434"
 CLOUD_URL = "https://ollama.com"
-PROVIDERS = ("openai", "anthropic", "ollama-cloud", "ollama-local")
+PROVIDERS = ("openai", "anthropic", "ollama-cloud", "ollama-local", "byok")
+BYOK_PROTOCOLS = ("chat-completions", "anthropic-messages")
 MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,191}")
+
+@dataclass(frozen=True)
+class BYOK:
+    protocol: str
+    base_url: str
+    model: str
+
+
+def normalize_endpoint(value: str) -> str:
+    """Only credential-free HTTPS bases, or HTTP on explicit loopback."""
+    if (not isinstance(value, str) or not value or len(value) > 512
+            or any(not 33 <= ord(c) <= 126 for c in value)
+            or any(c in value for c in "\\|?#%@")):
+        raise Blocked("Use a base URL without credentials, query or fragment")
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        port = url.port
+    except ValueError:
+        raise Blocked("Invalid BYOK base URL") from None
+    if not host or url.username is not None or url.password is not None:
+        raise Blocked("Invalid BYOK base URL")
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == "localhost"
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host):
+            raise Blocked("Invalid BYOK endpoint host") from None
+    if url.scheme != "https" and not (url.scheme == "http" and loopback):
+        raise Blocked("BYOK requires HTTPS except for local loopback")
+    if (not re.fullmatch(r"[A-Za-z0-9._~/\-]*", url.path)
+            or any(part in {".", ".."} for part in url.path.split("/"))
+            or port == 0):
+        raise Blocked("Invalid BYOK endpoint path or port")
+    netloc = "[" + host + "]" if ":" in host else host
+    if port is not None and port != (443 if url.scheme == "https" else 80):
+        netloc += ":" + str(port)
+    return urlunsplit((url.scheme, netloc, url.path.rstrip("/"), "", ""))
+
+
+def byok_selection(protocol: str, base_url: str, model: str) -> str:
+    if protocol not in BYOK_PROTOCOLS:
+        raise Blocked("Select a supported BYOK API interface")
+    if not isinstance(model, str) or not MODEL_ID.fullmatch(model) or "://" in model:
+        raise Blocked("Enter the gateway's exact model or routing alias")
+    url = normalize_endpoint(base_url)
+    if (url.endswith(("/chat/completions", "/responses", "/messages"))
+            or (protocol == "anthropic-messages" and url.endswith("/v1"))):
+        raise Blocked("Enter the API base URL, not a request endpoint; Anthropic Messages appends /v1/messages")
+    return "byok:" + protocol + ":" + url + "|" + model
+
+
+def byok_route(selected: str) -> BYOK:
+    """The full selection pins endpoint and protocol in existing approvals."""
+    try:
+        _, protocol, rest = selected.split(":", 2)
+        url, model = rest.split("|", 1)
+    except (AttributeError, ValueError):
+        raise Blocked("Configure BYOK with amazonia setup model") from None
+    if selected != byok_selection(protocol, url, model):
+        raise Blocked("Use the canonical BYOK selection saved by setup")
+    return BYOK(protocol, url, model)
+
+
+def credential_scope(selected: str) -> str:
+    provider, _ = parse_model(selected)
+    return selected if provider == "byok" else provider
+
+
+def credential_name(scope: str) -> str | None:
+    if scope.startswith("byok:"):
+        route = byok_route(scope)
+        tag = hashlib.sha256((route.protocol + "|" + route.base_url).encode()).hexdigest()
+        # Different endpoints and interfaces do not share credentials.
+        return "AMAZONIA_BYOK_" + tag.upper() + "_API_KEY"
+    return KEYS.get(scope)
+
 
 def parse_model(selected: str) -> tuple[str, str]:
     if not isinstance(selected, str) or ":" not in selected:
         raise Blocked("Use provider:model, for example ollama-cloud:gemma4:31b")
     provider, name = selected.split(":", 1)
+    if provider == "byok":
+        return provider, byok_route(selected).model
     if provider not in PROVIDERS or not MODEL_ID.fullmatch(name) or "://" in name:
         raise Blocked("Invalid model or provider. Run amazonia setup")
     return provider, name
 
 def read_credential(provider: str) -> str | None:
-    key = KEYS.get(provider)
+    key = credential_name(provider)
     if not key:
         return None
     environment = os.environ.get(key)
@@ -43,7 +127,7 @@ def read_credential(provider: str) -> str | None:
         return None
 
 def save_credential(provider: str, value: str):
-    key = KEYS.get(provider)
+    key = credential_name(provider)
     if not key:
         raise Blocked("This model provider does not use an API key")
     if not value or any(c in value for c in "\r\n\0"):
