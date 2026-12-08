@@ -109,8 +109,8 @@ def run_recovery(store, campaign_id, step_id):
     step = next((s for s in c.steps if s.id == step_id), None)
     if c.host != config["id"] or step is None or step.kind != "command":
         raise Blocked("Invalid dependency recovery step")
-    current = os.environ["SLURM_JOB_ID"]
-    name = os.environ.get("SLURM_JOB_NAME")
+    from .execution import identity
+    current, name = identity(store, config)
     for _ in range(15):
         state = store.get("states", c.id, {})
         rec = state.get("steps", {}).get(step.id, {})

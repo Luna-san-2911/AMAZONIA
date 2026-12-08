@@ -6,10 +6,11 @@ only by the approved Home control plane with explicit host/resource contracts.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from pathlib import Path, PurePosixPath
 
 from . import __version__, PROTOCOL
@@ -34,9 +35,12 @@ class Host:
     revision: str
     headquarters_id: str = ""
     bootstrap_python: str = "python3"
+    execution_backend: str = "slurm"
 
     def __post_init__(self):
         ident(self.id)
+        if self.execution_backend not in {"slurm", "tmux"}:
+            raise ValueError("Unknown approved execution backend")
         # Use preconfigured SSH aliases, not arbitrary options or host commands.
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", self.ssh_alias):
             raise ValueError("Use an existing SSH config alias")
@@ -104,6 +108,20 @@ class Remote:
     def bootstrap_status(self, jid: str) -> dict:
         """Read one already-submitted installer job without Remote Python."""
         from .slurm import job_id, normalized_state, FAILED, ACTIVE
+        if self.host.execution_backend == "tmux":
+            jid = job_id(jid)
+            launcher = str(PurePosixPath(self.host.root) / ".bootstrap-tmux" / "tmux_jobs.py")
+            r = self._ssh([self.host.bootstrap_python, launcher, "status",
+                           self.host.root, jid], timeout=60)
+            if r.code:
+                return {"job_id": jid, "state": "UNKNOWN", "source": "tmux_unavailable"}
+            try:
+                record = json.loads(r.stdout)
+            except ValueError:
+                return {"job_id": jid, "state": "UNKNOWN", "source": "invalid_direct_receipt"}
+            if record.get("job_id") != jid:
+                return {"job_id": jid, "state": "UNKNOWN", "source": "mismatched_direct_receipt"}
+            return record
         jid = job_id(jid)
         r = self._ssh(["sacct", "-X", "-nP", "-j", jid,
                             "-o", "JobIDRaw,State,ExitCode"],
@@ -156,6 +174,47 @@ class Remote:
                 or ack.get("size_bytes") != bundle["size_bytes"]):
             raise Blocked("Remote installation package receipt differs from approved bytes")
         return ack
+
+    def _stage_tmux_launcher(self) -> str:
+        """Stage a pinned, stdlib-only launcher before the wheel is installed."""
+        local = Path(__file__).with_name("tmux_jobs.py")
+        if local.is_symlink() or not local.is_file():
+            raise Blocked("Missing trusted tmux launcher")
+        payload = local.read_bytes()
+        expected = hashlib.sha256(payload).hexdigest()
+        if len(payload) > 100_000:
+            raise Blocked("Unexpected tmux launcher size")
+        receiver = """
+import hashlib, os, sys, tempfile
+from pathlib import Path
+root = Path(sys.argv[1])
+source = sys.stdin.buffer.read(100001)
+if len(source) > 100000 or hashlib.sha256(source).hexdigest() != sys.argv[2]:
+    raise SystemExit("Launcher checksum mismatch")
+directory = root / ".bootstrap-tmux"
+directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+target = directory / "tmux_jobs.py"
+if target.is_symlink():
+    raise SystemExit("Symlinked launcher prohibited")
+if target.exists():
+    if target.read_bytes() != source:
+        raise SystemExit("Existing launcher differs; reconcile pinned revision")
+else:
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
+        temporary = stream.name
+        stream.write(source)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, target)
+print(str(target))
+"""
+        r = self._ssh([self.host.bootstrap_python, "-c", receiver,
+                       self.host.root, expected], payload.decode("utf-8"), timeout=60)
+        target = str(PurePosixPath(self.host.root) / ".bootstrap-tmux" / "tmux_jobs.py")
+        if r.code or r.stdout.strip() != target:
+            raise Blocked("Direct launcher staging unconfirmed; reconcile before retry")
+        return target
 
     def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict,
                   bundle: dict):
@@ -220,6 +279,18 @@ class Remote:
             f'{shlex.quote(self.host.python)} -m amazonia.cli _discover --state {shlex.quote(self.host.state)}',
             "",
         ])
+        if self.host.execution_backend == "tmux":
+            from .execution import backend
+            if backend(policy) != "tmux" or resources.partition != "direct":
+                raise Blocked("Direct host policy and execution backend disagree")
+            launcher = self._stage_tmux_launcher()
+            name = "azboot-" + revision[:32]
+            argv = [self.host.bootstrap_python, launcher, "bootstrap", self.host.root,
+                    name, json.dumps(asdict(resources), sort_keys=True), self.host.root]
+            r = self._ssh(argv, script, timeout=90)
+            if r.code or not r.stdout.strip().isdigit():
+                raise Blocked("Direct bootstrap unconfirmed; reconcile launcher journal")
+            return job_id(r.stdout.strip())
         argv = ["sbatch", "--parsable", "--job-name=amazonia-bootstrap", "--nodes=1",
                 "--ntasks=1", f"--cpus-per-task={resources.cpus}",
                 f"--mem={resources.memory_mb}M", f"--time={resources.minutes}",

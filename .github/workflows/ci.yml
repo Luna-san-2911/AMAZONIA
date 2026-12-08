@@ -32,6 +32,8 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: pyproject.toml
+      - name: Install tmux for real detached-session integration tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux
       - name: Install package and test tools
         run: python -m pip install -e ".[test]" "ruff==0.14.9"
       - name: Check syntax, imports and undefined names

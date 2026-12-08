@@ -10,6 +10,7 @@ shell is added by this command.
 from __future__ import annotations
 
 import getpass
+import json
 import re
 import sys
 from dataclasses import asdict, replace
@@ -89,7 +90,7 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
         "Remote branch status: " + status,
         "Remote installation directory: " + (remote_root or "not configured"),
         "Pinned AMAZONIA Git revision: " + (revision or "not configured"),
-        "Bootstrap Slurm job: " + (job_id or "not submitted"),
+        "Bootstrap execution: " + (job_id or "not submitted"),
         "Status is an observation, not proof of installation or scientific validation.",
     ])
     # An append-only note is identified by its exact, non-secret content.
@@ -186,7 +187,92 @@ def _slurm_partitions(home: Home, alias: str) -> list[str]:
                       if p.strip()))
 
 
-def _installation_contract(home: Home, alias: str, remote_root: str) -> dict:
+def _execution_backend(home: Home, alias: str) -> str:
+    """Detect deterministically, never bypass an available site scheduler."""
+    slurm = home.ssh_sessions.request(alias, ["sinfo", "-h", "-o", "%P"], timeout=30)
+    if not slurm.code:
+        return "slurm"
+    tmux = home.ssh_sessions.request(alias, ["tmux", "-V"], timeout=20)
+    if tmux.code:
+        return "slurm"  # Preserve the established SLURM module-path recovery.
+    print("SLURM unavailable; tmux available on this Linux server.")
+    answer = _answer("Execution backend (tmux or slurm)", "tmux").lower()
+    if answer not in {"tmux", "slurm"}:
+        raise Blocked("Choose tmux or slurm explicitly")
+    return answer
+
+
+def _tmux_contract(home: Home, alias: str, remote_root: str) -> dict:
+    """Operator approves direct host ceilings; tmux is not a resource scheduler."""
+    code = (
+        "import json,os,subprocess,shutil;"
+        "cpus=len(os.sched_getaffinity(0));"
+        "mem=int(next(x.split()[1] for x in open('/proc/meminfo') "
+        "if x.startswith('MemTotal:')))//1024;"
+        "gpu=[];"
+        "r=subprocess.run(['nvidia-smi','--query-gpu=uuid',"
+        "'--format=csv,noheader,nounits'],text=True,capture_output=True,timeout=10) "
+        "if shutil.which('nvidia-smi') else None;"
+        "gpu=[x.strip() for x in r.stdout.splitlines()] if r is not None "
+        "and r.returncode==0 else [];"
+        "print(json.dumps(dict(cpus=cpus,memory_mb=mem,gpu_devices=gpu)))"
+    )
+    reply = home.ssh_sessions.request(alias, ["python3", "-c", code], timeout=30)
+    if reply.code:
+        raise Blocked("Direct host requires accessible Python 3 and resource inventory")
+    try:
+        inventory = json.loads(reply.stdout)
+        ncpu, nmem = int(inventory["cpus"]), int(inventory["memory_mb"])
+        devices = inventory["gpu_devices"]
+        if (ncpu < 1 or nmem < 2048 or not isinstance(devices, list)
+                or any(not re.fullmatch(r"GPU-[A-Za-z0-9-]+", x)
+                       for x in devices)):
+            raise ValueError("Unusable resource inventory")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Blocked("Invalid direct host resource inventory") from exc
+    project_root = absolute_posix(_answer(
+        "Existing research project directory (separate from AMAZONIA installation)"))
+    if (project_root == remote_root
+            or PurePosixPath(project_root) in PurePosixPath(remote_root).parents
+            or PurePosixPath(remote_root) in PurePosixPath(project_root).parents):
+        raise Blocked("Remote installation and scientific project directories must be separate")
+    _read_remote(home, alias, ["test", "-d", project_root], label="Project directory")
+    print("Direct execution is allowed only on a server where the owner permits it.")
+    print("Detected capacity: " + str(ncpu) + " CPUs, "
+          + str(nmem) + " MB RAM, " + str(len(devices)) + " GPUs.")
+    cpus = _positive("Maximum CPUs for AMAZONIA", min(ncpu, 4), ncpu)
+    memory = _positive("Maximum memory for AMAZONIA (MB)", min(nmem, 8192), nmem)
+    gpu_raw = _answer("Maximum GPUs for AMAZONIA", "0")
+    try:
+        gpu_count = int(gpu_raw)
+    except ValueError:
+        raise Blocked("GPU limit must be an integer") from None
+    if not 0 <= gpu_count <= len(devices):
+        raise Blocked("GPU limit exceeds observed devices")
+    parallel = _positive("Maximum concurrent scientific steps", 5, 5)
+    print("tmux execution has no mandatory walltime. CPU/GPU-minute budgets "
+          "remain bounded planning and reasoning allowances.")
+    resources = Resources("direct", 1, min(memory, 2048), 30)
+    policy = {
+        "execution_backend": "tmux",
+        "direct_execution_authorized": True,
+        "unlimited_walltime": True,
+        "max_active_steps": parallel,
+        "gpu_devices": devices[:gpu_count],
+        "partitions": {"direct": {"cpus": cpus, "memory_mb": memory,
+                                  "gpus": gpu_count, "minutes": 100000,
+                                  "accounts": [""], "qos": [""]}}
+    }
+    return {"project_root": project_root, "remote_root": remote_root,
+            "resources": resources, "policy": policy}
+
+
+def _installation_contract(home: Home, alias: str, remote_root: str,
+                           backend: str = "slurm") -> dict:
+    if backend == "tmux":
+        return _tmux_contract(home, alias, remote_root)
+    if backend != "slurm":
+        raise Blocked("Unsupported execution backend")
     partitions = _slurm_partitions(home, alias)
     if not partitions:
         raise Blocked("No SLURM partitions were reported; cannot install a compute-node Remote")
@@ -265,22 +351,26 @@ def setup_remote(state: Path) -> int:
             "AMAZONIA Remote installation directory (absolute HPC path)",
             str(PurePosixPath(remote_home) / ".amazonia-remote")))
         try:
-            details = _installation_contract(home, profile.alias, remote_root)
+            backend = _execution_backend(home, profile.alias)
+            details = _installation_contract(home, profile.alias, remote_root, backend)
         except Blocked as exc:
             print("SSH connected. Remote installation not submitted: " + str(exc))
-            print("This Remote requires SLURM and an explicitly approved project root and resource policy.")
+            print("Remote setup requires an approved backend, project root and resource ceilings.")
             return 1
         checkout, revision = _local_checkout()
-        host = Host(profile.alias, profile.alias, details["remote_root"], revision)
+        host = Host(profile.alias, profile.alias, details["remote_root"], revision,
+                    execution_backend=backend)
         print("\nRemote installation review:")
         print("  Verified SSH host: " + profile.hostname)
         print("  AMAZONIA Remote installation path: " + host.root)
         print("  Existing research project directory: " + details["project_root"])
         print("  Git revision: " + revision)
+        print("  Execution backend: " + backend)
         print("  Bootstrap CPU allocation: " + str(asdict(details["resources"])))
         print("  Approved site ceilings: " + str(details["policy"]))
-        print("  Installation runs on a scheduled compute node, not the SSH login node.")
-        if not _confirm("Install AMAZONIA Remote at this path using a SLURM compute job"):
+        print("  Installation runs on a scheduled compute node." if backend == "slurm"
+              else "  Installation runs in an approved detached tmux session on this server.")
+        if not _confirm("Install AMAZONIA Remote at this path using " + backend):
             print("No installation submitted; the verified SSH connection was saved.")
             return 0
         rec = home.register_host(host, roots=[details["project_root"]],
@@ -290,10 +380,10 @@ def setup_remote(state: Path) -> int:
         profile = home.ssh_sessions.profile(profile.alias)
         _record_connection(home, profile, status=status, remote_root=host.root,
                            revision=revision, job_id=job)
-        print("Remote installation: " + status + (", SLURM job " + job if job else ""))
+        print("Remote installation: " + status + (", " + backend + " job " + job if job else ""))
         print("AMAZONIA saved the SSH connection and Remote installation status locally.")
         if status == "bootstrap_submitted":
-            print("AMAZONIA Remote installation submitted to SLURM; installation is "
+            print("AMAZONIA Remote installation submitted to " + backend + "; installation is "
                   "not yet verified complete. Cluster work can continue only "
                   "after Remote readiness is confirmed.")
         return 0

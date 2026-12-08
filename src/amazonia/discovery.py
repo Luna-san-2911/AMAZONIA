@@ -10,8 +10,17 @@ from .storage import Blocked, Store
 
 
 def compute_only():
-    if not os.environ.get("SLURM_JOB_ID"):
-        raise Blocked("This operation requires a scheduled compute allocation")
+    if os.environ.get("SLURM_JOB_ID"):
+        return
+    root = os.environ.get("AMAZONIA_EXECUTION_ROOT")
+    if root and os.environ.get("AMAZONIA_EXECUTION_BACKEND") == "tmux":
+        from .tmux_jobs import verify_identity
+        try:
+            verify_identity(root)
+            return
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise Blocked("Unverified direct execution identity") from exc
+    raise Blocked("This operation requires a scheduled compute allocation or verified direct execution")
 
 
 def inventory(roots: list[str], *, scheduler: Slurm | None = None,
@@ -65,6 +74,9 @@ def inventory(roots: list[str], *, scheduler: Slurm | None = None,
 
 
 def refresh(store: Store, config: dict, scheduler: Slurm | None = None) -> dict:
+    if scheduler is None:
+        from .execution import scheduler_for
+        scheduler = scheduler_for(store, config)
     result = inventory(config["roots"], scheduler=scheduler)
     store.put("host", "profile", result)
     return result

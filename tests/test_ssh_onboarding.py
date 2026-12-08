@@ -45,8 +45,16 @@ def prepare(tmp_path, monkeypatch, *, slurm=True):
         if argv[:1] == ["sinfo"]:
             if slurm == "missing_path" and not self.profile(alias).slurm_bin:
                 return Result(127, "", "bash: sinfo: command not found")
-            return Result(0 if slurm else 1, "cpu*\n" if slurm else "",
-                          "" if slurm else "scheduler unavailable")
+            enabled = slurm is True or (slurm == "missing_path" and
+                                        bool(self.profile(alias).slurm_bin))
+            return Result(0 if enabled else 1, "cpu*\n" if enabled else "",
+                          "" if enabled else "scheduler unavailable")
+        if argv == ["tmux", "-V"]:
+            return Result(0 if slurm == "tmux" else 127,
+                          "tmux 3.3\n" if slurm == "tmux" else "",
+                          "" if slurm == "tmux" else "tmux: not found")
+        if argv[:2] == ["python3", "-c"]:
+            return Result(0, '{"cpus":16,"memory_mb":64000,"gpu_devices":[]}\n', "")
         if argv[:2] == ["test", "-x"]:
             return Result(0 if "/verified/slurm/bin/" in argv[2] else 1, "", "")
         if argv[:2] == ["test", "-d"]:
@@ -406,3 +414,47 @@ def test_registered_ssh_host_prefills_username_key_and_port(tmp_path, monkeypatc
     assert "SSH username [scientist]" in prompts[1]
     assert "Existing private key file [" + str(key) + "]" in prompts[2]
     assert "SSH port [2202]" in prompts[3]
+
+
+def test_tmux_onboarding_requires_approval_and_preserves_slurm_host(
+        tmp_path, monkeypatch):
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm="tmux")
+    entries = iter(["direct.example.edu", "scientist", str(key), "", "",
+                    "", "tmux", "/data/scientist/project",
+                    "4", "8192", "0", "5", "yes"])
+    monkeypatch.setattr("builtins.input", lambda _: next(entries))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert len(installs) == 1
+    host = installs[0]["host"]
+    policy = installs[0]["policy"]
+    assert host.execution_backend == "tmux"
+    assert policy["execution_backend"] == "tmux"
+    assert policy["direct_execution_authorized"] is True
+    assert policy["unlimited_walltime"] is True
+    assert policy["partitions"]["direct"]["cpus"] == 4
+    assert policy["max_active_steps"] == 5
+    assert ["tmux", "-V"] in commands
+    assert not any(c and c[0] == "sbatch" for c in commands)
+
+
+def test_tmux_onboarding_can_be_declined(tmp_path, monkeypatch):
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm="tmux")
+    entries = iter(["direct.example.edu", "scientist", str(key), "", "",
+                    "", "tmux", "/data/scientist/project",
+                    "4", "8192", "0", "5", "no"])
+    monkeypatch.setattr("builtins.input", lambda _: next(entries))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert not installs
+    assert Store(state).get("ssh_profiles", "direct.example.edu")
+
+
+def test_tmux_mode_not_offered_when_slurm_is_available(tmp_path, monkeypatch):
+    state, vault, key, connections, commands, installs = prepare(
+        tmp_path, monkeypatch, slurm=True)
+    entries = iter(answers(key))
+    monkeypatch.setattr("builtins.input", lambda _: next(entries))
+    assert ssh_onboarding.setup_remote(state) == 0
+    assert installs[0]["host"].execution_backend == "slurm"
+    assert ["tmux", "-V"] not in commands

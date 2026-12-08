@@ -64,8 +64,8 @@ def run_step_preflight(store: Store, campaign_id: str, step_id: str) -> dict:
     if (campaign.host != config["id"] or step is None or step.kind != "command"
             or not step.preflight_tests or not step.preflight_resources):
         raise Blocked("No approved compute-node preflight for this step")
-    job_id = os.environ.get("SLURM_JOB_ID", "")
-    name = os.environ.get("SLURM_JOB_NAME")
+    from .execution import identity
+    job_id, name = identity(store, config)
     if not job_id.isdigit():
         raise Blocked("Preflight requires a real Slurm job identity")
     # The scheduler and our durable intent may become visible out of order.

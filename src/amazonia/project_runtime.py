@@ -17,6 +17,7 @@ from .project_authorization import (
     ACTIVE, TERMINAL, ProjectGrant, project_status, project_summary, submit_plan,
 )
 from .slurm import Slurm, write_script, job_id
+from .execution import scheduler_for, direct, identity
 from .storage import Blocked, Store, digest, ident, lock, read_json
 
 
@@ -70,7 +71,7 @@ def register_project(store: Store, raw: dict, fingerprint: str, *, scheduler=Non
     profile = store.get("host", "profile")
     if not profile:
         raise Blocked("Refresh cluster discovery from a compute allocation")
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     scheduler.validate(grant.controller, profile["scheduler"], config["policy"])
     scheduler.validate(grant.step_ceiling, profile["scheduler"], config["policy"])
     if grant.qc_resources:
@@ -117,7 +118,7 @@ def _load(store: Store, project: str):
 
 def launch_project(store: Store, project: str, *, scheduler=None):
     """Launch one compute-node owner; an unresolved scheduler intent blocks retry."""
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     config = _config(store)
     grant = _load(store, project)
     with store.transaction("autonomous-launch-" + digest(grant.id)[:20]):
@@ -167,10 +168,12 @@ def launch_project(store: Store, project: str, *, scheduler=None):
 
 def successor(store: Store, project: str, current_jid: str, *, scheduler=None):
     """Persist at most one afterany successor before spending reasoning time."""
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     grant = _load(store, project)
     config = _config(store)
     jid = job_id(current_jid)
+    if direct(store, config):
+        return {"successor": None, "reason": "persistent_direct_controller"}
     with store.transaction("autonomous-launch-" + digest(grant.id)[:20]):
         rec = store.get("autonomous_controllers", grant.id, {"attempts": []})
         attempts = rec["attempts"]
@@ -220,9 +223,10 @@ def _reconcile_lock(store, project, scheduler):
     if not path.exists():
         return
     owner = read_json(path / "owner.json")
-    if not isinstance(owner, dict) or not owner.get("slurm_job_id"):
+    key = "tmux_job_id" if direct(store) else "slurm_job_id"
+    if not isinstance(owner, dict) or not owner.get(key):
         raise Blocked("Missing project owner evidence; manual reconciliation required")
-    old = job_id(owner["slurm_job_id"])
+    old = job_id(owner[key])
     rec = store.get("autonomous_controllers", project, {}).get("attempts", [])
     if not any(x.get("job_id") == old for x in rec):
         raise Blocked("Lock owner is not a registered project controller")
@@ -370,7 +374,7 @@ def _turn_functions(store, grant, config, scheduler):
 def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
     """One deterministic event-driven tick; no model call when nothing changed."""
     from .egin_runtime import EginSession
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     grant = _load(store, project)
     config = _config(store)
     record = store.get("autonomous_projects", project)
@@ -387,8 +391,10 @@ def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
         return {"status": "unresolved", "model_called": False}
     if agent_turn is None:
         instructions = (
-            "You are one autonomous AMAZONIA research-project owner in a verified SLURM "
-            "compute allocation. You have ONE researcher-approved project grant. "
+            ("You are one autonomous AMAZONIA research-project owner in an explicitly "
+             "approved tmux execution. " if direct(store, config) else
+             "You are one autonomous AMAZONIA research-project owner in a verified SLURM compute allocation. ")
+            + "You have ONE researcher-approved project grant. "
             "Plan and execute finite, typed campaigns through the explicitly scoped tools only. "
             "The project grant is authority; never assume permission for a new biological method, "
             "different species/ploidy or thresholds, new filesystems or accounts, or greater budgets. "
@@ -403,7 +409,8 @@ def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
         session = EginSession(store, "proj-" + project, grant.model, instructions,
                               _turn_functions(store, grant, config, scheduler))
         def agent_turn(message):
-            return session.turn(message, timeout=min(600, grant.controller.minutes * 60 - 180),
+            return session.turn(message, timeout=(600 if direct(store, config) else
+                                                  min(600, grant.controller.minutes * 60 - 180)),
                                 max_steps=grant.reasoning_steps_per_turn)
     message = ("New verified project events; do not interpret scheduler UNKNOWN as completion. "
                "Inspect before proposing; perform only bounded authorized steps:\n" +
@@ -460,12 +467,13 @@ def run_controller(store: Store, project: str, *, scheduler=None, sleeper=time.s
     project = ident(project)
     grant = _load(store, project)
     config = config_for(store)
-    scheduler = scheduler or Slurm()
-    jid = job_id(os.environ.get("SLURM_JOB_ID", ""))
+    scheduler = scheduler or scheduler_for(store)
+    current, current_name = identity(store, config)
+    jid = job_id(current)
     for _ in range(15):
         attempts = store.get("autonomous_controllers", project, {}).get("attempts", [])
         if any(a.get("job_id") == jid and
-               a.get("name") == os.environ.get("SLURM_JOB_NAME") for a in attempts):
+               a.get("name") == current_name for a in attempts):
             break
         sleeper(2)
     else:
@@ -474,24 +482,27 @@ def run_controller(store: Store, project: str, *, scheduler=None, sleeper=time.s
     # Schedule one successor early so a SIGKILL/timeout does not depend on a
     # finalizer. If the grant is complete, its successor exits without reasoning.
     try:
-        successor(store, project, jid, scheduler=scheduler)
+        if not direct(store, config):
+            successor(store, project, jid, scheduler=scheduler)
     except (Blocked, OSError) as exc:
         store.put("autonomous_warnings", project, {"type": "successor_unconfirmed",
                                                    "error_type": type(exc).__name__})
     with store.transaction("autonomous-owner-recovery-" + digest(project)[:20]):
         _reconcile_lock(store, project, scheduler)
-    stop_at = time.monotonic() + grant.controller.minutes * 60 - 120
-    if stop_at <= time.monotonic():
+    stop_at = (None if direct(store, config) else
+               time.monotonic() + grant.controller.minutes * 60 - 120)
+    if stop_at is not None and stop_at <= time.monotonic():
         raise Blocked("Approved controller allocation too short to preserve evidence")
     with lock(store.root / "autonomous_owners" / project):
-        while time.monotonic() < stop_at:
+        while stop_at is None or time.monotonic() < stop_at:
             state = store.get("autonomous_projects", project)
             if state["status"] in TERMINAL | {"paused", "waiting_science", "unresolved"}:
                 return state["status"]
             result = tick(store, project, scheduler=scheduler)
             if result["status"] in TERMINAL | {"paused", "waiting_science", "unresolved"}:
                 return result["status"]
-            sleeper(min(grant.poll_seconds, max(1, int(stop_at - time.monotonic()))))
+            sleeper(grant.poll_seconds if stop_at is None else
+                    min(grant.poll_seconds, max(1, int(stop_at - time.monotonic()))))
     return "successor_pending"
 
 
@@ -512,4 +523,5 @@ def directive(store: Store, project: str, operation: str, *, scheduler=None):
     if operation == "resume":
         _record_event(store, grant, "researcher_resumed", {"decision": "continue_original_method"})
         return launch_project(store, project, scheduler=scheduler)
-    return {"id": project, "status": "paused", "note": "Running approved SLURM jobs are not cancelled"}
+    return {"id": project, "status": "paused",
+            "note": "Running approved executions are not cancelled"}
