@@ -19,6 +19,7 @@ from .models import Resources
 from .process import run
 from .registry import Registry
 from .slurm import Slurm, write_script
+from .execution import scheduler_for, identity
 from .storage import Blocked, Store, checksum, digest, ident, read_json, write_json
 
 HASH = re.compile(r"[a-f0-9]{64}\Z")
@@ -106,7 +107,7 @@ def register_qc_contract(store: Store, config: dict, payload: dict) -> dict:
 
 def plan_qc(store: Store, config: dict, payload: dict, *, scheduler: Slurm | None = None) -> dict:
     """Submit at most one independently approved QC job; metadata only on login."""
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store, config)
     plan = QCPlan.load(payload)
     campaign = load_contract(store, plan.campaign)
     if campaign.fingerprint != plan.fingerprint or campaign.host != config["id"]:
@@ -168,8 +169,8 @@ def run_qc(store: Store, config: dict, campaign_id: str) -> dict:
     plan = QCPlan.load(plan_row)
     if request["plan_sha256"] != plan.fingerprint_sha256:
         raise Blocked("QC contract changed")
-    jid = os.environ.get("SLURM_JOB_ID", "")
-    if not jid.isdigit() or os.environ.get("SLURM_JOB_NAME") != request["name"]:
+    jid, current_name = identity(store, config)
+    if not jid.isdigit() or current_name != request["name"]:
         raise Blocked("Unregistered QC allocation")
     for _ in range(15):
         request = store.get("qc_jobs", cid)

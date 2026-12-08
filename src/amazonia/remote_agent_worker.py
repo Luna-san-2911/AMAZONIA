@@ -37,13 +37,14 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
     if not rec or not rec["attempts"] or rec["status"] != "active":
         raise Blocked("No active agent attempt")
     attempt = rec["attempts"][-1]
-    current = os.environ["SLURM_JOB_ID"]
+    from .execution import identity
+    current, current_name = identity(store, config)
     if not current.isdigit():
         raise Blocked("Invalid scheduled job ID")
     # An sbatch job may start before the controller receives the job ID.
     # Compare the persisted unique name first, then wait a bounded interval
     # for the durable submit receipt rather than invent an identity.
-    if os.environ.get("SLURM_JOB_NAME") != attempt["name"]:
+    if current_name != attempt["name"]:
         raise Blocked("Job name does not match the approved attempt")
     for _ in range(15):
         state = store.get("states", c.id)

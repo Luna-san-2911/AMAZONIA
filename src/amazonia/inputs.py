@@ -16,6 +16,7 @@ from .discovery import compute_only
 from .models import Resources
 from .registry import Registry, overlap
 from .slurm import Slurm, write_script
+from .execution import scheduler_for, identity
 from .storage import Blocked, Store, digest, ident
 
 
@@ -46,7 +47,7 @@ def register_request(store: Store, *, key: str, path: str, resources: Resources,
     spec = {"id": key, "path": str(canonical_path),
             "expected_sha256": expected_sha256, "resources": asdict(resources)}
     fingerprint = digest(spec)
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store, config)
     with store.transaction("ingest-" + digest(key)[:24]):
         old = store.get("input_jobs", key)
         if old:
@@ -81,8 +82,8 @@ def run_registration(store: Store, key: str, config: dict) -> dict:
     rec = store.get("input_jobs", key)
     if not rec or not rec.get("name"):
         raise Blocked("No approved source-data registration intent")
-    current = os.environ.get("SLURM_JOB_ID")
-    if not current or not current.isdigit() or os.environ.get("SLURM_JOB_NAME") != rec["name"]:
+    current, current_name = identity(store, config)
+    if not current or not current.isdigit() or current_name != rec["name"]:
         raise Blocked("Unrecognized input-registration allocation")
     # The scheduled job may start before the submit response is stored.
     for _ in range(15):
