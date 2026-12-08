@@ -30,17 +30,25 @@ MAX_TRACE = 16_000_000
 def model_settings(selection):
     """Return non-secret settings and a separate process-only credential map."""
     provider, model = parse_model(selection)
-    from .providers import KEYS
+    from .providers import byok_route, credential_name, credential_scope
     endpoints = {"ollama-cloud": CLOUD_URL + "/v1", "ollama-local": LOCAL_URL + "/v1",
                  "openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
-    credential = "ollama-local" if provider == "ollama-local" else read_credential(provider)
+    scope = credential_scope(selection)
+    credential = "ollama-local" if provider == "ollama-local" else read_credential(scope)
     if not credential:
-        raise Blocked("Configure " + KEYS[provider] + " with amazonia setup")
+        raise Blocked("Configure " + credential_name(scope) + " with amazonia setup")
     settings = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
     if settings.get("tool_style") != "external":
         raise Blocked("AMAZONIA requires Egin external-tools-only mode")
-    settings.update(model=model, provider="anthropic" if provider == "anthropic" else "openai",
-                    base_url=endpoints[provider])
+    if provider == "byok":
+        route = byok_route(selection)
+        # Egin gateway transport always speaks Chat Completions, independently
+        # of the model alias. Existing agent definition disables server tools.
+        settings.update(model=model, provider="gateway" if route.protocol == "chat-completions"
+                        else "anthropic", base_url=route.base_url)
+    else:
+        settings.update(model=model, provider="anthropic" if provider == "anthropic" else "openai",
+                        base_url=endpoints[provider])
     return settings, {"AMAZONIA_EGIN_MODEL_KEY": credential}
 
 

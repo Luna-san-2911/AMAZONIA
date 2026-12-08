@@ -9,7 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .providers import KEYS, PROVIDERS, available_models, parse_model, read_credential, save_credential
+from .providers import (KEYS, PROVIDERS, BYOK_PROTOCOLS, available_models, parse_model,
+                        read_credential, save_credential, byok_route, byok_selection,
+                        credential_name, credential_scope)
 from .storage import read_json, write_json, Blocked
 
 def config_path(state):
@@ -51,7 +53,7 @@ def choose_model(provider: str, previous: str = "") -> str:
 
 def ensure_credential(provider: str) -> bool:
     """Repair missing provider credentials; never show or persist the secret."""
-    key = KEYS.get(provider)
+    key = credential_name(provider)
     if not key:
         return True
     existing = read_credential(provider)
@@ -89,7 +91,7 @@ def setup(state):
     current_provider, current_name = ("", "")
     if old:
         current_provider, current_name = parse_model(old)
-    print("Providers: openai, anthropic, ollama-cloud, ollama-local")
+    print("Providers: " + ", ".join(PROVIDERS))
     selection = input("Provider: ").strip()
     if not selection:
         raise Blocked("Choose a provider: " + ", ".join(PROVIDERS))
@@ -100,6 +102,8 @@ def setup(state):
         if provider not in PROVIDERS:
             raise Blocked("Unsupported provider. Choose: " + ", ".join(PROVIDERS))
         specified_name = ""
+    if provider == "byok":
+        return _setup_byok(path, old, selection if specified_name else "")
     if not ensure_credential(provider):
         raise Blocked(f"{KEYS[provider]} missing; model selection was not changed.")
     previous = specified_name or (current_name if provider == current_provider else "")
@@ -110,6 +114,36 @@ def setup(state):
     print(f"Default model saved: {selected}")
     print("Credentials are configured; guided setup will verify runtime and read-only connectivity.")
     return 0
+
+def _setup_byok(path, old, supplied=""):
+    """Explicit operator choice; no provider inference or secret in config."""
+    if supplied:
+        route = byok_route(supplied)
+        selected = supplied
+    else:
+        previous = byok_route(old) if old.startswith("byok:") else None
+        prior_url = previous.base_url if previous else ""
+        url = input(f"API base URL [{prior_url}]: ").strip() or prior_url
+        print("API interfaces: " + ", ".join(BYOK_PROTOCOLS))
+        default = previous.protocol if previous else "chat-completions"
+        protocol = input(f"API interface [{default}]: ").strip() or default
+        print("Chat Completions uses a base such as https://gateway.example/v1; "
+              "Anthropic Messages uses the base before /v1/messages.")
+        prior_model = previous.model if previous else ""
+        model = input(f"Model or provider routing alias [{prior_model}]: ").strip() or prior_model
+        selected = byok_selection(protocol, url, model)
+        route = byok_route(selected)
+    print(f"BYOK endpoint: {route.base_url} ({route.protocol})")
+    print("Only use an endpoint trusted to receive your API key and research prompts.")
+    if input("Authorize this endpoint? [y/N]: ").strip().lower() not in {"y", "yes"}:
+        raise Blocked("BYOK endpoint not authorized; model selection was not changed")
+    if not ensure_credential(selected):
+        raise Blocked("BYOK API key missing; model selection was not changed")
+    write_json(path, {"model": selected})
+    print(f"Default model saved: {selected}")
+    print("Credentials are configured; setup will probe connectivity without inference.")
+    return 0
+
 
 def model_list(state, provider=None):
     selected = load_home(state)
@@ -129,12 +163,17 @@ def switch_model(state, selected):
     old = load_home(state)
     if old and selected.split(":", 1)[0] not in PROVIDERS:
         provider, _ = parse_model(old)
-        selected = provider + ":" + selected
+        if provider == "byok":
+            route = byok_route(old)
+            selected = byok_selection(route.protocol, route.base_url, selected)
+        else:
+            selected = provider + ":" + selected
     provider, _ = parse_model(selected)
-    if provider in KEYS and not read_credential(provider):
-        # Allow legacy Unix credentials as well as the OS keyring.
-        legacy = config_path(state).parent / (KEYS[provider] + ".secret")
-        if not legacy.exists():
+    scope = credential_scope(selected)
+    key = credential_name(scope)
+    if key and not read_credential(scope):
+        # Legacy Unix credential files apply only to the built-in providers.
+        if provider == "byok" or not (config_path(state).parent / (key + ".secret")).exists():
             raise Blocked("Configure credentials with amazonia setup first")
     write_json(config_path(state), {"model": selected})
     print(f"Selected model: {selected} (new chat sessions use this default)")
@@ -205,14 +244,16 @@ def verify_runtime(state, *, probe_provider=True) -> int:
             outcome("Python dependency " + module, False, type(exc).__name__)
 
     if provider:
-        key = KEYS.get(provider)
+        scope = credential_scope(selected)
+        key = credential_name(scope)
         if key is None:
             credentials_ready = True
             print("PASS  Local Ollama: no API key required")
         else:
             # Never display secret values, even in debugging output.
             legacy = config_path(state).parent / (key + ".secret")
-            credentials_ready = bool(read_credential(provider) or legacy.is_file())
+            credentials_ready = bool(read_credential(scope) or
+                                     (provider != "byok" and legacy.is_file()))
             outcome("Model credentials", credentials_ready,
                     "configured, not authenticated" if credentials_ready
                     else "missing; re-run guided setup")
