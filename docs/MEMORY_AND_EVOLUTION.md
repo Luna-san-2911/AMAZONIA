@@ -18,7 +18,10 @@ changing a Markdown file cannot authorize a scientific action.
 
 A bounded lookup through the existing read_context tool supports:
 
-- read_context(scope="notes", project="blueberry", query="VCF"): short,
+- read_context(scope="notes", project="blueberry", query="catalog"): browse
+  scoped source previews; follow the returned catalog offset and let Egin
+  choose which source to inspect by meaning.
+- read_context(scope="notes", project="blueberry", query="VCF"): literal, short,
   source-labeled excerpts from only that project's vault subtree.
 - read_context(scope="notes", query="VCF"): a *shared* Knowledge search, not
   a search of other projects' private notes.
@@ -28,7 +31,9 @@ A bounded lookup through the existing read_context tool supports:
 A blank project query returns bounded current Status and up to two recent
 nonduplicate source-labeled observations, rather than indiscriminately reading
 all observations. Searches skip archived/superseded
-notes, rank relevant snippets and exclude unrelated hits. Researchers may
+notes. Explicit literal searches return matching snippets without tokenization
+or relevance ranking. Egin judges which notes apply; the catalog is bounded
+and paged. Researchers may
 use Obsidian properties and links without requiring Obsidian desktop or a
 second memory database.
 
@@ -222,6 +227,14 @@ trigger/action, role, project, version and evidence digest. Source
 counts are not calibrated confidence probabilities. Global scope requires
 explicitly generalized feedback; private project data is not automatically
 promoted. The Obsidian Instincts.md files are managed projections.
+
+Egin decides which reviewed instincts apply semantically. The existing
+read_context instincts scope exposes scoped pages (8 rows; query=page:2, etc.)
+and exact IDs (query=id:<id>). No word-overlap ranking or secondary model
+is used. The guidance snapshot contains the complete eligible advisory set
+when it fits; otherwise it explicitly directs the owner to the catalog.
+Pass selected lesson IDs/revisions and actions in the approved coding objective
+for workers without memory tools. Existing approved snapshots remain immutable.
 
 ### Operator flow
 
