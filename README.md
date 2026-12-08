@@ -1,6 +1,6 @@
 # AMAZONIA
 
-AMAZONIA is a research assistant for genomics, scientific software and high-performance computing. One Egin agent runs on the researcher's workstation (Home). It can recall project evidence from a local Markdown vault, propose a bounded analysis, and coordinate approved work on a registered SLURM cluster (Remote). The researcher approves scientific methods and reviews independent QC before accepting results.
+AMAZONIA is a research assistant for genomics, scientific software and high-performance computing. One Egin agent runs on the researcher's workstation (Home). It can recall project evidence from a local Markdown vault, propose a bounded analysis, and coordinate approved work on a registered SLURM cluster or an explicitly approved tmux-based Linux server (Remote). The researcher approves scientific methods and reviews independent QC before accepting results.
 
 ## Install
 
@@ -78,3 +78,23 @@ With a verified Egin installation, set `AMAZONIA_EGIN_TEST_STATE` to its state d
 - [Scientific software environments](docs/SOFTWARE.md)
 - [Deployment acceptance checklist](docs/AUDIT.md)
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+
+
+### Remote execution backends
+
+The amazonia ssh onboarding command deterministically verifies SSH host keys,
+detects SLURM, and offers the tmux backend only when the remote server does not
+advertise a usable SLURM environment. Direct execution requires a separate,
+explicitly approved project root, CPU/RAM/GPU ceilings and a concurrency limit.
+Managed HPC jobs continue to use SLURM; tmux is **not** a scheduler or a way to
+bypass an institution's job policies.
+
+tmux keeps the approved Remote controller and individual scientific steps
+running across SSH disconnections. Each step has an immutable submission
+intent, a unique AMAZONIA-owned tmux session, a persistent log and a verified
+exit-code receipt. A missing session without a receipt is *unresolved*, not
+successful and not permission to resubmit. There is no mandatory tmux walltime;
+typed time estimates still bound preflight/scientific-QC checks and the existing
+research/project reasoning budgets. Server restarts can interrupt sessions:
+recovery then requires inspection and reconciliation, not automatic replay.
+AMAZONIA does not create a second agent or expose raw tmux commands to Egin.
