@@ -107,6 +107,7 @@ class Remote:
 
     def bootstrap_status(self, jid: str) -> dict:
         """Read one already-submitted installer job without Remote Python."""
+        from .slurm import job_id, normalized_state, FAILED, ACTIVE
         if self.host.execution_backend == "tmux":
             jid = job_id(jid)
             launcher = str(PurePosixPath(self.host.root) / ".bootstrap-tmux" / "tmux_jobs.py")
@@ -121,7 +122,6 @@ class Remote:
             if record.get("job_id") != jid:
                 return {"job_id": jid, "state": "UNKNOWN", "source": "mismatched_direct_receipt"}
             return record
-        from .slurm import job_id, normalized_state, FAILED, ACTIVE
         jid = job_id(jid)
         r = self._ssh(["sacct", "-X", "-nP", "-j", jid,
                             "-o", "JobIDRaw,State,ExitCode"],
