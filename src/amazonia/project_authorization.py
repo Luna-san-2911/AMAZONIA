@@ -204,7 +204,7 @@ def _spent_reserved(store: Store, grant: ProjectGrant):
 
 
 def _campaign_plan(store: Store, grant: ProjectGrant, steps: list[dict], config: dict):
-    from .slurm import Slurm
+    from .execution import scheduler_for
     from .registry import Registry
     from .scientific_qc import QCPlan, Criterion
     from .skills import code_guidance
@@ -225,7 +225,8 @@ def _campaign_plan(store: Store, grant: ProjectGrant, steps: list[dict], config:
         if (resources.partition, resources.account, resources.qos) != (
                 grant.step_ceiling.partition, grant.step_ceiling.account, grant.step_ceiling.qos):
             raise Blocked("Unapproved partition/account/QOS")
-        Slurm.validate(resources, store.get("host", "profile")["scheduler"], config["policy"])
+        scheduler_for(store, config).validate(
+            resources, store.get("host", "profile")["scheduler"], config["policy"])
         kind = spec["kind"]
         argv = spec["argv"]
         if kind == "command":

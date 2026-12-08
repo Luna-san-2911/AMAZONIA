@@ -12,6 +12,7 @@ from . import __version__
 from .models import Campaign, Step, Resources
 from .registry import Registry
 from .slurm import Slurm, write_script, ACTIVE
+from .execution import scheduler_for
 from .storage import Blocked, Store, contained, digest, lock, write_json, checksum
 
 
@@ -67,7 +68,7 @@ class Runner:
                  scheduler: Slurm | None = None):
         self.store = store
         self.c = campaign
-        self.scheduler = scheduler or Slurm()
+        self.scheduler = scheduler or scheduler_for(store, config)
         self.config = config
         self.registry = Registry(store, config["roots"])
         self.state = store.get("states", campaign.id, {

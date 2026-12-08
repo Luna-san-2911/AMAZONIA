@@ -18,6 +18,7 @@ from .discovery import compute_only, refresh
 from .memory import acknowledge
 from .models import Campaign, Resources
 from .slurm import Slurm, job_id, write_script
+from .execution import scheduler_for, direct, identity
 from .storage import Blocked, Store, digest, ident, read_json
 from .remote_transport import Host, Remote, absolute_posix, ssh
 
@@ -71,7 +72,7 @@ def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):
     Subsequent controllers can resume only after a confirmed terminal owner.
     No automatic deletion of stale controller locks or scheduler retries.
     """
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     config = config_for(store)
     c = load_contract(store, campaign_id)
     if c.host != config["id"]:
@@ -133,9 +134,11 @@ def ensure_successor(store: Store, campaign_id: str, current_jid: str,
     worst-case budget. Every intent is persisted before sbatch; uncertainty
     blocks instead of duplicating jobs.
     """
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     jid = job_id(current_jid)
     config = config_for(store)
+    if direct(store, config):
+        return {"successor": None, "reason": "persistent_direct_controller"}
     c = load_contract(store, campaign_id)
     if c.host != config["id"]:
         raise Blocked("Wrong campaign host")
@@ -199,7 +202,7 @@ def reconcile_owner(store: Store, campaign_id: str,
     Never infer the absence of a job from PID, timestamp or unavailable sacct.
     The journal lock must be supported by the configured shared filesystem.
     """
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     owner_dir = store.root / "owners" / ident(campaign_id)
     if not owner_dir.exists():
         return False
@@ -209,9 +212,9 @@ def reconcile_owner(store: Store, campaign_id: str,
         owner = read_json(owner_dir / "owner.json")
         if not isinstance(owner, dict):
             raise Blocked("Incomplete owner receipt: manual reconciliation required")
-        previous = owner.get("slurm_job_id")
+        previous = owner.get("tmux_job_id" if direct(store) else "slurm_job_id")
         if not previous:
-            raise Blocked("Owner receipt has no scheduler ID; manual reconciliation required")
+            raise Blocked("Owner receipt has no verified execution ID; manual reconciliation required")
         previous = job_id(previous)
         known = store.get("controllers", campaign_id, {"attempts": []})["attempts"]
         if not any(a.get("job_id") == previous for a in known):
@@ -227,7 +230,7 @@ def reconcile_owner(store: Store, campaign_id: str,
         return True
 
 def summary(store: Store, *, scheduler: Slurm | None = None):
-    scheduler = scheduler or Slurm()
+    scheduler = scheduler or scheduler_for(store)
     config = config_for(store)
     states = store.items("states")
     by_id = {x["id"]: x for x in states}
@@ -284,6 +287,7 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
     op = request["operation"]
     p = request.get("payload", {})
     config = config_for(store)
+    scheduler = scheduler or scheduler_for(store, config)
     if op == "status":
         status = summary(store, scheduler=scheduler)
         from .project_authorization import project_summary
@@ -326,7 +330,7 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         # Source data need not be read by the login-node RPC.
         status = None
         if request.get("job_id"):
-            status = asdict((scheduler or Slurm()).status(request["job_id"]))
+            status = asdict(scheduler.status(request["job_id"]))
         return {"id": key, "status": request["status"], "scheduler": status,
                 "sha256": request.get("artifact", {}).get("sha256"),
                 "size": request.get("artifact", {}).get("size")}
@@ -354,11 +358,13 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
             from .scientific_qc import register_qc_contract
             register_qc_contract(store, config, p["qc_plan"])
         launched = launch(store, c.id, scheduler=scheduler)
-        successor = ensure_successor(store, c.id, launched["job_id"], scheduler=scheduler)
+        successor = ({"successor": None, "reason": "persistent_direct_controller"}
+                     if direct(store, config)
+                     else ensure_successor(store, c.id, launched["job_id"], scheduler=scheduler))
         return {**launched, **successor}
     if op == "resume":
         cid = ident(p["id"])
-        scheduler = scheduler or Slurm()
+        scheduler = scheduler or scheduler_for(store)
         c = load_contract(store, cid)
         current = store.get("controllers", cid, {"attempts": []})["attempts"]
         if current:
@@ -373,7 +379,9 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
                 store.put("states", cid, state)
             store.put("directives", cid, {"pause": False})
         launched = launch(store, cid, scheduler=scheduler)
-        successor = ensure_successor(store, cid, launched["job_id"], scheduler=scheduler)
+        successor = ({"successor": None, "reason": "persistent_direct_controller"}
+                     if direct(store, config)
+                     else ensure_successor(store, cid, launched["job_id"], scheduler=scheduler))
         return {**launched, **successor}
     if op == "pause":
         cid = ident(p["id"])
@@ -387,7 +395,7 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
     if op == "qc_status":
         cid = ident(p["id"])
         job = store.get("qc_jobs", cid)
-        state = asdict((scheduler or Slurm()).status(job["job_id"])) if job and job.get("job_id") else None
+        state = asdict(scheduler.status(job["job_id"])) if job and job.get("job_id") else None
         return {"campaign": cid, "job": job, "receipt": store.get("qc_receipts", cid),
                 "scheduler_status": state}
     if op == "accept":
@@ -412,7 +420,7 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
             qc_job = store.get("qc_jobs", cid)
             if not receipt or not plan or not qc_job or not receipt.get("passed"):
                 raise Blocked("Approved independent scientific QC must pass before acceptance")
-            quality_state = (scheduler or Slurm()).status(qc_job["job_id"])
+            quality_state = scheduler.status(qc_job["job_id"])
             if not quality_state.success:
                 raise Blocked("QC scheduler job must be confirmed COMPLETED with exit code 0 before acceptance")
             from .scientific_qc import QCPlan
@@ -491,20 +499,22 @@ def run_controller(store: Store, cid: str):
     # A current profile is needed because an installation can outlive changes
     # to a cluster. Probe on compute, not on the login node.
     refresh(store, config)
-    scheduler = Slurm()
-    current = os.environ.get("SLURM_JOB_ID")
+    scheduler = scheduler_for(store, config)
+    current, current_name = identity(store, config)
     if not current:
-        raise Blocked("Controller must have a registered scheduler job ID")
+        raise Blocked("Controller must have a registered execution ID")
     for _ in range(15):
         registered = store.get("controllers", cid, {"attempts": []})["attempts"]
         if any(a.get("job_id") == current and
-               a.get("name") == os.environ.get("SLURM_JOB_NAME") for a in registered):
+               a.get("name") == current_name for a in registered):
             break
         time.sleep(2)
     else:
         raise Blocked("Controller scheduler receipt not persisted or job identity mismatched")
     try:
-        successor = ensure_successor(store, cid, current, scheduler=scheduler)
+        successor = ({"successor": None, "reason": "persistent_direct_controller"}
+                     if direct(store, config)
+                     else ensure_successor(store, cid, current, scheduler=scheduler))
     except (Blocked, OSError) as exc:
         successor = {"successor": None, "error": str(exc), "recovery": "not_guaranteed"}
         store.put("recovery_warnings", cid, successor)
