@@ -34,6 +34,14 @@ py -3.12 -m venv .amazonia-home
 
 Setup lets you choose a vault and model. The local vault works without an Obsidian account. GitHub, Entire and Obsidian Headless are optional connections. For approved evolution experiments, install ShinkaEvolve separately with `amazonia install --with-evolution` from the editable checkout. Evolution also requires an independently certified budget and isolation gateway.
 
+## Generic BYOK (optional)
+
+The existing OpenAI, Anthropic, Ollama Cloud and Ollama Local providers are unchanged. To use a third-party gateway, run `amazonia setup model`, select `byok`, enter its API base URL, choose `chat-completions` or `anthropic-messages`, enter the exact model/routing alias, authorize the destination and enter the key when prompted. Chat Completions bases typically end in `/v1`; Anthropic Messages bases omit `/v1/messages` (and the final `/v1`). Use only trusted HTTPS endpoints (HTTP is permitted only on loopback). Do not put credentials in a URL or use an endpoint that redirects authenticated inference requests.
+
+AMAZONIA saves the non-secret endpoint, interface and model in one pinned model selection; the API key stays in the OS credential vault, scoped to the exact endpoint/interface. An endpoint-specific environment variable named by the setup prompt is an alternative, not a shared OpenAI key. Never paste keys into chat or commands. `amazonia use-model <new-model-or-alias>` changes the alias while retaining that BYOK endpoint. Use `amazonia chat --new-session` after switching models or endpoints; existing checkpoints retain their binding. Setup probes the model-list endpoint without sending research prompts or paid inference; missing model-list support does not preclude chat. Actual inference requires streaming and function-call compatibility with Egin. Proprietary API formats and explicit Responses-only aliases are not covered by this option; the original OpenAI provider retains its native Responses behavior.
+
+Home coding workers use the same adapter. Remote Egin workers need the same endpoint-specific credential configured on that host by the operator; Home never uploads API keys. Optional ShinkaEvolve still requires its separate certified provider and budget gateway, and does not accept generic BYOK.
+
 ## Use
 
 | Command | Purpose |

@@ -11,20 +11,28 @@ import json
 import urllib.error
 import urllib.request
 
-from .providers import parse_model, read_credential, KEYS
+from .providers import (parse_model, read_credential, byok_route,
+                        credential_name, credential_scope)
 from .storage import Blocked
 
 MAX_RESPONSE = 128 * 1024
 TIMEOUT = 20
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _request(url: str, headers: dict, *, payload: dict | None = None,
-             timeout: int = TIMEOUT) -> dict:
+             timeout: int = TIMEOUT, no_redirect: bool = False) -> dict:
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(
         url, data=data, headers=headers, method="POST" if data is not None else "GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        open_url = (urllib.request.build_opener(_NoRedirect()).open
+                    if no_redirect else urllib.request.urlopen)
+        with open_url(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE + 1)
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
@@ -50,16 +58,39 @@ def verify_model(selected: str, *, inference: bool = False, timeout: int = TIMEO
     """Run a bounded live request only when explicitly asked by the operator.
 
     Without inference, Ollama Cloud's public catalog proves reachability,
-    NOT that the supplied API key is valid. All other provider model-listing
-    endpoints require credentials; local Ollama has no authentication.
+    NOT that the supplied API key is valid. Generic gateways may also expose
+    public catalogs; local Ollama has no authentication.
     """
     provider, model = parse_model(selected)
-    key = read_credential(provider) if provider in KEYS else None
-    if provider in KEYS and not key:
-        raise Blocked(KEYS[provider] + " is unavailable; run 'amazonia setup' first.")
+    scope = credential_scope(selected)
+    key_name = credential_name(scope)
+    key = read_credential(scope) if key_name else None
+    if key_name and not key:
+        raise Blocked(key_name + " is unavailable; run 'amazonia setup' first.")
     if not 1 <= timeout <= 60:
         raise ValueError("Live request timeout must be 1-60 seconds")
     headers = {"Accept": "application/json"}
+    if provider == "byok":
+        route = byok_route(selected)
+        messages = route.protocol == "anthropic-messages"
+        if messages:
+            headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+        else:
+            headers["Authorization"] = "Bearer " + key
+        if not inference:
+            _request(route.base_url + ("/v1/models" if messages else "/models"),
+                     headers, timeout=timeout, no_redirect=True)
+            return "BYOK model-list endpoint reachable; inference and tool support not yet verified."
+        headers["Content-Type"] = "application/json"
+        result = _request(route.base_url + ("/v1/messages" if messages else "/chat/completions"),
+                          headers, payload={"model": model, "max_tokens": 1,
+                                            "messages": [{"role": "user", "content": "Reply OK."}]},
+                          timeout=timeout, no_redirect=True)
+        valid = (result.get("type") == "message" and isinstance(result.get("content"), list)
+                 if messages else isinstance(result.get("choices"), list) and bool(result["choices"]))
+        if not valid:
+            raise Blocked("BYOK endpoint returned an unexpected inference response.")
+        return "Authenticated inference succeeded (one bounded request)."
     if provider in ("openai", "ollama-cloud"):
         headers["Authorization"] = "Bearer " + key
     elif provider == "anthropic":
