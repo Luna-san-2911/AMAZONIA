@@ -155,3 +155,29 @@ def test_project_search_retains_conflicting_evidence_and_excludes_superseded_not
     assert "contradicts the reading" in results
     assert "Obsolete" not in results
     assert "Obsolete" in home.vault.retrieve("cedar", "path:Projects/cedar/older.md")
+
+
+def test_catalog_allows_semantic_source_selection_without_keyword_ranking(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    a = home.remember("blueberry", "Use chunked parsing for oversized datasets.")
+    home.remember("coffee", "Private coffee decision.")
+    result = home.vault.retrieve("blueberry", "catalog")
+    assert a["note"] in result and "chunked parsing" in result
+    assert "Private coffee" not in result
+    assert home.vault.retrieve("blueberry", "memory-efficient processing") == ""
+    assert "chunked parsing" in home.vault.retrieve("blueberry", "path:" + a["note"])
+    assert "Private coffee" not in home.vault.recall_shared("catalog")
+
+
+def test_catalog_continuation_is_scoped_and_advances(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    root = home.vault.root / "Projects" / "blueberry"
+    root.mkdir(parents=True)
+    for i in range(4):
+        (root / f"note-{i}.md").write_text("Observation " + str(i) + " " + "x" * 600)
+    first = home.vault.retrieve("blueberry", "catalog", limit=850)
+    assert "note-0.md" in first and "note-1.md" not in first
+    assert "Next page: query=catalog:1" in first
+    second = home.vault.retrieve("blueberry", "catalog:1", limit=850)
+    assert "note-1.md" in second and "note-0.md" not in second
+    assert "Next page: query=catalog:2" in second

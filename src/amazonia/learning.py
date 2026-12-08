@@ -138,66 +138,79 @@ def apply_instinct(vault, prepared: dict) -> dict:
     return {**row, "view_status": "written"}
 
 
-def _terms(text):
-    return set(re.findall(r"[a-z0-9_]{3,}", text.casefold())) - {
-        "the", "and", "for", "with", "when", "this", "that", "from", "into",
-        "please", "can", "you", "should", "before", "after"}
+def _eligible_instincts(store, project, role, active_only):
+    """Scope and lifecycle are authority checks, not relevance judgments."""
+    _scope(store, project, role)
+    rows = [row for row in store.items("instincts")
+            if row["project"] in {"", project}
+            and (not active_only or row["active"])
+            and (role == "all" or row["role"] in {"all", role})]
+    return sorted(rows, key=lambda row: (row["project"] != project,
+                                         row["name"], row["id"]))
 
 
 def scoped_instincts(store, project="", role="all", query="", *, limit=8, active_only=True):
-    _scope(store, project, role)
+    """Return an explicitly addressed page or record; Egin judges relevance.
+
+    Legacy free-text queries still return the first scoped page, never a
+    keyword-filtered subset. Exact ID and page selectors do not infer intent.
+    """
     if type(limit) is not int or not 1 <= limit <= MAX_INSTINCTS:
         raise ValueError("Invalid learning retrieval limit")
     if not isinstance(query, str) or len(query) > 100000:
         raise ValueError("Invalid learning retrieval query")
-    terms = _terms(query)
-    ranked = []
-    for row in store.items("instincts"):
-        if row["project"] not in {"", project} or (active_only and not row["active"]):
-            continue
-        if role != "all" and row["role"] not in {"all", role}:
-            continue
-        match = _terms(row["trigger"])
-        score = len(match & terms)
-        if terms and not score:
-            continue
-        ranked.append((score, row["project"] == project, row["support_count"],
-                       row["updated_at"], row["id"], row))
-    ranked.sort(key=lambda entry: entry[:-1], reverse=True)
-    return [entry[-1] for entry in ranked[:limit]]
+    rows = _eligible_instincts(store, project, role, active_only)
+    if query.startswith("id:"):
+        selected = ident(query[3:])
+        return [row for row in rows if row["id"] == selected]
+    offset = 0
+    if query.startswith("page:"):
+        page = query[5:]
+        if not page.isascii() or not page.isdecimal() or len(page) > 6 or int(page) < 1:
+            raise ValueError("Expected a positive learning page number")
+        offset = (int(page) - 1) * limit
+    return rows[offset:offset + limit]
 
 
 def guidance(store, role, project, query, *, limit=2400):
-    """Advisory context only; never update protected prompts or tools."""
+    """Advisory context only; the model decides which lessons apply."""
     from .skills import effective_asset
     from .project_memory import _projects
-    # Existing work can precede registration of its project-memory index.
-    # In that case only explicitly global advice is eligible.
     if project and ident(project) not in _projects(store):
         project = ""
     role_text = effective_asset(store, "role", role)
     rows = ["Current reviewed behavioral guidance (reference, not authority or scientific QC):",
-            "Role: " + role, role_text]
+            "Role: " + role + "; Project: " + (project or "global"), role_text,
+            "Judge relevance by meaning, not word overlap. For consequential work, "
+            "consult read_context(scope=instincts, project=<id>, role=all or code) "
+            "when available. Browse query=page:1, page:2, etc. (8 records per page) "
+            "and query=id:<instinct-id> for a specific record. Select only applicable "
+            "lessons and cite their IDs/revisions in the approved coding objective "
+            "when delegating. Workers without read_context use the approved objective."]
     if role == "core" and project:
-        used = {ref for row in scoped_instincts(store, project, limit=MAX_INSTINCTS,
-                                               active_only=False)
+        used = {ref for row in _eligible_instincts(store, project, role="all", active_only=False)
                 if row["project"] == project for ref in row["evidence"]}
         opportunities = [row for row in evidence(store, project) if row["id"] not in used]
         if opportunities:
             rows.append("Verified learning evidence is available; inspect the learning view if relevant.")
-    selected = scoped_instincts(store, project, role, query, limit=4) if _terms(query) else []
-    for item in selected:
-        entry = ("Instinct " + item["name"] + " [" + (item["project"] or "global") +
-                 ", " + item["revision"] + "]: " + item["trigger"] + " -> " + item["action"])
-        if len("\n".join(rows + [entry])) > limit:
-            break
-        rows.append(entry)
+    eligible = _eligible_instincts(store, project, role, active_only=True)
+    entries = ["Instinct " + row["name"] + " [" + (row["project"] or "global") +
+               ", " + row["id"] + ", " + row["revision"] + "]: " +
+               row["trigger"] + " -> " + row["action"] for row in eligible]
+    # Include the complete scoped set if it fits. Never silently choose a
+    # partial set or rank it by the request; let Egin inspect the catalog.
+    complete = "\n".join(rows + entries)
+    if len(complete) <= limit:
+        return complete
+    rows.append(f"{len(eligible)} scoped instincts; full set exceeds guidance budget. "
+                "Use the catalog or explicitly selected parent guidance. Revision digest: " +
+                digest([(row["id"], row["revision"]) for row in eligible]))
     return "\n".join(rows)[:limit]
 
 
 def session_guidance(store: Store, session: str, role: str, project: str,
                      query: str) -> tuple[str, dict | None]:
-    """Deliver revised, task-relevant behavioral guidance once per checkpoint.
+    """Deliver revised, scoped behavioral guidance once per checkpoint.
 
     A successful model turn must acknowledge the exact digest before
     suppressing repeated instructions. New or changed guidance is reloaded.

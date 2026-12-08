@@ -77,7 +77,7 @@ def create_tools(home, actions, session):
         if scope in {"learning", "instincts"}:
             from .learning import evidence, scoped_instincts
             rows = scoped_instincts(home.store, project, role, query,
-                                    limit=16, active_only=scope == "instincts")
+                                    limit=8, active_only=scope == "instincts")
             if scope == "instincts":
                 return rows
             from .learning_assets import status

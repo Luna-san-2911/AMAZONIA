@@ -135,7 +135,8 @@ def test_remote_code_steps_freeze_separate_guidance_without_changing_legacy_cont
     contract = proposal["parameters"]["contract"]
     first, other = contract["steps"]
     assert "platform-aware path resolver" in first["agent_guidance"]
-    assert "platform-aware path resolver" not in other["agent_guidance"]
+    # Both workers receive scoped advisory context; the model decides relevance.
+    assert "platform-aware path resolver" in other["agent_guidance"]
     assert first["agent_guidance"] != other["agent_guidance"]
     assert Campaign.load(contract).fingerprint == proposal["parameters"]["fingerprint"]
     with pytest.raises(Blocked, match="prebuilt"):
@@ -178,3 +179,37 @@ def test_failed_learning_acknowledgement_does_not_replay_a_successful_turn(
     monkeypatch.setattr("amazonia.learning.acknowledge_session_guidance", unavailable)
     _acknowledge_behavior(home, "blueberry", {"fingerprint": "a" * 64})
     assert "pending reconciliation" in capsys.readouterr().out
+
+
+def test_learning_catalog_does_not_filter_paraphrases_and_paginates(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    actions = Actions(home)
+    known(home, "coffee")
+    known(home, "blueberry")
+    for i in range(10):
+        approve(actions, "learn_instinct", feedback("coffee", name=f"lesson-{i}"))
+    private = approve(actions, "learn_instinct", feedback("blueberry"))
+    tools = {fn.__name__: fn for fn in create_tools(home, actions, "session")}
+    read = tools["read_context"]
+    first = read("instincts", "coffee", role="code")
+    second = read("instincts", "coffee", query="page:2", role="code")
+    assert len(first) == 8 and len(second) == 2
+    assert not ({r["id"] for r in first} & {r["id"] for r in second})
+    assert read("instincts", "coffee", query="filesystem portability", role="code") == first
+    assert read("instincts", "coffee", query="id:" + second[0]["id"], role="code") == [second[0]]
+    assert read("instincts", "coffee", query="id:" + private["id"], role="code") == []
+    assert read("instincts", "coffee", role="scout") == []
+    assert "full set exceeds guidance budget" in guidance(home.store, "code", "coffee", "unrelated wording")
+    assert guidance(home.store, "code", "coffee", "first wording") == guidance(
+        home.store, "code", "coffee", "different wording")
+
+
+def test_reporting_visualization_hpc_guidance_fit_existing_budget(tmp_path):
+    from amazonia.skills import code_guidance
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    known(home, "coffee")
+    snapshot = code_guidance(home.store,
+                             ["scientific-reporting", "visualization", "hpc"],
+                             "coffee", "Prepare a collaborator-facing research report.")
+    assert len(snapshot) <= 16000
+    assert "PaperVizAgent" in snapshot and "#030014" in snapshot

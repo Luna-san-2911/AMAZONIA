@@ -1,7 +1,6 @@
 """Home Markdown knowledge and replay-safe import acknowledgements."""
 from pathlib import Path, PurePosixPath
 from itertools import islice
-import re
 from .storage import Store, ident, digest, atomic_bytes, Blocked, contained
 
 
@@ -90,8 +89,8 @@ class Vault:
     def _search(self, base: Path, query: str, limit: int) -> str:
         """Progressive, source-labeled retrieval; never inject a whole vault.
 
-        Query by terms for short excerpts, or explicitly request path:<vault
-        relative Markdown path> to inspect one matched source in more detail.
+        Browse catalog pages, explicitly search for literal text, or request
+        path:<vault-relative Markdown path> to inspect one source in detail.
         Search is scoped to the given project or the shared Knowledge folder.
         """
         if not isinstance(query, str) or len(query) > 2000:
@@ -142,11 +141,19 @@ class Vault:
                                     "\n" + content[:800])
             return "\n\n".join(selected)[:limit]
 
-        terms = set(re.findall(r"[a-z0-9_]{3,}", query.casefold()))
-        terms -= {"the", "and", "for", "with", "from", "that", "this"}
-        if not terms or not base.exists():
+        if not base.exists():
             return ""
-        ranked = []
+        catalog = query == "catalog" or query.startswith("catalog:")
+        offset = 0
+        if query.startswith("catalog:"):
+            page = query[len("catalog:"):]
+            if not page.isascii() or not page.isdecimal() or len(page) > 6:
+                raise ValueError("Expected a nonnegative catalog offset")
+            offset = int(page)
+        literal = query.strip().casefold()
+        results = []
+        seen = 0
+        next_offset = None
         for path in sorted(islice(base.rglob("*.md"), 500)):
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 200_000:
                 continue
@@ -158,24 +165,44 @@ class Vault:
             if "status: archived" in front or "status: superseded" in front:
                 continue
             label = path.relative_to(self.root).as_posix()
-            matches = sum(term in content.casefold() for term in terms)
-            score = matches + 4 * sum(term in label.casefold() for term in terms)
-            if score <= 0:
-                continue
-            lines = content.splitlines()
-            first = next((i for i, line in enumerate(lines)
-                          if any(term in line.casefold() for term in terms)), 0)
-            # Show the relevant passage, not 200 KB of observations or logs.
-            excerpt = "\n".join(lines[max(0, first - 1):first + 9])[:900]
-            ranked.append((-score, label, excerpt))
-        ranked.sort()
-        results = []
-        for _, path, excerpt in ranked[:6]:
-            item = "Source: " + path + "\n" + excerpt
-            if sum(len(row) + 2 for row in results) + len(item) > limit:
-                break
-            results.append(item)
-        return "\n\n".join(results)
+            if catalog:
+                if seen < offset:
+                    seen += 1
+                    continue
+                excerpt = content[:480]
+            else:
+                # Literal search is a model-chosen lookup, not a relevance
+                # classifier. No tokenization, ranking, or inferred synonyms.
+                if literal not in content.casefold() and literal not in label.casefold():
+                    continue
+                lines = content.splitlines()
+                first = next((i for i, line in enumerate(lines)
+                              if literal in line.casefold()), 0)
+                excerpt = "\n".join(lines[max(0, first - 1):first + 9])[:900]
+            item = "Source: " + label + "\n" + excerpt
+            remaining = limit - sum(len(row) + 2 for row in results)
+            if catalog:
+                remaining -= 76  # reserve continuation text
+                if len(item) > remaining:
+                    if not results:
+                        if remaining <= len("Source: ") + len(label):
+                            raise Blocked("Catalog source path exceeds response budget")
+                        results.append(item[:remaining])
+                        seen += 1
+                    next_offset = seen
+                    break
+                results.append(item)
+                seen += 1
+            else:
+                if len(item) > remaining or len(results) >= 6:
+                    break
+                results.append(item)
+        if catalog:
+            if next_offset is not None:
+                results.append("Next page: query=catalog:" + str(next_offset))
+            else:
+                results.append("End of bounded catalog (up to 500 candidate notes).")
+        return "\n\n".join(results)[:limit]
 
     def retrieve(self, project: str, query: str = "", limit: int = 12_000) -> str:
         """Read one project's evidence and notes, never another project's raw data."""
