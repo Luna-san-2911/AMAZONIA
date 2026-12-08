@@ -202,3 +202,14 @@ def test_learning_catalog_does_not_filter_paraphrases_and_paginates(tmp_path):
     assert "full set exceeds guidance budget" in guidance(home.store, "code", "coffee", "unrelated wording")
     assert guidance(home.store, "code", "coffee", "first wording") == guidance(
         home.store, "code", "coffee", "different wording")
+
+
+def test_reporting_visualization_hpc_guidance_fit_existing_budget(tmp_path):
+    from amazonia.skills import code_guidance
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    known(home, "coffee")
+    snapshot = code_guidance(home.store,
+                             ["scientific-reporting", "visualization", "hpc"],
+                             "coffee", "Prepare a collaborator-facing research report.")
+    assert len(snapshot) <= 16000
+    assert "PaperVizAgent" in snapshot and "#030014" in snapshot

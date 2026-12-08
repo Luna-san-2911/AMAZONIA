@@ -169,7 +169,7 @@ class Vault:
                 if seen < offset:
                     seen += 1
                     continue
-                excerpt = content[:240]
+                excerpt = content[:480]
             else:
                 # Literal search is a model-chosen lookup, not a relevance
                 # classifier. No tokenization, ranking, or inferred synonyms.
@@ -184,7 +184,9 @@ class Vault:
             if catalog:
                 remaining -= 76  # reserve continuation text
                 if len(item) > remaining:
-                    if not results and remaining > len("Source: ") + len(label):
+                    if not results:
+                        if remaining <= len("Source: ") + len(label):
+                            raise Blocked("Catalog source path exceeds response budget")
                         results.append(item[:remaining])
                         seen += 1
                     next_offset = seen
