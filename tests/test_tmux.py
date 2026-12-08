@@ -98,3 +98,47 @@ def test_host_policy_fails_closed(tmp_path):
         scheduler.validate(Resources("other", 1, 128, 1), scheduler.probe(), policy)
     with pytest.raises(Blocked):
         identity(store, {"policy": policy})
+
+
+def test_tmux_bootstrap_launcher_staging_and_accounting(tmp_path):
+    """Exercise the pre-wheel stdlib launcher and Home accounting end to end."""
+    import json
+    import subprocess
+    import sys
+    from amazonia.remote_transport import Host, Remote
+    from amazonia.process import Result
+
+    root = tmp_path / "remote"
+    root.mkdir()
+    host = Host("direct-test", "direct-test", str(root), "a" * 40,
+                execution_backend="tmux")
+    remote = Remote(host)
+
+    def local_ssh(argv, data=None, *, timeout=60):
+        run = subprocess.run(argv, input=data, text=True, capture_output=True,
+                             timeout=timeout, check=False)
+        return Result(run.returncode, run.stdout, run.stderr)
+
+    remote._ssh = local_ssh
+    helper = remote._stage_tmux_launcher()
+    assert (root / ".bootstrap-tmux" / "tmux_jobs.py").is_file()
+    assert remote._stage_tmux_launcher() == helper
+
+    script = "#!/bin/bash\nset -e\nprintf ready > installed.txt\n"
+    args = [sys.executable, helper, "bootstrap", str(root),
+            "azboot-test", json.dumps({
+                "cpus": 1, "memory_mb": 128, "gpus": 0, "minutes": 1,
+                "partition": "direct", "account": "", "qos": ""}), str(root)]
+    submission = local_ssh(args, data=script)
+    assert submission.code == 0, submission.stderr
+    jid = submission.stdout.strip()
+    assert jid.isdigit()
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        outcome = remote.bootstrap_status(jid)
+        if outcome["state"] in {"COMPLETED", "FAILED", "CANCELLED"}:
+            break
+        time.sleep(0.1)
+    assert outcome["state"] == "COMPLETED", outcome
+    assert outcome["success"] is True
+    assert (root / "installed.txt").read_text() == "ready"
