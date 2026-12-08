@@ -70,8 +70,12 @@ def _write(path, value):
 
 def _record(root, jid):
     row = _read(_directory(root, jid) / "intent.json")
-    if isinstance(row, dict) and row.get("job_id") == jid and _id(row["name"]) == jid:
-        return row
+    if isinstance(row, dict) and row.get("job_id") == jid and isinstance(row.get("name"), str):
+        try:
+            if _id(row["name"]) == jid:
+                return row
+        except ValueError:
+            pass
     return None
 
 
@@ -185,7 +189,8 @@ env = dict(os.environ)
 for key in list(env):
     if key.startswith("SLURM_"):
         del env[key]
-env.update(AMAZONIA_EXECUTION_BACKEND="tmux",
+env.update(AMAZONIA_EXECUTION_ROOT=str(directory.parent.parent),
+           AMAZONIA_EXECUTION_BACKEND="tmux",
            AMAZONIA_EXECUTION_ID=row["job_id"], AMAZONIA_EXECUTION_NAME=row["name"],
            AMAZONIA_CPUS=str(row["resources"]["cpus"]),
            AMAZONIA_MEMORY_MB=str(row["resources"]["memory_mb"]),

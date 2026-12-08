@@ -124,8 +124,7 @@ class Tmux:
         jid = _id(name)
         row = _record(self.store.root, jid)
         if row and row["name"] == name and row["started_at"] >= since - 300:
-            if self.status(jid).state != "UNKNOWN":
-                return jid
+            return jid
         return None
 
     def cancel(self, jid):
