@@ -34,9 +34,12 @@ class Host:
     revision: str
     headquarters_id: str = ""
     bootstrap_python: str = "python3"
+    execution_backend: str = "slurm"
 
     def __post_init__(self):
         ident(self.id)
+        if self.execution_backend not in {"slurm", "tmux"}:
+            raise ValueError("Unknown approved execution backend")
         # Use preconfigured SSH aliases, not arbitrary options or host commands.
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", self.ssh_alias):
             raise ValueError("Use an existing SSH config alias")
