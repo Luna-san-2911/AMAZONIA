@@ -64,10 +64,25 @@ def normalize_endpoint(value: str) -> str:
     return urlunsplit((url.scheme, netloc, url.path.rstrip("/"), "", ""))
 
 
+def valid_byok_model(model: str) -> bool:
+    """Accept opaque provider IDs, including ~aliases, @presets and :suffixes."""
+    return (isinstance(model, str) and 0 < len(model) <= 192
+            and all(c.isprintable() and not c.isspace() for c in model)
+            and "|" not in model and "://" not in model)
+
+
+def gateway_base(value: str, protocol: str) -> str:
+    """A bare host means the conventional API root, not a vendor-specific rule."""
+    url = normalize_endpoint(value)
+    if protocol == "chat-completions" and not urlsplit(url).path:
+        return url + "/v1"
+    return url
+
+
 def byok_selection(protocol: str, base_url: str, model: str) -> str:
     if protocol not in BYOK_PROTOCOLS:
         raise Blocked("Select a supported BYOK API interface")
-    if not isinstance(model, str) or not MODEL_ID.fullmatch(model) or "://" in model:
+    if not valid_byok_model(model):
         raise Blocked("Enter the gateway's exact model or routing alias")
     url = normalize_endpoint(base_url)
     if (url.endswith(("/chat/completions", "/responses", "/messages"))

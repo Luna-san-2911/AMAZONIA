@@ -9,9 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .providers import (KEYS, PROVIDERS, BYOK_PROTOCOLS, available_models, parse_model,
+from .providers import (KEYS, PROVIDERS, available_models, parse_model,
                         read_credential, save_credential, byok_route, byok_selection,
-                        credential_name, credential_scope)
+                        credential_name, credential_scope, gateway_base)
 from .storage import read_json, write_json, Blocked
 
 def config_path(state):
@@ -92,9 +92,12 @@ def setup(state):
     if old:
         current_provider, current_name = parse_model(old)
     print("Providers: " + ", ".join(PROVIDERS))
+    print("BYOK works with standard gateways; type byok-anthropic for an Anthropic-only endpoint.")
     selection = input("Provider: ").strip()
     if not selection:
         raise Blocked("Choose a provider: " + ", ".join(PROVIDERS))
+    if selection == "byok-anthropic":
+        return _setup_byok(path, old, protocol="anthropic-messages")
     if ":" in selection:
         provider, specified_name = parse_model(selection)
     else:
@@ -115,23 +118,18 @@ def setup(state):
     print("Credentials are configured; guided setup will verify runtime and read-only connectivity.")
     return 0
 
-def _setup_byok(path, old, supplied=""):
-    """Explicit operator choice; no provider inference or secret in config."""
+def _setup_byok(path, old, supplied="", *, protocol="chat-completions"):
+    """Use the standard gateway workflow; advanced interface is opt-in."""
+    previous = byok_route(old) if old.startswith("byok:") else None
     if supplied:
         route = byok_route(supplied)
         selected = supplied
     else:
-        previous = byok_route(old) if old.startswith("byok:") else None
-        prior_url = previous.base_url if previous else ""
+        prior_url = previous.base_url if previous and previous.protocol == protocol else ""
         url = input(f"API base URL [{prior_url}]: ").strip() or prior_url
-        print("API interfaces: " + ", ".join(BYOK_PROTOCOLS))
-        default = previous.protocol if previous else "chat-completions"
-        protocol = input(f"API interface [{default}]: ").strip() or default
-        print("Chat Completions uses a base such as https://gateway.example/v1; "
-              "Anthropic Messages uses the base before /v1/messages.")
-        prior_model = previous.model if previous else ""
-        model = input(f"Model or provider routing alias [{prior_model}]: ").strip() or prior_model
-        selected = byok_selection(protocol, url, model)
+        # A temporary identifier scopes only credentials and the optional
+        # catalog GET; it is never sent as a model or committed to config.
+        selected = byok_selection(protocol, gateway_base(url, protocol), "catalog")
         route = byok_route(selected)
     print(f"BYOK endpoint: {route.base_url} ({route.protocol})")
     print("Only use an endpoint trusted to receive your API key and research prompts.")
@@ -139,6 +137,25 @@ def _setup_byok(path, old, supplied=""):
         raise Blocked("BYOK endpoint not authorized; model selection was not changed")
     if not ensure_credential(selected):
         raise Blocked("BYOK API key missing; model selection was not changed")
+    if not supplied:
+        prior_model = (previous.model if previous and previous.protocol == route.protocol
+                       and previous.base_url == route.base_url else "")
+        model = input(f"Model or routing alias (type ? to list) [{prior_model}]: ").strip() or prior_model
+        if model == "?":
+            from .live_check import byok_catalog
+            models = []
+            try:
+                models = byok_catalog(selected)
+            except Blocked as exc:
+                print("Model catalog unavailable: " + str(exc))
+            if models:
+                print("Available models (first 25; paste any exact provider ID):")
+                for index, name in enumerate(models[:25], 1):
+                    print(f"  {index:2d}. {name}")
+            model = input(f"Model ID or list number [{prior_model}]: ").strip() or prior_model
+            if model.isdigit() and 1 <= int(model) <= min(25, len(models)):
+                model = models[int(model) - 1]
+        selected = byok_selection(route.protocol, route.base_url, model)
     write_json(path, {"model": selected})
     print(f"Default model saved: {selected}")
     print("Credentials are configured; setup will probe connectivity without inference.")

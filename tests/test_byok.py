@@ -37,6 +37,10 @@ def test_endpoint_and_model_validation():
     assert selection == "byok:chat-completions:https://gateway.example/v1|vendor/auto:fast"
     assert providers.parse_model(selection) == ("byok", "vendor/auto:fast")
     assert providers.normalize_endpoint("http://127.0.0.1:8080/v1") == "http://127.0.0.1:8080/v1"
+    assert providers.parse_model(route(model="~anthropic/claude-sonnet-latest"))[1] == "~anthropic/claude-sonnet-latest"
+    assert providers.parse_model(route(model="@preset/research"))[1] == "@preset/research"
+    assert providers.gateway_base("https://gateway.example", "chat-completions") == "https://gateway.example/v1"
+    assert providers.gateway_base("https://openrouter.ai/api/v1", "chat-completions") == "https://openrouter.ai/api/v1"
     for invalid in ("http://gateway.example/v1", "https://user:pass@gateway.example/v1",
                     "https://gateway.example/v1?key=secret", "https://gateway.example/v1#x",
                     "https://gateway.example/../v1", "https://gateway.example\\evil",
@@ -69,7 +73,8 @@ def test_credentials_bound_to_endpoint_and_interface(keys, monkeypatch):
     assert providers.read_credential(b) is None
 
 
-@pytest.mark.parametrize("alias", ["auto", "gpt-6", "claude-sonnet", "vendor/model"])
+@pytest.mark.parametrize("alias", ["auto", "gpt-6", "claude-sonnet", "vendor/model",
+                                  "openrouter/auto-code", "~anthropic/claude-sonnet-latest"])
 def test_egin_preserves_model_alias_and_explicit_chat_protocol(keys, alias):
     selected = route(model=alias)
     providers.save_credential(selected, "test-secret")
@@ -102,7 +107,7 @@ def test_setup_adds_byok_without_changing_existing_keys(tmp_path, monkeypatch, k
     path = onboarding.config_path(tmp_path)
     write_json(path, {"model": "ollama-cloud:glm-5.3-flash"})
     providers.save_credential("ollama-cloud", "old-secret")
-    answers = iter(["byok", "https://gateway.example/v1", "", "auto", "y"])
+    answers = iter(["byok", "https://gateway.example", "y", "auto"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr("getpass.getpass", lambda _: "new-secret")
     assert onboarding.setup(tmp_path) == 0
@@ -124,7 +129,7 @@ def test_cancelled_endpoint_setup_preserves_prior_default(tmp_path, monkeypatch,
     path = onboarding.config_path(tmp_path)
     old = {"model": "ollama-local:llama3.2"}
     write_json(path, old)
-    answers = iter(["byok", "https://gateway.example/v1", "", "auto", "n"])
+    answers = iter(["byok", "https://gateway.example/v1", "n"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr("getpass.getpass", lambda _: pytest.fail("Key requested before authorization"))
     with pytest.raises(Blocked, match="not authorized"):
@@ -198,3 +203,52 @@ def test_probe_does_not_follow_redirects(monkeypatch):
         finally:
             server.shutdown()
             worker.join(timeout=2)
+
+
+def test_standard_gateway_catalog_is_optional_and_supports_routing_aliases(tmp_path, monkeypatch, keys):
+    monkeypatch.setattr("sys.stdin", Terminal())
+    monkeypatch.delenv("AMAZONIA_MODEL", raising=False)
+    answers = iter(["byok", "https://openrouter.ai/api/v1", "y", "?", "2"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr("getpass.getpass", lambda _: "gateway-secret")
+    calls = []
+
+    def request(url, headers, **kwargs):
+        calls.append((url, headers, kwargs))
+        return {"data": [{"id": "~anthropic/claude-sonnet-latest"},
+                         {"id": "openrouter/auto-code"}, {"id": "bad model"}]}
+
+    monkeypatch.setattr(live_check, "_request", request)
+    assert onboarding.setup(tmp_path) == 0
+    assert onboarding.load_home(tmp_path) == route(
+        url="https://openrouter.ai/api/v1", model="~anthropic/claude-sonnet-latest")
+    assert len(calls) == 1
+    assert calls[0][0] == "https://openrouter.ai/api/v1/models"
+    assert calls[0][1]["Authorization"] == "Bearer gateway-secret"
+    assert calls[0][2].get("payload") is None and calls[0][2]["no_redirect"]
+
+
+def test_missing_catalog_allows_manual_alias(tmp_path, monkeypatch, keys):
+    monkeypatch.setattr("sys.stdin", Terminal())
+    monkeypatch.delenv("AMAZONIA_MODEL", raising=False)
+    answers = iter(["byok", "https://gateway.example", "y", "?", "vendor/router"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr("getpass.getpass", lambda _: "gateway-secret")
+
+    def unavailable(*args, **kwargs):
+        raise Blocked("Catalog not supported")
+
+    monkeypatch.setattr(live_check, "_request", unavailable)
+    assert onboarding.setup(tmp_path) == 0
+    assert onboarding.load_home(tmp_path) == route(model="vendor/router")
+
+
+def test_anthropic_gateway_is_explicit_alternative(tmp_path, monkeypatch, keys):
+    monkeypatch.setattr("sys.stdin", Terminal())
+    monkeypatch.delenv("AMAZONIA_MODEL", raising=False)
+    answers = iter(["byok-anthropic", "https://gateway.example", "y", "router"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr("getpass.getpass", lambda _: "gateway-secret")
+    assert onboarding.setup(tmp_path) == 0
+    assert onboarding.load_home(tmp_path) == route(
+        "anthropic-messages", "https://gateway.example", "router")
