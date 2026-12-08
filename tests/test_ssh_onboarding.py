@@ -45,8 +45,10 @@ def prepare(tmp_path, monkeypatch, *, slurm=True):
         if argv[:1] == ["sinfo"]:
             if slurm == "missing_path" and not self.profile(alias).slurm_bin:
                 return Result(127, "", "bash: sinfo: command not found")
-            return Result(0 if slurm else 1, "cpu*\n" if slurm else "",
-                          "" if slurm else "scheduler unavailable")
+            enabled = slurm is True or (slurm == "missing_path" and
+                                        bool(self.profile(alias).slurm_bin))
+            return Result(0 if enabled else 1, "cpu*\n" if enabled else "",
+                          "" if enabled else "scheduler unavailable")
         if argv == ["tmux", "-V"]:
             return Result(0 if slurm == "tmux" else 127,
                           "tmux 3.3\n" if slurm == "tmux" else "",
