@@ -140,26 +140,52 @@ def _setup_byok(path, old, supplied="", *, protocol="chat-completions"):
     if not supplied:
         prior_model = (previous.model if previous and previous.protocol == route.protocol
                        and previous.base_url == route.base_url else "")
-        model = input(f"Model or routing alias (type ? to list) [{prior_model}]: ").strip() or prior_model
-        if model == "?":
-            from .live_check import byok_catalog
-            models = []
-            try:
-                models = byok_catalog(selected)
-            except Blocked as exc:
-                print("Model catalog unavailable: " + str(exc))
-            if models:
-                print("Available models (first 25; paste any exact provider ID):")
-                for index, name in enumerate(models[:25], 1):
-                    print(f"  {index:2d}. {name}")
-            model = input(f"Model ID or list number [{prior_model}]: ").strip() or prior_model
-            if model.isdigit() and 1 <= int(model) <= min(25, len(models)):
-                model = models[int(model) - 1]
+        model = _choose_byok_model(selected, prior_model)
         selected = byok_selection(route.protocol, route.base_url, model)
     write_json(path, {"model": selected})
     print(f"Default model saved: {selected}")
     print("Credentials are configured; setup will probe connectivity without inference.")
     return 0
+
+
+def _choose_byok_model(selected, previous=""):
+    """Discover once, present actual gateway IDs, and allow manual entry."""
+    from .live_check import byok_catalog
+    models = []
+    try:
+        models = byok_catalog(selected)
+    except Blocked as exc:
+        print("Model catalog unavailable: " + str(exc))
+    # Surface conventional auto-router IDs when the gateway actually lists
+    # them. Never synthesize an alias or select a routing model implicitly.
+    models.sort(key=lambda name: (name.rsplit("/", 1)[-1].casefold()
+                                  not in {"auto", "auto-code"}, name))
+    page_size = 25
+    page = 0
+    if models:
+        print("Available models:")
+    else:
+        print("Enter an exact provider model ID or documented routing alias.")
+    while True:
+        start = page * page_size
+        end = min(start + page_size, len(models))
+        for index in range(start, end):
+            print(f"  {index + 1:2d}. {models[index]}")
+        if end < len(models):
+            print(f"Showing {start + 1}-{end} of {len(models)}; type ? for more.")
+        model = input(f"Model ID, routing alias or list number [{previous}]: ").strip() or previous
+        if model == "?":
+            if end < len(models):
+                page += 1
+            elif models:
+                print("End of catalog; returning to the first page.")
+                page = 0
+            else:
+                print("No catalog available; enter an exact model ID.")
+            continue
+        if model.isdigit() and 1 <= int(model) <= len(models):
+            return models[int(model) - 1]
+        return model
 
 
 def model_list(state, provider=None):

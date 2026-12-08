@@ -107,6 +107,7 @@ def test_setup_adds_byok_without_changing_existing_keys(tmp_path, monkeypatch, k
     path = onboarding.config_path(tmp_path)
     write_json(path, {"model": "ollama-cloud:glm-5.3-flash"})
     providers.save_credential("ollama-cloud", "old-secret")
+    monkeypatch.setattr(live_check, "byok_catalog", lambda _: ["auto", "vendor/model"])
     answers = iter(["byok", "https://gateway.example", "y", "auto"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr("getpass.getpass", lambda _: "new-secret")
@@ -205,10 +206,10 @@ def test_probe_does_not_follow_redirects(monkeypatch):
             worker.join(timeout=2)
 
 
-def test_standard_gateway_catalog_is_optional_and_supports_routing_aliases(tmp_path, monkeypatch, keys):
+def test_standard_gateway_catalog_lists_router_automatically(tmp_path, monkeypatch, keys, capsys):
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.delenv("AMAZONIA_MODEL", raising=False)
-    answers = iter(["byok", "https://openrouter.ai/api/v1", "y", "?", "2"])
+    answers = iter(["byok", "https://openrouter.ai/api/v1", "y", "1"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr("getpass.getpass", lambda _: "gateway-secret")
     calls = []
@@ -216,12 +217,17 @@ def test_standard_gateway_catalog_is_optional_and_supports_routing_aliases(tmp_p
     def request(url, headers, **kwargs):
         calls.append((url, headers, kwargs))
         return {"data": [{"id": "~anthropic/claude-sonnet-latest"},
-                         {"id": "openrouter/auto-code"}, {"id": "bad model"}]}
+                         {"id": "aaa/model"}, {"id": "openrouter/auto-code"},
+                         {"id": "openrouter/auto"}, {"id": "bad model"}]}
 
     monkeypatch.setattr(live_check, "_request", request)
     assert onboarding.setup(tmp_path) == 0
     assert onboarding.load_home(tmp_path) == route(
-        url="https://openrouter.ai/api/v1", model="~anthropic/claude-sonnet-latest")
+        url="https://openrouter.ai/api/v1", model="openrouter/auto")
+    output = capsys.readouterr().out
+    assert "Available models:" in output
+    assert "1. openrouter/auto" in output and "2. openrouter/auto-code" in output
+    assert "bad model" not in output and "gateway-secret" not in output
     assert len(calls) == 1
     assert calls[0][0] == "https://openrouter.ai/api/v1/models"
     assert calls[0][1]["Authorization"] == "Bearer gateway-secret"
@@ -231,7 +237,7 @@ def test_standard_gateway_catalog_is_optional_and_supports_routing_aliases(tmp_p
 def test_missing_catalog_allows_manual_alias(tmp_path, monkeypatch, keys):
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.delenv("AMAZONIA_MODEL", raising=False)
-    answers = iter(["byok", "https://gateway.example", "y", "?", "vendor/router"])
+    answers = iter(["byok", "https://gateway.example", "y", "vendor/router"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr("getpass.getpass", lambda _: "gateway-secret")
 
@@ -246,9 +252,35 @@ def test_missing_catalog_allows_manual_alias(tmp_path, monkeypatch, keys):
 def test_anthropic_gateway_is_explicit_alternative(tmp_path, monkeypatch, keys):
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.delenv("AMAZONIA_MODEL", raising=False)
+    monkeypatch.setattr(live_check, "byok_catalog", lambda _: ["router"])
     answers = iter(["byok-anthropic", "https://gateway.example", "y", "router"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr("getpass.getpass", lambda _: "gateway-secret")
     assert onboarding.setup(tmp_path) == 0
     assert onboarding.load_home(tmp_path) == route(
         "anthropic-messages", "https://gateway.example", "router")
+
+
+def test_catalog_pages_and_does_not_invent_router(monkeypatch, capsys):
+    models = [f"vendor/model-{n:02d}" for n in range(30)]
+    calls = []
+
+    def catalog(selected):
+        calls.append(selected)
+        return models.copy()
+
+    monkeypatch.setattr(live_check, "byok_catalog", catalog)
+    answers = iter(["?", "26"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert onboarding._choose_byok_model(route()) == "vendor/model-25"
+    output = capsys.readouterr().out
+    assert "Showing 1-25 of 30" in output
+    assert "26. vendor/model-25" in output
+    assert "openrouter/auto" not in output and "1. auto" not in output
+    assert calls == [route()]
+
+
+def test_catalog_does_not_restrict_manual_routing_alias(monkeypatch):
+    monkeypatch.setattr(live_check, "byok_catalog", lambda _: ["vendor/model"])
+    monkeypatch.setattr("builtins.input", lambda _: "vendor/auto")
+    assert onboarding._choose_byok_model(route()) == "vendor/auto"
