@@ -174,6 +174,8 @@ def launch_experiment(store: Store, *, policy_id: str, task_root: str,
     policy = EvolutionPolicy(**rec["policy"])
     if not policy_active(store, policy):
         raise Blocked("Evolution policy is disabled or paused")
+    if model.startswith("byok:"):
+        raise Blocked("Generic BYOK is for Egin; ShinkaEvolve requires a separately certified provider")
     if not model.strip() or len(model) > 120 or not isinstance(timeout, int) or not 60 <= timeout <= 21600:
         raise ValueError("Model or execution walltime not approved")
     root = Path(task_root).expanduser().resolve(strict=True)

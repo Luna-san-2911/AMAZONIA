@@ -9,7 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .providers import KEYS, PROVIDERS, available_models, parse_model, read_credential, save_credential
+from .providers import (KEYS, PROVIDERS, available_models, parse_model,
+                        read_credential, save_credential, byok_route, byok_selection,
+                        credential_name, credential_scope, gateway_base)
 from .storage import read_json, write_json, Blocked
 
 def config_path(state):
@@ -51,7 +53,7 @@ def choose_model(provider: str, previous: str = "") -> str:
 
 def ensure_credential(provider: str) -> bool:
     """Repair missing provider credentials; never show or persist the secret."""
-    key = KEYS.get(provider)
+    key = credential_name(provider)
     if not key:
         return True
     existing = read_credential(provider)
@@ -89,10 +91,13 @@ def setup(state):
     current_provider, current_name = ("", "")
     if old:
         current_provider, current_name = parse_model(old)
-    print("Providers: openai, anthropic, ollama-cloud, ollama-local")
+    print("Providers: " + ", ".join(PROVIDERS))
+    print("BYOK works with standard gateways; type byok-anthropic for an Anthropic-only endpoint.")
     selection = input("Provider: ").strip()
     if not selection:
         raise Blocked("Choose a provider: " + ", ".join(PROVIDERS))
+    if selection == "byok-anthropic":
+        return _setup_byok(path, old, protocol="anthropic-messages")
     if ":" in selection:
         provider, specified_name = parse_model(selection)
     else:
@@ -100,6 +105,8 @@ def setup(state):
         if provider not in PROVIDERS:
             raise Blocked("Unsupported provider. Choose: " + ", ".join(PROVIDERS))
         specified_name = ""
+    if provider == "byok":
+        return _setup_byok(path, old, selection if specified_name else "")
     if not ensure_credential(provider):
         raise Blocked(f"{KEYS[provider]} missing; model selection was not changed.")
     previous = specified_name or (current_name if provider == current_provider else "")
@@ -110,6 +117,76 @@ def setup(state):
     print(f"Default model saved: {selected}")
     print("Credentials are configured; guided setup will verify runtime and read-only connectivity.")
     return 0
+
+def _setup_byok(path, old, supplied="", *, protocol="chat-completions"):
+    """Use the standard gateway workflow; advanced interface is opt-in."""
+    previous = byok_route(old) if old.startswith("byok:") else None
+    if supplied:
+        route = byok_route(supplied)
+        selected = supplied
+    else:
+        prior_url = previous.base_url if previous and previous.protocol == protocol else ""
+        url = input(f"API base URL [{prior_url}]: ").strip() or prior_url
+        # A temporary identifier scopes only credentials and the optional
+        # catalog GET; it is never sent as a model or committed to config.
+        selected = byok_selection(protocol, gateway_base(url, protocol), "catalog")
+        route = byok_route(selected)
+    print(f"BYOK endpoint: {route.base_url} ({route.protocol})")
+    print("Only use an endpoint trusted to receive your API key and research prompts.")
+    if input("Authorize this endpoint? [y/N]: ").strip().lower() not in {"y", "yes"}:
+        raise Blocked("BYOK endpoint not authorized; model selection was not changed")
+    if not ensure_credential(selected):
+        raise Blocked("BYOK API key missing; model selection was not changed")
+    if not supplied:
+        prior_model = (previous.model if previous and previous.protocol == route.protocol
+                       and previous.base_url == route.base_url else "")
+        model = _choose_byok_model(selected, prior_model)
+        selected = byok_selection(route.protocol, route.base_url, model)
+    write_json(path, {"model": selected})
+    print(f"Default model saved: {selected}")
+    print("Credentials are configured; setup will probe connectivity without inference.")
+    return 0
+
+
+def _choose_byok_model(selected, previous=""):
+    """Discover once, present actual gateway IDs, and allow manual entry."""
+    from .live_check import byok_catalog
+    models = []
+    try:
+        models = byok_catalog(selected)
+    except Blocked as exc:
+        print("Model catalog unavailable: " + str(exc))
+    # Surface conventional auto-router IDs when the gateway actually lists
+    # them. Never synthesize an alias or select a routing model implicitly.
+    models.sort(key=lambda name: (name.rsplit("/", 1)[-1].casefold()
+                                  not in {"auto", "auto-code"}, name))
+    page_size = 25
+    page = 0
+    if models:
+        print("Available models:")
+    else:
+        print("Enter an exact provider model ID or documented routing alias.")
+    while True:
+        start = page * page_size
+        end = min(start + page_size, len(models))
+        for index in range(start, end):
+            print(f"  {index + 1:2d}. {models[index]}")
+        if end < len(models):
+            print(f"Showing {start + 1}-{end} of {len(models)}; type ? for more.")
+        model = input(f"Model ID, routing alias or list number [{previous}]: ").strip() or previous
+        if model == "?":
+            if end < len(models):
+                page += 1
+            elif models:
+                print("End of catalog; returning to the first page.")
+                page = 0
+            else:
+                print("No catalog available; enter an exact model ID.")
+            continue
+        if model.isdigit() and 1 <= int(model) <= len(models):
+            return models[int(model) - 1]
+        return model
+
 
 def model_list(state, provider=None):
     selected = load_home(state)
@@ -129,12 +206,17 @@ def switch_model(state, selected):
     old = load_home(state)
     if old and selected.split(":", 1)[0] not in PROVIDERS:
         provider, _ = parse_model(old)
-        selected = provider + ":" + selected
+        if provider == "byok":
+            route = byok_route(old)
+            selected = byok_selection(route.protocol, route.base_url, selected)
+        else:
+            selected = provider + ":" + selected
     provider, _ = parse_model(selected)
-    if provider in KEYS and not read_credential(provider):
-        # Allow legacy Unix credentials as well as the OS keyring.
-        legacy = config_path(state).parent / (KEYS[provider] + ".secret")
-        if not legacy.exists():
+    scope = credential_scope(selected)
+    key = credential_name(scope)
+    if key and not read_credential(scope):
+        # Legacy Unix credential files apply only to the built-in providers.
+        if provider == "byok" or not (config_path(state).parent / (key + ".secret")).exists():
             raise Blocked("Configure credentials with amazonia setup first")
     write_json(config_path(state), {"model": selected})
     print(f"Selected model: {selected} (new chat sessions use this default)")
@@ -205,14 +287,16 @@ def verify_runtime(state, *, probe_provider=True) -> int:
             outcome("Python dependency " + module, False, type(exc).__name__)
 
     if provider:
-        key = KEYS.get(provider)
+        scope = credential_scope(selected)
+        key = credential_name(scope)
         if key is None:
             credentials_ready = True
             print("PASS  Local Ollama: no API key required")
         else:
             # Never display secret values, even in debugging output.
             legacy = config_path(state).parent / (key + ".secret")
-            credentials_ready = bool(read_credential(provider) or legacy.is_file())
+            credentials_ready = bool(read_credential(scope) or
+                                     (provider != "byok" and legacy.is_file()))
             outcome("Model credentials", credentials_ready,
                     "configured, not authenticated" if credentials_ready
                     else "missing; re-run guided setup")

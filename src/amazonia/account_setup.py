@@ -199,13 +199,13 @@ def all_accounts(state):
     steps = {}
     selected = load_home(state)
     if selected:
-        from .providers import KEYS, parse_model, read_credential
+        from .providers import credential_name, credential_scope, read_credential
         import os
-        provider, _ = parse_model(selected)
+        scope = credential_scope(selected)
         print("Current AI model: " + selected)
-        key = KEYS.get(provider)
+        key = credential_name(scope)
         if key:
-            if read_credential(provider):
+            if read_credential(scope):
                 source = ("environment variable" if os.environ.get(key)
                           else "operating system credential vault")
                 print(key + " already configured via " + source + "; value hidden.")
@@ -219,10 +219,9 @@ def all_accounts(state):
             steps["AI provider"] = "configured"
         else:
             from .onboarding import ensure_credential
-            provider, _ = parse_model(selected)
-            if provider in KEYS and not read_credential(provider):
+            if credential_name(scope) and not read_credential(scope):
                 print("Recovering missing credential for the selected model.")
-                steps["AI provider"] = ("configured" if ensure_credential(provider)
+                steps["AI provider"] = ("configured" if ensure_credential(scope)
                                         else "pending: API key missing")
             else:
                 steps["AI provider"] = "already configured"
