@@ -9,47 +9,16 @@ import time
 import uuid
 from pathlib import Path
 
-from .code import git, prepare_worktree
+from .git_worktrees import git, prepare_worktree
+from .skill_overlays import _asset_key, _record, effective_asset
 from .managed_code import workspace_path
+from .git_worktrees import work_lock
 from .storage import Blocked, Store, atomic_bytes, digest, ident
 
 
 def _asset(kind, name):
     from .skills import asset_path, packaged_asset
     return asset_path(kind, name), packaged_asset(kind, name)
-
-
-def _asset_key(kind, name):
-    return "asset-" + digest([kind, name])[:32]
-
-
-def _record(store, update):
-    row = store.get("learning_updates", ident(update))
-    if (not row or digest(row["candidate"]) != row["candidate_sha256"]
-            or digest(row["baseline"]) != row["expected_baseline"]):
-        raise Blocked("Unknown or changed learning update")
-    fields = ("repository", "kind", "name", "candidate", "expected_baseline",
-              "instincts", "path", "packaged_sha256", "instinct_revisions")
-    if "u-" + digest({k: row[k] for k in fields})[:40] != update:
-        raise Blocked("Learning candidate identity changed")
-    return row
-
-
-def effective_asset(store, kind, name, packaged):
-    """Local overlay is advisory and pinned to the installed package revision."""
-    current = store.get("learning_active_assets", _asset_key(kind, name))
-    if not current:
-        return packaged
-    row = _record(store, current["update"])
-    if row["kind"] != kind or row["name"] != name:
-        raise Blocked("Learning overlay target mismatch")
-    if digest(packaged) == row["candidate_sha256"]:
-        return packaged  # upstream has merged this exact improvement
-    if digest(packaged) != row["packaged_sha256"]:
-        # A new packaged revision wins over a stale local overlay.
-        # The learning status view exposes the conflict; no stale advice is applied.
-        return packaged
-    return row["candidate"]
 
 
 def prepare_update(store: Store, request: dict) -> dict:
@@ -101,7 +70,7 @@ def create_update(store: Store, prepared: dict) -> dict:
             raise Blocked("Candidate already recorded; inspect the existing update")
         work = prepare_worktree(store, prepared["repository"], "learn-" + key)
         root = Path(work["path"])
-        with store.transaction("worktree-" + digest(work["id"])[:24]):
+        with work_lock(store, "worktree-" + digest(work["id"])[:24]):
             if git(root, "status", "--porcelain"):
                 raise Blocked("Learning candidate needs a clean isolated worktree")
             path = workspace_path(root, prepared["path"])
@@ -161,7 +130,7 @@ def prepare_evaluation(store, request):
                 or not isinstance(case["expected"], str) or not 1 <= len(case["expected"].strip()) <= 160
                 or type(case["held_out"]) is not bool):
             raise ValueError("Cases need a bounded prompt, short exact answer and held-out flag")
-    if len({c["prompt"] for c in cases}) != len(cases) or {c["held_out"] for c in cases} != {True, False}:
+    if len({" ".join(c["prompt"].casefold().split()) for c in cases}) != len(cases) or {c["held_out"] for c in cases} != {True, False}:
         raise ValueError("Use distinct prompts with both regression and held-out cases")
     return {**request, "candidate_sha256": row["candidate_sha256"],
             "case_digest": digest(cases)}
@@ -208,6 +177,10 @@ def evaluate_update(store, prepared, *, answer=None):
                 observed = answer(store, request["model"], row[label], case["prompt"], remaining)
                 result[label] = " ".join(observed.casefold().split()) == " ".join(case["expected"].casefold().split())
             record["checks"].append(result)
+        record["scores"] = {label: sum(c[label] for c in record["checks"]) for label in ("baseline", "candidate")}
+        record["regressions"] = sum(c["baseline"] and not c["candidate"] for c in record["checks"])
+        record["held_out_gains"] = sum(c["held_out"] and c["candidate"] and not c["baseline"]
+                                        for c in record["checks"])
         record["passed"] = (all(c["candidate"] for c in record["checks"])
                             and any(c["held_out"] and c["candidate"] and not c["baseline"]
                                     for c in record["checks"]))
@@ -258,6 +231,9 @@ def control_update(store, request):
                 store.put("learning_active_assets", key, {"update": current})
             else:
                 store.path("learning_active_assets", key).unlink()
+        store.put("learning_history", "change-" + uuid.uuid4().hex,
+                  {"operation": request["operation"], "update": row["id"], "active": current,
+                   "candidate_sha256": row["candidate_sha256"], "observed_at": time.time()})
     return {"asset": row["path"], "active_update": current, "operation": request["operation"]}
 
 
@@ -285,5 +261,7 @@ def status(store):
                        "name": row["name"], "candidate_sha256": row["candidate_sha256"],
                        "status": row["status"], "evaluation": evaluation.get("status", "not_run"),
                        "passed": evaluation.get("passed", False), "active": active and not stale,
+                       "scores": evaluation.get("scores"), "held_out_gains": evaluation.get("held_out_gains"),
+                       "regressions": evaluation.get("regressions"),
                        "stale_overlay": stale})
     return result

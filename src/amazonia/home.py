@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from .memory import Vault
 from .models import Campaign, Resources
-from .remote import Host, Remote
+from .remote_transport import Host, Remote
 from .storage import Blocked, Store, digest, ident
 
 
@@ -60,7 +60,7 @@ class Home:
             return self._register_host(host, roots, resources, policy)
 
     def _register_host(self, host, roots, resources, policy):
-        from .bootstrap_package import build_bundle
+        from .bootstrap_package import build_bundle, runtime_dependency
         host = replace(host, headquarters_id=self.headquarters["id"])
         bundle = build_bundle(self.store, host.revision)
         evidence = {key: bundle[key] for key in
@@ -85,18 +85,21 @@ class Home:
                 self.store.put("hosts", host.id, row)
         connection = self.remote_factory(host)
         try:
+            dependency = runtime_dependency(self.store, host.revision)
             staged = connection.stage_bundle(bundle)
+            staged_dependency = connection.stage_bundle(dependency)
         except Exception:
             with self.store.transaction("hosts"):
                 row["status"] = "stage_uncertain"
                 self.store.put("hosts", host.id, row)
             raise
         with self.store.transaction("hosts"):
-            row.update(status="bootstrap_intent", staged_package=staged)
+            row.update(status="bootstrap_intent", staged_package=staged,
+                       staged_dependency=staged_dependency)
             self.store.put("hosts", host.id, row)
         try:
             job = connection.bootstrap(resources=resources, roots=roots,
-                                       policy=policy, bundle=bundle)
+                                       policy=policy, bundle=bundle, dependency=dependency)
         except Exception:
             with self.store.transaction("hosts"):
                 row["status"] = "bootstrap_uncertain"
@@ -107,28 +110,51 @@ class Home:
             self.store.put("hosts", host.id, row)
         return row
 
-    def hosts(self):
+    def hosts(self, *, ssh_alias: str | None = None, host_id: str | None = None):
+        from .ssh_sessions import SSHCheckFailed
+        from .remote_transport import RemoteCheckFailed
+
         result = []
-        for row in self.store.items("hosts"):
+        rows = [self.store.get("hosts", ident(host_id))] if host_id is not None else self.store.items("hosts")
+        for row in rows:
+            if row is None:
+                raise Blocked("Unknown host")
             host = Host(**row["host"])
+            if ssh_alias is not None and host.ssh_alias != ssh_alias:
+                continue
+            remote = self.remote_factory(host)
+            install = row.get("status")
             try:
-                status = self.remote_factory(host).request("status")
+                status = remote.request("status")
+                # _configure can serve status before _discover finishes, even
+                # for records older Home versions already marked ready.
+                observed = status.get("profile_observed_at") if isinstance(status, dict) else None
+                if type(observed) not in (int, float) or not 0 < observed < float("inf"):
+                    if install == "ready":
+                        install = "discovery_unverified"
+                    raise RemoteCheckFailed("discovery_pending",
+                                            "Remote is configured, but installation discovery has not completed")
                 self.store.put("host_status", host.id, status)
-                with self.store.transaction("hosts"):
-                    if row.get("status") == "bootstrap_submitted":
-                        row["status"] = "ready"
-                        row["verified_at"] = time.time()
-                        self.store.put("hosts", host.id, row)
-                result.append({"host": host.id, "reachable": True,
+                if install == "bootstrap_submitted":
+                    with self.store.transaction("hosts"):
+                        current = self.store.get("hosts", host.id)
+                        if current == row:
+                            self.store.put("hosts", host.id, {**row, "status": "ready",
+                                                              "verified_at": time.time()})
+                            install = "ready"
+                        elif current and current.get("host") == row["host"]:
+                            install = current.get("status")
+                result.append({"host": host.id, "reachable": True, "revision": host.revision,
                                "role": "Remote", "headquarters": self.headquarters["id"],
-                               "status": status})
+                               "status": status, "installation": install,
+                               **({"resource_enforcement": row.get("policy", {}).get("resource_enforcement", "advisory")}
+                                  if host.execution_backend == "tmux" else {})})
             except (Blocked, OSError) as exc:
-                install = row.get("status")
                 accounting = None
-                if row.get("bootstrap_job_id") and install != "ready":
+                bootstrap_job = row.get("bootstrap_job_id")
+                if bootstrap_job and install != "ready":
                     try:
-                        accounting = self.remote_factory(host).bootstrap_status(
-                            row["bootstrap_job_id"])
+                        accounting = remote.bootstrap_status(bootstrap_job)
                     except (Blocked, OSError):
                         accounting = {"state": "UNKNOWN"}
                     if accounting["state"] in {
@@ -137,8 +163,11 @@ class Home:
                         install = "bootstrap_failed"
                     elif accounting.get("success"):
                         install = "bootstrap_completed_unverified"
-                result.append({"host": host.id, "reachable": False,
+                reason = exc.reason if isinstance(exc, (SSHCheckFailed, RemoteCheckFailed)) else "status_unconfirmed"
+                result.append({"host": host.id, "reachable": False, "revision": host.revision,
+                               "check_reason": reason,
                                "installation": install,
+                               "bootstrap_job_id": bootstrap_job,
                                "bootstrap_accounting": accounting,
                                "last_verified": self.store.get("host_status", host.id),
                                "error": str(exc)})
@@ -208,24 +237,40 @@ class Home:
         self.store.put("autonomous_home_projects", grant.id, row)
         return row
 
-    def projects(self, *, refresh=False):
+    def projects(self, *, refresh=False, connect=False):
         """Read cached owners; explicit refresh collects bounded status and notes."""
         items = self.store.items("autonomous_home_projects")
+        errors = {}
         if refresh:
             by_host = {}
+            connection_errors = {}
+            connected = set()
             for row in items:
+                project = row["id"]
                 if row["status"] in {"dispatch_intent", "dispatch_uncertain"}:
+                    errors[project] = "Project dispatch requires reconciliation"
                     continue  # Never infer a successful deployment from an intent.
                 try:
-                    current = self.remote_factory(self.host(row["host"])).request(
-                        "project_status", project=row["id"])
-                    self.store.put("autonomous_home_status", row["id"], current)
-                    by_host.setdefault(row["host"], set()).add(row["id"])
+                    host = self.host(row["host"])
+                    alias = host.ssh_alias
+                    if connect and alias not in connected and self.ssh_sessions.profile(alias):
+                        if alias in connection_errors:
+                            raise Blocked(connection_errors[alias])
+                        try:
+                            self.ssh_sessions.connect(alias)
+                        except (Blocked, OSError) as exc:
+                            connection_errors[alias] = str(exc)[:500]
+                            raise
+                        connected.add(alias)
+                    current = self.remote_factory(host).request("project_status", project=project)
+                    self.store.put("autonomous_home_status", project, current)
+                    by_host.setdefault(row["host"], set()).add(project)
                     if current.get("status") in {"completed", "cancelled", "failed"}:
                         row["status"] = current["status"]
-                        self.store.put("autonomous_home_projects", row["id"], row)
-                except (Blocked, OSError):
-                    self.store.put("autonomous_home_warnings", row["id"],
+                        self.store.put("autonomous_home_projects", project, row)
+                except (Blocked, OSError) as exc:
+                    errors[project] = str(exc)[:500]
+                    self.store.put("autonomous_home_warnings", project,
                                    {"status": "remote_unavailable_or_requires_reconciliation"})
             # The existing outbox/ack exchange, not Obsidian files, controls
             # deduplication. Group project IDs by host to avoid extra SSH calls.
@@ -233,12 +278,16 @@ class Home:
                 try:
                     self.sync(host, allowed_projects=projects)
                 except (Blocked, OSError, ValueError) as exc:
+                    for project in projects:
+                        errors[project] = "Status refreshed, but knowledge sync failed: " + str(exc)[:500]
                     self.store.put("autonomous_home_warnings", "memory-" + host,
                                    {"status": "knowledge_needs_reconciliation",
                                     "error_type": type(exc).__name__})
         return [{"id": row["id"], "host": row["host"], "status": row["status"],
                  "last_remote": self.store.get("autonomous_home_status", row["id"], {}),
-                 "fingerprint": row["fingerprint"]} for row in items]
+                 "fingerprint": row["fingerprint"],
+                 **({"refresh_error": errors[row["id"]]} if row["id"] in errors else {})}
+                for row in items]
 
     def ecosystem_scorecard(self):
         """Deterministic cross-project efficiency evidence, no speculative model ratings."""

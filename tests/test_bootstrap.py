@@ -1,6 +1,7 @@
 """Remote bootstrap cannot exceed explicitly approved site resources."""
 import pytest
 
+from amazonia.bootstrap_package import PACKAGING_SHA256, PACKAGING_WHEEL
 from amazonia.remote import Remote, Host
 from amazonia.models import Resources
 from amazonia.process import Result
@@ -20,11 +21,16 @@ def test_bootstrap_requires_approved_resource_partition_and_account():
     base = Resources("cpu", 1, 1000, 10, account="account", qos="normal")
     bundle = {"revision": "a" * 40, "name": "amazonia_research-0.1.0a1-py3-none-any.whl",
               "sha256": "b" * 64, "size_bytes": 1000}
+    dependency = {"revision": bundle["revision"], "name": PACKAGING_WHEEL,
+                  "sha256": PACKAGING_SHA256, "size_bytes": 140_000}
     result = remote.bootstrap(resources=base, roots=["/science/blueberry"],
-                              policy=policy, bundle=bundle)
-    assert "git clone" not in calls[0][1]["data"]
-    assert "pip install --no-index --no-deps" in calls[0][1]["data"]
-    assert "sha256sum -c -" in calls[0][1]["data"]
+                              policy=policy, bundle=bundle, dependency=dependency)
+    script = calls[0][1]["data"]
+    assert "git clone" not in script
+    assert "pip install --no-index --no-deps" in script
+    assert "pip check" in script
+    assert script.count("sha256sum -c -") == 2
+    assert PACKAGING_SHA256 in script and PACKAGING_WHEEL in script
     assert result == "12345"
     assert len(calls) == 1
     with pytest.raises(Blocked, match="approved cpus"):

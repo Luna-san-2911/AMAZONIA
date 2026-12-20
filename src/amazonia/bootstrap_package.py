@@ -23,6 +23,31 @@ SOURCE_URL = "https://github.com/Luna-san-2911/AMAZONIA.git"
 MAX_WHEEL_BYTES = 8_000_000
 REVISION_RE = re.compile(r"[0-9a-f]{40}\Z")
 WHEEL_NAME_RE = re.compile(r"amazonia_research-[A-Za-z0-9_.+-]+-py3-none-any\.whl\Z")
+PACKAGING_WHEEL = "packaging-26.4-py3-none-any.whl"
+PACKAGING_SHA256 = "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"
+PACKAGING_URL = ("https://files.pythonhosted.org/packages/ba/7b/"
+                 "5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/"
+                 + PACKAGING_WHEEL)
+
+
+def runtime_dependency(store: Store, revision: str) -> dict:
+    """Cache the hash-pinned pure Python runtime dependency on Home."""
+    import hashlib
+    from urllib.request import urlopen
+
+    path = store.root / "installation_bundles" / PACKAGING_SHA256 / PACKAGING_WHEEL
+    if path.is_symlink():
+        raise Blocked("Refuse symlinked runtime dependency wheel")
+    if not path.exists():
+        with urlopen(PACKAGING_URL, timeout=20) as response:
+            content = response.read(250_001)
+        if len(content) > 250_000 or hashlib.sha256(content).hexdigest() != PACKAGING_SHA256:
+            raise Blocked("Downloaded runtime dependency wheel differs from its pinned checksum")
+        atomic_bytes(path, content)
+    if not path.is_file() or checksum(path) != PACKAGING_SHA256:
+        raise Blocked("Cached runtime dependency wheel differs from its pinned checksum")
+    return {"revision": revision, "name": path.name, "path": str(path),
+            "sha256": PACKAGING_SHA256, "size_bytes": path.stat().st_size}
 
 
 def source_checkout(source_repo: str | None = None) -> str:
@@ -155,11 +180,12 @@ else:
             os.fsync(f.fileno())
         os.chmod(tmp, 0o600)
         os.replace(tmp, target)
-        dirfd = os.open(target.parent, os.O_RDONLY)
-        try:
-            os.fsync(dirfd)
-        finally:
-            os.close(dirfd)
+        if os.name != 'nt':
+            dirfd = os.open(target.parent, os.O_RDONLY)
+            try:
+                os.fsync(dirfd)
+            finally:
+                os.close(dirfd)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -168,11 +194,13 @@ print(json.dumps({'path': str(target), 'sha256': expected, 'size_bytes': limit})
 
 
 def staged_relative_path(bundle: dict) -> str:
-    """Only an AMAZONIA wheel under the approved, exact revision."""
+    """Only the release wheel or pinned runtime wheel under the approved revision."""
     from pathlib import PurePosixPath
+    name, sha256 = bundle.get("name", ""), bundle.get("sha256", "")
+    dependency = name == PACKAGING_WHEEL and sha256 == PACKAGING_SHA256
     if (not REVISION_RE.fullmatch(bundle.get("revision", ""))
-            or not WHEEL_NAME_RE.fullmatch(bundle.get("name", ""))
-            or not re.fullmatch(r"[a-f0-9]{64}", bundle.get("sha256", ""))):
+            or not (WHEEL_NAME_RE.fullmatch(name) or dependency)
+            or not re.fullmatch(r"[a-f0-9]{64}", sha256)):
         raise Blocked("Invalid pinned installation package identity")
     size = bundle.get("size_bytes")
     if type(size) is not int or not 0 < size <= MAX_WHEEL_BYTES:

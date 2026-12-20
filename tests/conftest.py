@@ -1,4 +1,5 @@
 """Deterministic mock environment; no SLURM or external services required."""
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -7,6 +8,11 @@ import pytest
 from amazonia.storage import Store
 from amazonia.models import Resources, Step, Campaign
 from amazonia.slurm import JobStatus
+
+
+def remote_path(path):
+    """A POSIX contract path rooted on the temporary fixture's drive."""
+    return "/" + "/".join(path.resolve().parts[1:])
 
 
 class FakeScheduler:
@@ -53,7 +59,7 @@ def runtime(tmp_path):
     store = Store(tmp_path / "state")
     scheduler = FakeScheduler()
     config = {"id": "testhost", "revision": "a" * 40, "roots": [str(root)],
-              "python": "/usr/bin/python3",
+              "python": sys.executable,
               "policy": {"max_active_steps": 8, "partitions": {"cpu": {"cpus": 8, "memory_mb": 32768,
                           "minutes": 120, "gpus": 0, "accounts": [""],
                           "qos": [""]}}}}
@@ -78,7 +84,7 @@ def campaign_factory(runtime):
                     outputs=["result.txt"] if outputs is None else outputs,
                     max_attempts=max_attempts, max_memory_mb=memory_cap)
         return Campaign(id=name, objective="Test approved objective", project="example",
-                        host="testhost", workspace=str(root / name) if workspace is None else workspace,
+                        host="testhost", workspace=remote_path(root / name) if workspace is None else workspace,
                         controller=Resources("cpu", 1, 100, 10), steps=[step],
                         max_cpu_minutes=cpu_budget, depends_on=depends or [])
     return build

@@ -150,6 +150,40 @@ def active_records(root):
             yield row
 
 
+# The verifier runs inside the new scope before it executes the job. A site can
+# expose systemd-run while withholding the CPU or memory controller.
+SCOPE_CHECK = r"""
+import os, sys
+from pathlib import Path
+
+cpus, memory = map(int, sys.argv[1:3])
+try:
+    relative = next(line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines()
+                    if line.startswith('0::/'))
+    root = Path('/sys/fs/cgroup') / relative.lstrip('/')
+    quota, period = (root / 'cpu.max').read_text().split()
+    if (not root.name.endswith('.scope') or int(quota) <= 0 or int(period) <= 0
+            or int(quota) > cpus * int(period)
+            or not 0 < int((root / 'memory.max').read_text()) <= memory
+            or int((root / 'memory.swap.max').read_text()) != 0):
+        raise ValueError('Incomplete cgroup limits')
+except (OSError, StopIteration, ValueError):
+    raise SystemExit('Cannot verify CPU, memory and swap limits in the systemd scope')
+if len(sys.argv) == 3:
+    print('AMAZONIA_CGROUP_LIMITS_VERIFIED')
+else:
+    os.execvp(sys.argv[3], sys.argv[3:])
+"""
+
+
+def scope_command(python, cpus, memory_mb, command=()):
+    memory = memory_mb * 1024**2
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect",
+            f"--property=CPUQuota={cpus * 100}%", f"--property=MemoryMax={memory}",
+            "--property=MemorySwapMax=0", python, "-I", "-c", SCOPE_CHECK,
+            str(cpus), str(memory), *command]
+
+
 # This file is staged separately so the bootstrap can launch before the wheel
 # exists. The worker writes its receipt even if the calling SSH session is gone.
 WORKER = r"""
@@ -199,7 +233,8 @@ code = 1
 try:
     with open(row["log"], "xb") as log:
         if not cancelled:
-            child = subprocess.Popen(["bash", str(directory / "command.sh")],
+            argv = row.get("scoped_command") or ["bash", str(directory / "command.sh")]
+            child = subprocess.Popen(argv,
                 cwd=row["cwd"], env=env, stdin=subprocess.DEVNULL, stdout=log,
                 stderr=subprocess.STDOUT, start_new_session=True)
             write("running.json", {"pgid": child.pid, "supervisor": os.getpid(),
@@ -241,7 +276,9 @@ write("exit.json", {"job_id": row["job_id"], "name": row["name"],
 """
 
 
-def submit(root, name, resources, cwd, script, log, gpu_devices):
+def submit(root, name, resources, cwd, script, log, gpu_devices, *, enforcement="advisory"):
+    if enforcement not in {"advisory", "systemd"}:
+        raise ValueError("Unknown tmux resource enforcement mode")
     jid = _id(name)
     directory = _directory(root, jid)
     directory.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -249,7 +286,10 @@ def submit(root, name, resources, cwd, script, log, gpu_devices):
     directory.mkdir(mode=0o700)
     row = {"job_id": jid, "name": name, "started_at": time.time(),
            "resources": resources, "cwd": str(cwd), "log": str(log),
-           "gpu_devices": gpu_devices}
+           "gpu_devices": gpu_devices, "resource_enforcement": enforcement}
+    if enforcement == "systemd":
+        row["scoped_command"] = scope_command(sys.executable, resources["cpus"], resources["memory_mb"],
+                                              ["bash", str(directory / "command.sh")])
     _write(directory / "intent.json", row)
     (directory / "command.sh").write_text(script, encoding="utf-8")
     (directory / "worker.py").write_text(WORKER, encoding="utf-8")
@@ -302,13 +342,15 @@ def main():
         print(json.dumps(status(sys.argv[2], sys.argv[3])))
     elif action == "bootstrap":
         root, name, raw_resources, cwd = sys.argv[2:]
+        resources = json.loads(raw_resources)
+        enforcement = resources.pop("resource_enforcement", "advisory")
         with admission_lock(root):
             if list(active_records(root)):
                 raise RuntimeError("Existing direct execution; reconcile before bootstrap")
             jid = _id(name)
             log = _directory(root, jid) / "bootstrap.log"
-            print(submit(root, name, json.loads(raw_resources), cwd,
-                         sys.stdin.read(), log, []))
+            print(submit(root, name, resources, cwd, sys.stdin.read(), log, [],
+                         enforcement=enforcement))
     else:
         raise ValueError("Unknown direct execution operation")
 

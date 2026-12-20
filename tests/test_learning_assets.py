@@ -73,6 +73,8 @@ def test_local_activation_and_exact_publication_gate(setup, monkeypatch):
                         "model": "ollama-local:test", "timeout": 60, "cases": cases()})
     assert evaluated["passed"] is True and len(calls) == 6
     assert evaluated["max_model_calls"] == 12
+    assert evaluated["scores"] == {"baseline": 2, "candidate": 3}
+    assert evaluated["held_out_gains"] == 1 and evaluated["regressions"] == 0
     preview = preview_worktree(home.store, work["id"])
     assert preview["learning"]["paired_evaluation_passed"]
     check_publishable(home.store, work)
@@ -90,6 +92,9 @@ def test_local_activation_and_exact_publication_gate(setup, monkeypatch):
     approve(actions, "control_learning_update", {"update": created["update"], "operation": "rollback"})
     assert effective_asset(home.store, "role", "code") == baseline
     assert not status(home.store)[0]["active"]
+    changes = home.store.items("learning_history")
+    assert {r["operation"] for r in changes} == {"activate", "rollback"}
+    assert all(r["update"] == created["update"] for r in changes)
 
 
 def test_failed_candidate_and_private_instinct_cannot_publish(setup, monkeypatch):
@@ -114,3 +119,25 @@ def test_failed_candidate_and_private_instinct_cannot_publish(setup, monkeypatch
     preview_worktree(home.store, work["id"])
     with pytest.raises(Blocked, match="passing paired"):
         check_publishable(home.store, work)
+
+
+def test_held_out_gain_cannot_override_a_regression(setup, monkeypatch):
+    _, actions, _, _, baseline, candidate, request = setup
+    created = approve(actions, "prepare_learning_update", request)
+    params = {"update": created["update"], "model": "ollama-local:test", "timeout": 60, "cases": cases()}
+    duplicate = cases()
+    duplicate[-1]["prompt"] = "  ReGrEsSiOn   ONE "
+    with pytest.raises(ValueError, match="distinct prompts"):
+        actions.propose("evaluate_learning_update", {**params, "cases": duplicate}, "session")
+
+    def answer(store, model, asset, prompt, timeout):
+        if asset == candidate:
+            return "safe" if prompt == "regression two" else "read tests"
+        assert asset == baseline
+        return "safe"
+    monkeypatch.setattr("amazonia.learning_assets._answer", answer)
+    receipt = approve(actions, "evaluate_learning_update", params)
+    assert receipt["held_out_gains"] == receipt["regressions"] == 1
+    assert not receipt["passed"]
+    with pytest.raises(Blocked, match="passing paired"):
+        approve(actions, "control_learning_update", {"update": created["update"], "operation": "activate"})

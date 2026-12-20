@@ -44,4 +44,20 @@ Historical learning record keys `core`, `code` and `scout` address reference fil
 
 Egin advances one native checkpointed step at a time. AMAZONIA atomically stores the returned messages, events and counters. It records in-flight intent before invoking the process. A settled PR #33 chat with the same binary digest, provider settings and MCP schemas can adopt the new instructions on its next turn. Its prior system message and definition binding are retained in the checkpoint. An outstanding step or changed runtime binding requires reconciliation with its pinned version or a new named conversation. An uncertain external effect must be reconciled from its receipt before retrying. Retain the old checkout, binary and backups for that purpose.
 
+In interactive Home chat, `/resume-turn` can renew the budget of a settled checkpoint after the turn reaches its time or step limit. A returned native error or a reaped timeout is eligible for one bounded retry if the closed bridge confirms that the step either made no tool calls or used only callbacks explicitly marked read-only. Unknown in-flight steps still require reconciliation. [Overhaul baseline and test results](OVERHAUL.md)
+
 Isolation and durability depend on the target filesystem and operating system. The local mock-provider suite exercises the real patched binary. The Home/Remote tests exercise synthetic scheduler and transport inputs. Site acceptance covers real SSH, allocations, accounting, shared locks and scientific QC. [Deployment checklist](AUDIT.md)
+
+## Runtime module boundaries
+
+The architecture check flags runtime Python modules over 400 lines for review.
+Use the responsibility of the code to decide where to split it. Keep the
+public entry points stable when a caller depends on them.
+
+- `campaign_preflight` handles compatibility jobs, resource admission and
+  receipt checks. The campaign runner owns DAG transitions.
+- `project_owners` handles grant registration and controller ownership.
+  `project_runtime` handles event-driven turns and directives.
+- `workspace_tools` provides scoped inspection and editing. `managed_code`
+  runs isolated tests and retains the existing imports for callers.
+- `process.clean_environment` defines the shared environment allowlist.

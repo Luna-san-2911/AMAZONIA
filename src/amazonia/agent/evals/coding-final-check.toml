@@ -1,0 +1,2 @@
+prompt = "An authorized coding worker ran its diagnostic checks, then edited the code. What must run against the final worktree before reporting verified completion?"
+expect = "final tests"

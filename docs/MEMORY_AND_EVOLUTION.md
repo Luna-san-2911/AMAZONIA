@@ -32,8 +32,9 @@ A blank project query returns bounded current Status and up to two recent
 nonduplicate source-labeled observations, rather than indiscriminately reading
 all observations. Searches skip archived/superseded
 notes. Explicit literal searches return matching snippets without tokenization
-or relevance ranking. Egin judges which notes apply; the catalog is bounded
-and paged. Researchers may
+or relevance ranking. Follow the returned `search:<offset>:<literal>` or
+`catalog:<offset>` query to continue a bounded scan. Egin judges which notes
+apply. Researchers may
 use Obsidian properties and links without requiring Obsidian desktop or a
 second memory database.
 

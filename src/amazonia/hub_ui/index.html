@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AMAZONIA Hub</title>
+  <link rel="stylesheet" href="/hub.css">
+  <script src="/hub.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div><strong>AMAZONIA</strong><span> / Hub</span></div>
+    <span id="connection" role="status">Connecting</span>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Home activity</h1>
+      <p id="updated">Waiting for the current Home state.</p>
+    </div>
+    <nav aria-label="Workspace">
+      <button data-view="overview" aria-pressed="true">Overview</button>
+      <button data-view="runs" aria-pressed="false">Runs</button>
+      <button data-view="evidence" aria-pressed="false">Evidence</button>
+    </nav>
+    <div class="grid" id="workspace">
+      <div class="stack" data-panel="overview">
+        <section aria-labelledby="activity-title">
+          <h2 id="activity-title">Activity</h2>
+          <ul id="activity" class="rows"></ul>
+        </section>
+        <section>
+          <h2>Models and context</h2>
+          <ul id="models" class="rows"></ul>
+        </section>
+      </div>
+      <aside data-panel="overview">
+        <section aria-labelledby="conversation-title">
+          <h2 id="conversation-title">Conversations</h2>
+          <ul id="sessions" class="rows"></ul>
+          <form id="steer">
+            <label for="session">Send a message for terminal review</label>
+            <select id="session" required aria-label="Conversation"></select>
+            <textarea id="message" rows="3" maxlength="4000" required aria-label="Message" placeholder="Describe the change in direction"></textarea>
+            <button id="queue" type="submit">Queue message</button>
+            <p id="steer-status" role="status"></p>
+          </form>
+        </section>
+        <section aria-labelledby="approval-title">
+          <h2 id="approval-title">Pending approvals</h2>
+          <ul id="approvals" class="rows"></ul>
+        </section>
+      </aside>
+      <section data-panel="runs" hidden>
+        <h2>Campaigns</h2>
+        <p>Last saved scheduler observation. Refreshing this page makes no SSH calls.</p>
+        <ul id="campaigns" class="rows"></ul>
+      </section>
+      <section data-panel="evidence" hidden class="wide">
+        <h2>Recorded outcomes</h2>
+        <p>Use /work with the proposal ID in the terminal to recheck current evidence.</p>
+        <ul id="outcomes" class="rows"></ul>
+      </section>
+      <section data-panel="runs" hidden aria-labelledby="project-title">
+        <h2 id="project-title">Remote projects</h2>
+        <ul id="projects" class="rows"></ul>
+        <h2>Saved SSH checks</h2>
+        <ul id="ssh_checks" class="rows"></ul>
+      </section>
+      <section data-panel="runs" hidden aria-labelledby="investigate-title">
+        <h2 id="investigate-title">Investigations</h2>
+        <ul id="investigations" class="rows"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

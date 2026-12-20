@@ -13,7 +13,14 @@ def test_passthrough_wrapper_is_rejected(tmp_path):
     wrapper.write_text("#!/bin/sh\ncd \"$1\"; shift; exec \"$@\"\n")
     wrapper.chmod(0o700)
     with pytest.raises(Blocked, match="file-isolation probe failed"):
-        inspect(str(wrapper))
+        import os
+        import sys
+        from amazonia.process import run
+
+        def passthrough(argv, **kwargs):
+            return run([sys.executable, *argv[3:]], **kwargs)
+
+        inspect(str(wrapper), runner=passthrough if os.name == "nt" else run)
 
 
 def test_mock_boundary_wrapper_passes_basic_filesystem_checks(tmp_path):

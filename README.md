@@ -48,11 +48,20 @@ Home coding workers use the same adapter. Remote Egin workers need the same endp
 | --- | --- |
 | `amazonia chat --session blueberry` | Resume a named conversation with its own checkpoint and project focus |
 | `amazonia chat --new-session` | Open another independent conversation |
+| `amazonia chat --plain` | Show Markdown replies and activity without color or animation |
 | `amazonia sessions` | List local conversations without calling a model |
 | `amazonia ssh` | Register an SSH key, select the Remote installation directory and review the compute-node installation |
-| `amazonia projects --refresh` | Reconcile authorized Remote owners and import their knowledge receipts |
+| `amazonia projects --refresh` | Authenticate saved SSH profiles, refresh authorized Remote owners, and import their knowledge receipts |
 
-Ask “What evidence supported our last blueberry analysis?” to recall project notes, or “Check why my approved cluster run stopped” to investigate a campaign. The terminal shows the scope and fingerprint before executing a new proposal. A campaign or project grant covers its authorized jobs and bounded retries.
+Ask “What evidence supported our last blueberry analysis?” to recall project notes, or “Check why my approved cluster run stopped” to investigate a campaign. Chat shows model waits and tool activity as they happen. Type `/help` for chat commands. The terminal shows the scope and fingerprint before executing a new proposal. A campaign or project grant covers its authorized jobs and bounded retries.
+
+Use `/ssh-connect <alias>` to check SSH and the registered Remote installation. If a check is interrupted, reopen the same chat session and use `/resume` after addressing the reported blocker. `/verification` shows the last verified stage, Remote revision evidence, and whether that SSH transport is connected now. `/work` shows the saved project, actions, and checkpoint state without a model call. Use `/work <proposal-id>` for an action's receipt or `/resume-turn` for a checkpointed model turn.
+
+Approved coding tasks can search, inspect and edit a scoped Git worktree. Set an `exploration_seconds` budget in the reviewed code task to let its worker choose diagnostic commands inside the verified local Docker sandbox. Final verification uses independent approved tests. [Overhaul baseline and continuation plan](docs/OVERHAUL.md)
+
+Run `amazonia hub` and open the loopback URL it prints to see saved conversations, approvals, investigations and Remote state. To send a queued browser message, review it in chat with `/hub-inbox`. Use `/resume-investigation <id>` to pick up an approved read-only worker batch. For project notes, `rank:<terms>` requests ranked lexical retrieval with Obsidian source paths.
+
+With the optional `artifacts` dependencies installed, `amazonia inspect-artifact <path> --preview` renders supported images and PDFs locally and reports reproducible visual evidence. Use `--page` and `--text` for a selected PDF page. For model-based visual interpretation, review the `visual_review` proposal to authorize the chosen endpoint to receive a reduced-resolution PNG of the exact approved file or page.
 
 ## Upgrade
 
@@ -68,6 +77,8 @@ amazonia setup
 A default reinstall preserves configured optional integrations. Rerun `amazonia install --with-evolution` to upgrade that environment. Home stores Egin checkpoints separately from the Obsidian vault. Existing cluster authorizations remain pinned to their original revision. Consult the deployment guide before changing a Remote.
 
 ## Development and deployment
+
+See [the R1 and R2 engineering review](docs/R1_R2.md) for verification receipts, coding recovery, Hub steering, structural checks and benchmark commands.
 
 The agent definition lives in `src/amazonia/agent/`. Add a skill directory with a description and a `SKILL.md` procedure. Home discovers it through the existing read-only skill capability. Site-specific scheduler accounting, shared filesystem durability, compute-node isolation and scientific acceptance require validation at each cluster.
 
@@ -96,6 +107,11 @@ advertise a usable SLURM environment. Direct execution requires a separate,
 explicitly approved project root, CPU/RAM/GPU ceilings and a concurrency limit.
 Managed HPC jobs continue to use SLURM; tmux is **not** a scheduler or a way to
 bypass an institution's job policies.
+
+Onboarding verifies whether the Linux user can enforce CPU and memory limits
+with cgroup v2. The installation review identifies either verified systemd
+limits or advisory capacity reservations. A systemd-backed job verifies its
+own scope limits before starting work.
 
 tmux keeps the approved Remote controller and individual scientific steps
 running across SSH disconnections. Each step has an immutable submission

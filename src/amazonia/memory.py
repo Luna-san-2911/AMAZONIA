@@ -1,7 +1,29 @@
 """Home Markdown knowledge and replay-safe import acknowledgements."""
+import os
+import stat
 from pathlib import Path, PurePosixPath
 from itertools import islice
+from .memory_index import RankedNotes, note_links
 from .storage import Store, ident, digest, atomic_bytes, Blocked, contained
+
+NOTE_SCAN_PAGE = 500
+
+
+def _note_candidates(base):
+    for directory, dirs, files in os.walk(base):
+        root = Path(directory)
+        eligible = []
+        for name in sorted(dirs):
+            if name.casefold() in {"archive", "archived"}:
+                continue
+            try:
+                info = (root / name).lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400:
+                eligible.append(name)
+        dirs[:] = eligible
+        yield from (root / name for name in sorted(files) if name.endswith(".md"))
 
 
 class Vault:
@@ -9,6 +31,7 @@ class Vault:
         self.root = root.expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.store = store
+        self._ranked_notes = RankedNotes()
 
     def note_path(self, relative: str | Path) -> Path:
         """Resolve a vault-relative path without following links between projects."""
@@ -93,10 +116,19 @@ class Vault:
         path:<vault-relative Markdown path> to inspect one source in detail.
         Search is scoped to the given project or the shared Knowledge folder.
         """
-        if not isinstance(query, str) or len(query) > 2000:
+        if not isinstance(query, str) or len(query) > 2020:
             raise ValueError("Provide a bounded memory query")
         if type(limit) is not int or not 100 <= limit <= 12000:
             raise ValueError("Invalid memory response limit")
+        if query.startswith("links:"):
+            return note_links(self, base, query.removeprefix("links:").strip(), _note_candidates(base), limit)
+        if query.startswith("rank:"):
+            terms = query.removeprefix("rank:").strip()
+            ranked = self._ranked_notes.search(self, base, _note_candidates(base), terms, limit)
+            if ranked is not None:
+                return ranked
+            return ("Ranked search unavailable. Literal matches follow.\n\n" +
+                    self._search(base, "search:0:" + terms[:2000], max(100, limit - 52)))[:limit]
         if query.startswith("path:"):
             name = query[5:].strip().replace("\\", "/")
             relative = PurePosixPath(name)
@@ -146,29 +178,39 @@ class Vault:
         catalog = query == "catalog" or query.startswith("catalog:")
         offset = 0
         if query.startswith("catalog:"):
-            page = query[len("catalog:"):]
+            page = query.removeprefix("catalog:")
+        elif query.startswith("search:"):
+            page, _, query = query.removeprefix("search:").partition(":")
+            if not query.strip():
+                raise ValueError("Provide literal text for the search page")
+        else:
+            page = "0"
+        if len(query) > 2000:
+            raise ValueError("Provide a bounded memory query")
+        if page != "0":
             if not page.isascii() or not page.isdecimal() or len(page) > 6:
-                raise ValueError("Expected a nonnegative catalog offset")
+                raise ValueError("Expected a nonnegative memory page offset")
             offset = int(page)
         literal = query.strip().casefold()
         results = []
-        seen = 0
         next_offset = None
-        for path in sorted(islice(base.rglob("*.md"), 500)):
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > 200_000:
+        candidates = islice(_note_candidates(base), offset, offset + NOTE_SCAN_PAGE + 1)
+        for index, path in enumerate(candidates, start=offset):
+            if index == offset + NOTE_SCAN_PAGE:
+                next_offset = index
+                break
+            try:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 200_000:
+                    continue
+                path = self.note_path(path.relative_to(self.root))
+                content = path.read_text(encoding="utf-8")
+            except FileNotFoundError:
                 continue
-            path = self.note_path(path.relative_to(self.root))
-            if any(part.lower() in {"archive", "archived"} for part in path.relative_to(base).parts):
-                continue
-            content = path.read_text(encoding="utf-8")
             front = content[:600].casefold()
             if "status: archived" in front or "status: superseded" in front:
                 continue
             label = path.relative_to(self.root).as_posix()
             if catalog:
-                if seen < offset:
-                    seen += 1
-                    continue
                 excerpt = content[:480]
             else:
                 # Literal search is a model-chosen lookup, not a relevance
@@ -180,29 +222,37 @@ class Vault:
                               if literal in line.casefold()), 0)
                 excerpt = "\n".join(lines[max(0, first - 1):first + 9])[:900]
             item = "Source: " + label + "\n" + excerpt
-            remaining = limit - sum(len(row) + 2 for row in results)
+            remaining = limit - sum(len(row) + 2 for row in results) - 64
+            if len(item) > remaining or (not catalog and len(results) >= 6):
+                next_offset = index
+                if not results:
+                    if remaining <= len("Source: ") + len(label):
+                        raise Blocked("Memory source path exceeds response budget")
+                    results.append(item[:remaining])
+                    next_offset += 1
+                break
+            results.append(item)
+        if next_offset is not None:
             if catalog:
-                remaining -= 76  # reserve continuation text
-                if len(item) > remaining:
-                    if not results:
-                        if remaining <= len("Source: ") + len(label):
-                            raise Blocked("Catalog source path exceeds response budget")
-                        results.append(item[:remaining])
-                        seen += 1
-                    next_offset = seen
-                    break
-                results.append(item)
-                seen += 1
+                results.append(f"Next page: query=catalog:{next_offset}")
             else:
-                if len(item) > remaining or len(results) >= 6:
-                    break
-                results.append(item)
-        if catalog:
-            if next_offset is not None:
-                results.append("Next page: query=catalog:" + str(next_offset))
-            else:
-                results.append("End of bounded catalog (up to 500 candidate notes).")
+                prefix = f"Next page: query=search:{next_offset}:"
+                results.append(prefix + (query if len(prefix) + len(query) <= 62 else "<same literal>"))
+        elif catalog:
+            results.append("End of catalog.")
         return "\n\n".join(results)[:limit]
+
+    def related_sources(self, project, query):
+        from .memory_relevance import terms
+        import json
+        try:
+            base = self.note_path(Path("Projects") / ident(project))
+            if not terms(query) or not base.is_dir():
+                return ""
+            names = self._ranked_notes.references(self, base, _note_candidates(base), query)
+            return json.dumps(names, ensure_ascii=False) if names else ""
+        except (Blocked, OSError, ValueError):
+            return ""
 
     def retrieve(self, project: str, query: str = "", limit: int = 12_000) -> str:
         """Read one project's evidence and notes, never another project's raw data."""

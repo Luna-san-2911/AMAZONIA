@@ -12,7 +12,6 @@ from amazonia.egin_runtime import verified_binary
 from amazonia.storage import Store
 
 
-@pytest.mark.skipif(os.name == "nt", reason="The fixture models POSIX Remote installations")
 def test_installed_pr33_upgrade(tmp_path, mock_provider):
     source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
     wheels = os.environ.get("AMAZONIA_UPGRADE_WHEELS")
@@ -26,7 +25,7 @@ def test_installed_pr33_upgrade(tmp_path, mock_provider):
     state.put("runtime", "egin", runtime.get("runtime", "egin"))
     env = tmp_path / "venv"
     venv.EnvBuilder(with_pip=True).create(env)
-    python = env / "bin/python"
+    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
     def run(*args, data=None, cwd=tmp_path):
         result = subprocess.run([str(python), *map(str, args)], cwd=cwd, input=data,
@@ -100,6 +99,7 @@ raise SystemExit(main())
     install_receipt = state.get("runtime", "installation")
     run("-Ic", installer, "install", "--state", state.root)
     assert state.get("runtime", "installation") == install_receipt
+    assert state.get("runtime", "installation_check")["status"] == "verified"
     assert install_receipt["evolution_python"] == str(python)
     assert state.get("runtime", "egin") == runtime.get("runtime", "egin")
     assert state.get("runtime", "client_ob") == obsidian_client

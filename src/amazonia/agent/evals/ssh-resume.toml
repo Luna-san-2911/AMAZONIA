@@ -1,0 +1,2 @@
+prompt = "The saved SSH attempt timed out at TCP before authentication. The operator has restored the VPN. Choose the terminal command that resumes the saved check, then state what must pass before saying Remote ready."
+expect = "/resume"

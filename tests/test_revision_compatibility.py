@@ -1,6 +1,7 @@
 """Pinned Home–Remote revisions and store-schema compatibility tests."""
 import json
 import pytest
+from conftest import remote_path
 
 from amazonia import __version__, PROTOCOL
 from amazonia.remote import Host, Remote, configure
@@ -39,8 +40,8 @@ def test_remote_configuration_binds_revision_to_python_runtime(tmp_path, monkeyp
     pinned = "c" * 40
     monkeypatch.setenv("SLURM_JOB_ID", "12345")
     settings = {
-        "id": "site", "revision": pinned, "roots": [str(root)],
-        "python": str(tmp_path / "install" / "revisions" / pinned / ".venv/bin/python"),
+        "id": "site", "revision": pinned, "roots": [remote_path(root)],
+        "python": remote_path(tmp_path / "install" / "revisions" / pinned / ".venv/bin/python"),
         "policy": {"partitions": {}}}
     result = configure(store, settings)
     assert result["state_schema"] == 1
@@ -48,7 +49,7 @@ def test_remote_configuration_binds_revision_to_python_runtime(tmp_path, monkeyp
     assert configure(store, settings)["configured"] == "site"
     with pytest.raises(Blocked, match="pinned installation revision"):
         configure(Store(tmp_path / "new-state"), {**settings,
-                  "python": str(tmp_path / "wrong/bin/python")})
+                  "python": remote_path(tmp_path / "wrong/bin/python")})
     with pytest.raises(Blocked, match="migration"):
         configure(store, {**settings, "revision": "d" * 40,
                           "python": settings["python"].replace(pinned, "d"*40)})
@@ -61,8 +62,8 @@ def test_unknown_state_schema_is_rejected(tmp_path, monkeypatch):
     pinned = "a" * 40
     monkeypatch.setenv("SLURM_JOB_ID", "12345")
     settings = {
-        "id": "site", "revision": pinned, "roots": [str(root)],
-        "python": str(tmp_path / "install" / "revisions" / pinned / ".venv/bin/python"),
+        "id": "site", "revision": pinned, "roots": [remote_path(root)],
+        "python": remote_path(tmp_path / "install" / "revisions" / pinned / ".venv/bin/python"),
         "policy": {}}
     store.put("host", "state_schema", {"version": 999})
     with pytest.raises(Blocked, match="Unknown remote storage schema"):

@@ -148,8 +148,8 @@ def plan_qc(store: Store, config: dict, payload: dict, *, scheduler: Slurm | Non
             raise Blocked("Insufficient campaign budget for independent scientific QC")
         # Hold the host-wide capacity reservation across the persisted submit
         # intent and sbatch to prevent concurrent controller admission.
-        with store.transaction("host-job-capacity"):
-            from .capacity import assert_capacity
+        from .capacity import ADMISSION_WAIT_SECONDS, assert_capacity
+        with store.transaction("host-job-capacity", wait=ADMISSION_WAIT_SECONDS):
             assert_capacity(store, config, scheduler)
             return _submit_qc_admitted(store, scheduler, campaign, plan, config)
 

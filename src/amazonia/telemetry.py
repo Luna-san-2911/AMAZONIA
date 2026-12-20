@@ -4,15 +4,14 @@ A source for future Agent Lake/Engine export; it is not a native connected
 service, not an instruction channel, and never stores raw prompts or reads.
 """
 from __future__ import annotations
-import json
 import math
 import time
 from pathlib import Path
-from .storage import Blocked, Store, atomic_bytes, canonical, digest, ident, write_json
+from .storage import Blocked, Store, atomic_bytes, canonical, digest, ident
 
 ALLOWED = {"campaign_state", "action_outcome", "code_task", "evolution",
            "host_status", "memory_sync", "scientific_qc", "research_search",
-           "egin_turn"}
+           "egin_turn", "code_preflight", "task_transition", "recovery"}
 
 
 def append_event(store: Store, kind: str, subject: str, *, status: str,

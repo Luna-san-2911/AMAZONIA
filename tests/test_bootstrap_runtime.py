@@ -45,7 +45,12 @@ def test_preserve_unsupported_existing_environment(tmp_path):
 def test_symlinked_environment_rejected(tmp_path):
     other = tmp_path / "outside"
     other.mkdir()
-    (tmp_path / ".amazonia-home").symlink_to(other, target_is_directory=True)
+    try:
+        (tmp_path / ".amazonia-home").symlink_to(other, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows runner does not have permission to create symlinks")
     with pytest.raises(bootstrap.BootstrapError, match="symlink"):
         bootstrap.environment_target(tmp_path, (3, 12))
 
@@ -127,6 +132,7 @@ def test_explicit_windows_provisioning_after_binary_failure(tmp_path, monkeypatc
     monkeypatch.setattr(bootstrap, "os", SimpleNamespace(name="nt"))
     found = {(3, 14): "python314"}
     created = {}
+    initial_python = bootstrap.python_in(tmp_path.resolve() / ".amazonia-home")
     def provision(version):
         assert version == (3, 12)
         found[version] = "python312"
@@ -135,7 +141,7 @@ def test_explicit_windows_provisioning_after_binary_failure(tmp_path, monkeypatc
             path = Path(argv[-1])
             path.mkdir()
             created[path.name] = (3, 12) if "312" in path.name else (3, 14)
-        if "--dry-run" in argv and ".amazonia-home" in str(argv[0]) and "312" not in str(argv[0]):
+        if "--dry-run" in argv and Path(argv[0]) == initial_python:
             return SimpleNamespace(returncode=1)
         return SimpleNamespace(returncode=0)
     result = bootstrap.run_bootstrap(

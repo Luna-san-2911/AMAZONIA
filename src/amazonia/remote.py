@@ -6,34 +6,23 @@ persisted, approved contracts and explicit accounting evidence.
 """
 from __future__ import annotations
 
-import os
 import re
 import time
 from dataclasses import asdict
 from pathlib import Path
 
 from . import PROTOCOL
-from .campaign import Runner, approve, load_contract, controller
+from .campaign_owners import launch, ensure_successor, reconcile_owner
+from .remote_config import config_for
+from .campaign import controller
+from .campaign_contracts import approve, load_contract
 from .discovery import compute_only, refresh
 from .memory import acknowledge
 from .models import Campaign, Resources
-from .slurm import Slurm, job_id, write_script
+from .slurm import Slurm
 from .execution import scheduler_for, direct, identity
-from .storage import Blocked, Store, digest, ident, read_json
+from .storage import Blocked, Store, digest, ident
 from .remote_transport import Host, Remote, absolute_posix, ssh
-
-
-def config_for(store: Store) -> dict:
-    config = store.get("host", "config")
-    if not config:
-        raise Blocked("Remote installation not configured")
-    revision = config.get("revision", "")
-    schema = store.get("host", "state_schema")
-    if (not re.fullmatch(r"[0-9a-f]{40}", revision)
-            or not isinstance(schema, dict) or schema.get("version") != 1
-            or schema.get("installed_revision") != revision):
-        raise Blocked("Unverified remote Git revision/state schema; migration required")
-    return config
 
 
 def configure(store: Store, config: dict):
@@ -48,7 +37,7 @@ def configure(store: Store, config: dict):
             ident(config["headquarters_id"])
         if not re.fullmatch(r"[0-9a-f]{40}", config.get("revision", "")):
             raise Blocked("Remote Git revision must be pinned at installation")
-        expected_python = str(Path(config["python"]))
+        expected_python = absolute_posix(config["python"])
         if "/revisions/" + config["revision"] + "/.venv/" not in expected_python:
             raise Blocked("Configured executable must belong to the pinned installation revision")
         schema = store.get("host", "state_schema")
@@ -65,169 +54,6 @@ def configure(store: Store, config: dict):
                                               "installed_revision": config["revision"]})
     return {"configured": config["id"], "revision": config["revision"], "state_schema": 1}
 
-
-def launch(store: Store, campaign_id: str, *, scheduler: Slurm | None = None):
-    """Record one controller intent, reconcile it after ambiguous responses.
-
-    Subsequent controllers can resume only after a confirmed terminal owner.
-    No automatic deletion of stale controller locks or scheduler retries.
-    """
-    scheduler = scheduler or scheduler_for(store)
-    config = config_for(store)
-    c = load_contract(store, campaign_id)
-    if c.host != config["id"]:
-        raise Blocked("Campaign assigned to a different host")
-    with store.transaction("launch-" + digest(c.id)[:24]):
-        rec = store.get("controllers", c.id, {"attempts": []})
-        if rec["attempts"]:
-            old = rec["attempts"][-1]
-            if not old.get("job_id"):
-                jid = scheduler.find_submission(old["name"], old["started_at"])
-                if not jid:
-                    raise Blocked("Previous controller submission is unresolved")
-                old["job_id"] = jid
-                store.put("controllers", c.id, rec)
-            status = scheduler.status(old["job_id"])
-            if not status.terminal:
-                return {"job_id": old["job_id"], "state": status.state, "existing": True}
-            if (store.root / "owners" / c.id).exists():
-                reconcile_owner(store, c.id, scheduler=scheduler)
-            if store.get("states", c.id, {}).get("status") in {"technical_complete", "failed", "cancelled"}:
-                return {"job_id": old["job_id"], "state": "finished", "existing": True}
-        profile = store.get("host", "profile")
-        if not profile:
-            raise Blocked("Run cluster discovery first")
-        resources = c.controller
-        scheduler.validate(resources, profile["scheduler"], config["policy"])
-        # Conservatively account for every requested controller allocation.
-        spent_cpu, spent_gpu = Runner(store, c, config, scheduler).spend()
-        qc_cpu, qc_gpu = Runner(store, c, config, scheduler).qc_reserved()
-        if (spent_cpu + resources.cpus*resources.minutes + qc_cpu > c.max_cpu_minutes or
-                spent_gpu + resources.gpus*resources.minutes + qc_gpu > c.max_gpu_minutes):
-            raise Blocked("Insufficient approved budget for controller allocation")
-        n = len(rec["attempts"]) + 1
-        work = store.root / "controller_scripts" / c.id / f"{n:04d}"
-        work.mkdir(parents=True, exist_ok=False)
-        script = work / "controller.sh"
-        write_script(script, [config["python"], "-m", "amazonia.cli",
-                              "_controller", "--state", str(store.root),
-                              "--campaign", c.id])
-        a = {"number": n, "name": "azc-" + digest([c.fingerprint, n])[:28],
-             "started_at": time.time(), "resources": asdict(resources), "job_id": None}
-        rec["attempts"].append(a)
-        store.put("controllers", c.id, rec)
-        a["job_id"] = scheduler.submit(name=a["name"], resources=resources, cwd=work,
-                                      script=script, log=work / "controller.log",
-                                      profile=profile["scheduler"], policy=config["policy"])
-        store.put("controllers", c.id, rec)
-        return {"job_id": a["job_id"], "state": "submitted", "existing": False}
-
-
-
-def ensure_successor(store: Store, campaign_id: str, current_jid: str,
-                     *, scheduler: Slurm | None = None) -> dict:
-    """Provision at most one afterany controller successor per predecessor.
-
-    A successor is submitted early, before significant analysis work, so a
-    killed controller does not rely on a finalizer to restart its campaign.
-    Each new controller provisions its next successor within the approved
-    worst-case budget. Every intent is persisted before sbatch; uncertainty
-    blocks instead of duplicating jobs.
-    """
-    scheduler = scheduler or scheduler_for(store)
-    jid = job_id(current_jid)
-    config = config_for(store)
-    if direct(store, config):
-        return {"successor": None, "reason": "persistent_direct_controller"}
-    c = load_contract(store, campaign_id)
-    if c.host != config["id"]:
-        raise Blocked("Wrong campaign host")
-    with store.transaction("launch-" + digest(c.id)[:24]):
-        rec = store.get("controllers", c.id, {"attempts": []})
-        attempts = rec["attempts"]
-        parent_index = next((i for i, a in enumerate(attempts)
-                             if a.get("job_id") == jid), None)
-        if parent_index is None:
-            raise Blocked("Controller job is not registered to this campaign")
-        if parent_index < len(attempts) - 1:
-            child = attempts[parent_index + 1]
-            if not child.get("job_id"):
-                found = scheduler.find_submission(child["name"], child["started_at"])
-                if not found:
-                    raise Blocked("Successor submission unresolved")
-                child["job_id"] = found
-                store.put("controllers", c.id, rec)
-            return {"successor": child["job_id"], "existing": True}
-        current = store.get("states", c.id, {})
-        if current.get("status") in {"technical_complete", "failed", "cancelled",
-                                     "blocked", "paused"}:
-            return {"successor": None, "reason": "campaign finished"}
-        allocated = Runner(store, c, config, scheduler).spend()
-        cpu, gpu = allocated
-        res = c.controller
-        qc_cpu, qc_gpu = Runner(store, c, config, scheduler).qc_reserved()
-        if (cpu + res.cpus * res.minutes + qc_cpu > c.max_cpu_minutes
-            or gpu + res.gpus * res.minutes + qc_gpu > c.max_gpu_minutes):
-            return {"successor": None, "reason": "approved controller budget exhausted"}
-        profile = store.get("host", "profile")
-        if not profile:
-            raise Blocked("No verified infrastructure profile")
-        scheduler.validate(res, profile["scheduler"], config["policy"])
-        n = len(attempts) + 1
-        work = store.root / "controller_scripts" / c.id / f"{n:04d}"
-        work.mkdir(parents=True, exist_ok=False)
-        script = work / "controller.sh"
-        write_script(script, [config["python"], "-m", "amazonia.cli",
-                              "_controller", "--state", str(store.root),
-                              "--campaign", c.id])
-        attempt = {"number": n, "name": "azc-" + digest([c.fingerprint, n])[:28],
-                   "started_at": time.time(), "resources": asdict(res),
-                   "job_id": None, "depends_afterany": jid}
-        attempts.append(attempt)
-        store.put("controllers", c.id, rec)
-        # Missing response or transport failure must be resolved from scheduler.
-        attempt["job_id"] = scheduler.submit(
-            name=attempt["name"], resources=res, cwd=work,
-            script=script, log=work / "controller.log",
-            profile=profile["scheduler"], policy=config["policy"],
-            dependency=jid)
-        store.put("controllers", c.id, rec)
-        return {"successor": attempt["job_id"], "existing": False}
-
-
-def reconcile_owner(store: Store, campaign_id: str,
-                    *, scheduler: Slurm | None = None) -> bool:
-    """Reclaim only a *confirmed terminal* previous controller's lock.
-
-    Never infer the absence of a job from PID, timestamp or unavailable sacct.
-    The journal lock must be supported by the configured shared filesystem.
-    """
-    scheduler = scheduler or scheduler_for(store)
-    owner_dir = store.root / "owners" / ident(campaign_id)
-    if not owner_dir.exists():
-        return False
-    with store.transaction("owner-recovery-" + digest(campaign_id)[:20]):
-        if not owner_dir.exists():
-            return False
-        owner = read_json(owner_dir / "owner.json")
-        if not isinstance(owner, dict):
-            raise Blocked("Incomplete owner receipt: manual reconciliation required")
-        previous = owner.get("tmux_job_id" if direct(store) else "slurm_job_id")
-        if not previous:
-            raise Blocked("Owner receipt has no verified execution ID; manual reconciliation required")
-        previous = job_id(previous)
-        known = store.get("controllers", campaign_id, {"attempts": []})["attempts"]
-        if not any(a.get("job_id") == previous for a in known):
-            raise Blocked("Owner job is not a registered controller")
-        status = scheduler.status(previous)
-        if not status.terminal:
-            raise Blocked("Owner is active or scheduler evidence is unavailable")
-        # The prior process has ended; no automatic takeover based on time.
-        (owner_dir / "owner.json").unlink()
-        owner_dir.rmdir()
-        from .storage import fsync_dir
-        fsync_dir(owner_dir.parent)
-        return True
 
 def summary(store: Store, *, scheduler: Slurm | None = None):
     scheduler = scheduler or scheduler_for(store)
@@ -279,6 +105,76 @@ def summary(store: Store, *, scheduler: Slurm | None = None):
                        "active_steps": sum(s["status"] in {"active", "preflight_active"} for s in state["steps"].values())})
     return {"host": config["id"], "observed_at": time.time(), "campaigns": result,
             "profile_observed_at": store.get("host", "profile", {}).get("observed_at")}
+
+
+def _accept_campaign(store, p, config, scheduler):
+    cid = ident(p["id"])
+    c = load_contract(store, cid)
+    if c.fingerprint != p["fingerprint"]:
+        raise Blocked("Scientific acceptance contract mismatch")
+    evidence = p["evidence"]
+    if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 40000:
+        raise ValueError("Explicit scientific review evidence required")
+    from .registry import Registry
+    registry = Registry(store, config["roots"])
+    with store.transaction("acceptances"):
+        state = store.get("states", cid)
+        if not state or state["status"] != "technical_complete":
+            raise Blocked("Campaign has not technically completed")
+        # No large-file access or scientific assessment on the login node.
+        # These expensive checks execute only in a registered QC allocation.
+        receipt = store.get("qc_receipts", cid)
+        plan = store.get("qc_plans", cid)
+        qc_job = store.get("qc_jobs", cid)
+        if not receipt or not plan or not qc_job or not receipt.get("passed"):
+            raise Blocked("Approved independent scientific QC must pass before acceptance")
+        quality_state = scheduler.status(qc_job["job_id"])
+        if not quality_state.success:
+            raise Blocked("QC scheduler job must be confirmed COMPLETED with exit code 0 before acceptance")
+        from .scientific_qc import QCPlan
+        approved_qc = QCPlan.load(plan)
+        expected_metrics = {item.metric: item for item in approved_qc.criteria}
+        observed_metrics = receipt.get("metrics", {})
+        if (receipt["fingerprint"] != c.fingerprint
+                or approved_qc.fingerprint != c.fingerprint
+                or receipt["plan_sha256"] != digest(plan)
+                or receipt["job_id"] != qc_job.get("job_id")
+                or not expected_metrics
+                or set(observed_metrics) != set(expected_metrics)):
+            raise Blocked("Scientific QC receipt is unverified or inconsistent")
+        for name, approved in expected_metrics.items():
+            observed = observed_metrics[name]
+            value = observed.get("value")
+            if (type(value) not in (int, float)
+                or not __import__("math").isfinite(value)
+                or observed.get("operator") != approved.operator
+                or observed.get("threshold") != approved.threshold
+                or observed.get("passed") is not True):
+                raise Blocked("Scientific QC thresholds or measured evidence have changed")
+            condition = (value >= approved.threshold if approved.operator == "min" else
+                         value <= approved.threshold if approved.operator == "max" else
+                         value == approved.threshold)
+            if not condition:
+                raise Blocked("Scientific QC evidence does not meet the approved threshold")
+        expected = {art["id"]: art["sha256"] for art in state["artifacts"]}
+        if not expected or receipt["artifacts"] != expected:
+            raise Blocked("QC was not performed on these exact campaign outputs")
+        if any(not store.get("artifacts", key)
+               or store.get("artifacts", key)["sha256"] != value
+               for key, value in expected.items()):
+            raise Blocked("Published artifact registry has changed since QC")
+        artifacts = sorted(expected)
+        old = store.get("acceptances", cid)
+        record = {"campaign": cid, "fingerprint": c.fingerprint,
+                  "evidence": evidence, "artifacts": sorted(artifacts),
+                  "qc_receipt_sha256": digest(receipt)}
+        if old:
+            if {k: old[k] for k in record} != record:
+                raise Blocked("Acceptance already recorded; preserve original")
+            return old
+        record["accepted_at"] = time.time()
+        store.put("acceptances", cid, record)
+    return record
 
 
 def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
@@ -344,7 +240,8 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         raise Blocked("Refuse to register the entire authorized storage root as a project")
     if op == "campaign":
         cid = ident(p["id"])
-        return {"contract": store.get("contracts", cid),
+        from .outcomes import campaign_record
+        return {"contract": store.get("contracts", cid), "verification": campaign_record(store, cid),
                 "state": store.get("states", cid),
                 "controllers": store.get("controllers", cid)}
     if op == "submit":
@@ -362,6 +259,11 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
                      if direct(store, config)
                      else ensure_successor(store, c.id, launched["job_id"], scheduler=scheduler))
         return {**launched, **successor}
+    if op == "supervise_campaign":
+        cid = ident(p["id"])
+        if not isinstance(p.get("fingerprint"), str):
+            raise Blocked("Missing approved campaign fingerprint")
+        return launch(store, cid, scheduler=scheduler, recovery=p["fingerprint"])
     if op == "resume":
         cid = ident(p["id"])
         scheduler = scheduler or scheduler_for(store)
@@ -399,74 +301,7 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return {"campaign": cid, "job": job, "receipt": store.get("qc_receipts", cid),
                 "scheduler_status": state}
     if op == "accept":
-        cid = ident(p["id"])
-        c = load_contract(store, cid)
-        if c.fingerprint != p["fingerprint"]:
-            raise Blocked("Scientific acceptance contract mismatch")
-        evidence = p["evidence"]
-        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 40000:
-            raise ValueError("Explicit scientific review evidence required")
-        from .registry import Registry
-        from .storage import checksum
-        registry = Registry(store, config["roots"])
-        with store.transaction("acceptances"):
-            state = store.get("states", cid)
-            if not state or state["status"] != "technical_complete":
-                raise Blocked("Campaign has not technically completed")
-            # No large-file access or scientific assessment on the login node.
-            # These expensive checks execute only in a registered QC allocation.
-            receipt = store.get("qc_receipts", cid)
-            plan = store.get("qc_plans", cid)
-            qc_job = store.get("qc_jobs", cid)
-            if not receipt or not plan or not qc_job or not receipt.get("passed"):
-                raise Blocked("Approved independent scientific QC must pass before acceptance")
-            quality_state = scheduler.status(qc_job["job_id"])
-            if not quality_state.success:
-                raise Blocked("QC scheduler job must be confirmed COMPLETED with exit code 0 before acceptance")
-            from .scientific_qc import QCPlan
-            approved_qc = QCPlan.load(plan)
-            expected_metrics = {item.metric: item for item in approved_qc.criteria}
-            observed_metrics = receipt.get("metrics", {})
-            if (receipt["fingerprint"] != c.fingerprint
-                    or approved_qc.fingerprint != c.fingerprint
-                    or receipt["plan_sha256"] != digest(plan)
-                    or receipt["job_id"] != qc_job.get("job_id")
-                    or not expected_metrics
-                    or set(observed_metrics) != set(expected_metrics)):
-                raise Blocked("Scientific QC receipt is unverified or inconsistent")
-            for name, approved in expected_metrics.items():
-                observed = observed_metrics[name]
-                value = observed.get("value")
-                if (type(value) not in (int, float)
-                    or not __import__("math").isfinite(value)
-                    or observed.get("operator") != approved.operator
-                    or observed.get("threshold") != approved.threshold
-                    or observed.get("passed") is not True):
-                    raise Blocked("Scientific QC thresholds or measured evidence have changed")
-                condition = (value >= approved.threshold if approved.operator == "min" else
-                             value <= approved.threshold if approved.operator == "max" else
-                             value == approved.threshold)
-                if not condition:
-                    raise Blocked("Scientific QC evidence does not meet the approved threshold")
-            expected = {art["id"]: art["sha256"] for art in state["artifacts"]}
-            if not expected or receipt["artifacts"] != expected:
-                raise Blocked("QC was not performed on these exact campaign outputs")
-            if any(not store.get("artifacts", key)
-                   or store.get("artifacts", key)["sha256"] != value
-                   for key, value in expected.items()):
-                raise Blocked("Published artifact registry has changed since QC")
-            artifacts = sorted(expected)
-            old = store.get("acceptances", cid)
-            record = {"campaign": cid, "fingerprint": c.fingerprint,
-                      "evidence": evidence, "artifacts": sorted(artifacts),
-                      "qc_receipt_sha256": digest(receipt)}
-            if old:
-                if {k: old[k] for k in record} != record:
-                    raise Blocked("Acceptance already recorded; preserve original")
-                return old
-            record["accepted_at"] = time.time()
-            store.put("acceptances", cid, record)
-        return record
+        return _accept_campaign(store, p, config, scheduler)
     if op == "knowledge":
         # Scope and size are enforced by the Remote, not only by the Home
         # caller. Importing a batch never grants access to other projects.

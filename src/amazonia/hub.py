@@ -1,0 +1,169 @@
+"""A local, authenticated projection of Home state and a reviewable steering inbox."""
+from __future__ import annotations
+
+from hmac import compare_digest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+import json
+from secrets import token_urlsafe
+from time import time
+from uuid import uuid4
+
+from .session_registry import list_sessions
+from .supervision import campaigns, outcomes, session_metrics
+from .storage import Blocked, ident, local_lock
+from .telemetry import recent_activity
+
+
+def _fields(row, keys):
+    return {key: row[key] for key in keys if key in row}
+
+
+def snapshot(store):
+    sessions = list_sessions(store)[:30]
+    approvals = sorted(store.items("proposals"), key=lambda row: row["created_at"], reverse=True)
+    batches = sorted(store.items("investigation_batches"), key=lambda row: row["observed_at"], reverse=True)
+    checks = sorted(store.items("ssh_verification"), key=lambda row: row["observed_at"], reverse=True)
+    activity = recent_activity(store, limit=15)
+    return {
+        "observed_at": time(),
+        "campaigns": campaigns(store),
+        "outcomes": outcomes(approvals),
+        "models": [session_metrics(store, row) for row in sessions],
+        "sessions": [{**_fields(row, ("id", "active", "checkpoint_status", "task_phase", "project_focus")),
+                      "steering_pending": bool(store.get("hub_steering", row["id"], {}).get("pending"))}
+                     for row in sessions],
+        "approvals": [_fields(row, ("id", "action", "session")) for row in approvals
+                      if row["status"] == "pending"][:25],
+        "projects": [_fields(row, ("id", "host", "status"))
+                     for row in store.items("autonomous_home_projects")][:25],
+        "ssh_checks": [_fields(row, ("alias", "status", "stage", "reason", "observed_at")) for row in checks[:12]],
+        "investigations": [{**_fields(row, ("project", "status", "observed_at")),
+                            "tasks": {name: task["status"] for name, task in row["tasks"].items()}}
+                           for row in batches[:12]],
+        "activity": activity["events"],
+        "audit_warnings": len(activity["warnings"]),
+    }
+
+
+def _inbox_lock(store, session):
+    return local_lock(store.root / "hub_inbox_locks" / (ident(session) + ".lock"),
+                      "The conversation inbox is busy")
+
+
+def queue_steering(store, session, text):
+    session = ident(session)
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 4000 or "\0" in text:
+        raise ValueError("Enter a steering message of up to 4,000 characters")
+    if store.get("interactive_sessions", session) is None:
+        raise Blocked("Unknown conversation")
+    with _inbox_lock(store, session):
+        if store.get("hub_steering", session, {}).get("pending"):
+            raise Blocked("This conversation already has a message to review in the terminal")
+        message = {"id": uuid4().hex, "text": text.strip(), "observed_at": time(), "pending": True}
+        store.put("hub_steering", session, message)
+        return {"status": "queued_for_terminal_review"}
+
+
+def take_steering(store, session, message_id):
+    with _inbox_lock(store, session):
+        message = store.get("hub_steering", session, {})
+        if not message.get("pending") or message.get("id") != message_id:
+            raise Blocked("The queued message changed; review it again")
+        store.put("hub_steering", session, {"id": message_id, "pending": False, "observed_at": time()})
+        return message["text"]
+
+
+_ASSETS = {"/": ("index.html", "text/html"), "/hub.css": ("hub.css", "text/css"),
+           "/hub.js": ("hub.js", "text/javascript")}
+
+
+def create_server(store, port=0, token=None):
+    token = token or token_urlsafe(32)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def setup(self):
+            self.request.settimeout(6)
+            super().setup()
+
+        def _send(self, status, body, content="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", content + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
+                             "style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status, value):
+            self._send(status, json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
+        def _local(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                self._json(403, {"error": "Invalid local Hub address"})
+                return False
+            return True
+
+        def _authorized(self):
+            provided = self.headers.get("Authorization", "").encode("utf-8")
+            if not compare_digest(provided, ("Bearer " + token).encode("ascii")):
+                self._json(401, {"error": "Open the access URL printed by amazonia hub"})
+                return False
+            return True
+
+        def do_GET(self):
+            if not self._local():
+                return
+            if self.path in _ASSETS:
+                asset, mime = _ASSETS[self.path]
+                self._send(200, files("amazonia").joinpath("hub_ui", asset).read_bytes(), mime)
+            elif self.path == "/api/state":
+                if self._authorized():
+                    try:
+                        self._json(200, snapshot(store))
+                    except (Blocked, OSError, ValueError, KeyError):
+                        self._json(503, {"error": "Home state is temporarily unavailable"})
+            else:
+                self._json(404, {"error": "Unknown Hub resource"})
+
+        def do_POST(self):
+            if not self._local() or not self._authorized():
+                return
+            if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
+                self._json(403, {"error": "Steering requests must originate in this Hub"})
+                return
+            if self.path != "/api/steer":
+                self._json(404, {"error": "Unknown Hub action"})
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 20_000:
+                    raise ValueError("Invalid steering request size")
+                data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict) or set(data) != {"session", "text"}:
+                    raise ValueError("Invalid steering request")
+                self._json(202, queue_steering(store, data["session"], data["text"]))
+            except Blocked as exc:
+                self._json(409, {"error": str(exc)})
+            except (ValueError, OSError):
+                self._json(400, {"error": "Invalid steering request"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return server, f"http://127.0.0.1:{server.server_port}/#{token}"
+
+
+def serve(store, port):
+    server, url = create_server(store, port)
+    with server:
+        # Each launch has a fresh key. URL fragments stay on the browser side.
+        print(f"AMAZONIA Hub · {url}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            return 0

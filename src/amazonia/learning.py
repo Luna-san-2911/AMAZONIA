@@ -9,6 +9,7 @@ import re
 import time
 from pathlib import Path
 
+from .memory_relevance import rank_guidance
 from .storage import Blocked, Store, digest, ident
 
 ROLES = {"all", "core", "code", "scout"}
@@ -19,7 +20,7 @@ def _scope(store, project, role):
     if role not in ROLES:
         raise ValueError("Unknown learning role")
     if project:
-        from .project_memory import _projects
+        from .project_context import _projects
         if ident(project) not in _projects(store):
             raise Blocked("Learning requires a known project")
     elif project != "":
@@ -160,6 +161,9 @@ def scoped_instincts(store, project="", role="all", query="", *, limit=8, active
     if not isinstance(query, str) or len(query) > 100000:
         raise ValueError("Invalid learning retrieval query")
     rows = _eligible_instincts(store, project, role, active_only)
+    if query.startswith("rank:"):
+        return [r for r in rank_guidance([r for r in rows if r["active"]], query[5:], project)
+                if r["relevant"]][:limit]
     if query.startswith("id:"):
         selected = ident(query[3:])
         return [row for row in rows if row["id"] == selected]
@@ -174,8 +178,8 @@ def scoped_instincts(store, project="", role="all", query="", *, limit=8, active
 
 def guidance(store, role, project, query, *, limit=2400):
     """Advisory context only; the model decides which lessons apply."""
-    from .skills import effective_asset
-    from .project_memory import _projects
+    from .skill_assets import effective_asset
+    from .project_context import _projects
     if project and ident(project) not in _projects(store):
         project = ""
     role_text = effective_asset(store, "role", role)
@@ -194,17 +198,26 @@ def guidance(store, role, project, query, *, limit=2400):
         if opportunities:
             rows.append("Verified learning evidence is available; inspect the learning view if relevant.")
     eligible = _eligible_instincts(store, project, role, active_only=True)
+    ranked = rank_guidance(eligible, query, project)
+    conflicts = [r for r in ranked if r["conflict"]]
+    if conflicts:
+        rows.append("Conflicting guidance withheld. Review these IDs before use: " +
+                    ", ".join(r["id"] for r in conflicts)[:360])
     entries = ["Instinct " + row["name"] + " [" + (row["project"] or "global") +
                ", " + row["id"] + ", " + row["revision"] + "]: " +
-               row["trigger"] + " -> " + row["action"] for row in eligible]
-    # Include the complete scoped set if it fits. Never silently choose a
-    # partial set or rank it by the request; let Egin inspect the catalog.
+               row["trigger"] + " -> " + row["action"] for row in ranked if not row["conflict"]]
+    # Preserve the paginated catalog even when duplicate entries collapse in context.
+    if len(ranked) < len(eligible) and sum(len(str(r)) for r in eligible) > limit:
+        rows.append("Consolidated identical advice. The full set exceeds guidance budget. Browse the catalog.")
     complete = "\n".join(rows + entries)
     if len(complete) <= limit:
         return complete
     rows.append(f"{len(eligible)} scoped instincts; full set exceeds guidance budget. "
                 "Use the catalog or explicitly selected parent guidance. Revision digest: " +
                 digest([(row["id"], row["revision"]) for row in eligible]))
+    for item in entries:
+        if len("\n".join(rows + [item])) <= limit:
+            rows.append(item)
     return "\n".join(rows)[:limit]
 
 

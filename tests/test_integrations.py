@@ -57,7 +57,7 @@ def test_home_submission_requires_exact_fingerprint(runtime, campaign_factory, t
     home.store.put("hosts", host.id, {"host": {
         "id": host.id, "ssh_alias": host.ssh_alias,
         "root": host.root, "revision": host.revision}})
-    c = campaign_factory("approved")
+    c = campaign_factory("approved", workspace="/remote/project/approved")
     with pytest.raises(Blocked):
         home.submit(c, approved_fingerprint="wrong")
     assert home.submit(c, approved_fingerprint=c.fingerprint)["job_id"] == "1000"
@@ -153,8 +153,8 @@ def test_home_rejects_unregistered_and_cross_host_dependencies(runtime, campaign
         host = Host(name, name, "/remote/amazonia", "a" * 40)
         home.store.put("hosts", name, {"host": {
             "id": name, "ssh_alias": name, "root": host.root, "revision": host.revision}})
-    upstream = campaign_factory("upstream")
-    downstream = campaign_factory("downstream", depends=["upstream"])
+    upstream = campaign_factory("upstream", workspace="/remote/project/upstream")
+    downstream = campaign_factory("downstream", depends=["upstream"], workspace="/remote/project/downstream")
     with pytest.raises(Blocked, match="Upstream campaign"):
         home.submit(downstream, approved_fingerprint=downstream.fingerprint)
     home.submit(upstream, approved_fingerprint=upstream.fingerprint)
@@ -207,9 +207,12 @@ def test_egin_coding_worker_is_scoped_to_isolated_worktree(tmp_path, monkeypatch
     class FakeSession:
         def __init__(self, store, session, selection, instructions, functions):
             self.tools = {f.__name__: f for f in functions}
-            assert set(self.tools) == {"list_code", "read_code", "write_code"}
+            assert set(self.tools) == {"list_code", "read_code", "write_code", "list_code_page", "read_code_range",
+                                       "search_code", "inspect_git", "inspect_artifact", "edit_code", "move_code", "remove_code",
+                                       "repository_context", "apply_patch", "rollback_change"}
+            assert "run_experiment" not in self.tools
         def turn(self, prompt, *, timeout):
-            self.tools["write_code"]("readme.md", "updated")
+            self.tools["edit_code"]("readme.md", "source", "updated")
             return {"text": "Analysis completed", "turn_events": [], "stats": {}}
     monkeypatch.setattr(module, "EginSession", FakeSession)
     out = module.run_worker(store, project="repo", task_id="analysis1",
@@ -241,6 +244,8 @@ def test_publish_rejects_entire_agent_extension_and_biological_data(tmp_path):
     extension.parent.mkdir(parents=True)
     extension.write_text("// sensitive extension state")
     preview = preview_worktree(store, record["id"])
+    assert preview["verification_status"] == "protected_files" and preview["diff"] == ""
+    assert git("-C", work, "diff", "--cached", "--name-only") == ""
     with pytest.raises(Blocked, match="Protected development"):
         publish_worktree(store, record["id"], "Update", "Body", preview["digest"])
     git("-C", work, "reset")
@@ -248,6 +253,8 @@ def test_publish_rejects_entire_agent_extension_and_biological_data(tmp_path):
     data = work / "patient_sample.vcf.gz"
     data.write_text("private genotype data")
     preview = preview_worktree(store, record["id"])
+    assert preview["verification_status"] == "protected_files" and preview["diff"] == ""
+    assert git("-C", work, "diff", "--cached", "--name-only") == ""
     with pytest.raises(Blocked, match="research data"):
         publish_worktree(store, record["id"], "Update", "Body", preview["digest"])
 
