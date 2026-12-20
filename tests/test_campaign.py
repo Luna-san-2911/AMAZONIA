@@ -1,5 +1,6 @@
 from dataclasses import replace
 import pytest
+from conftest import remote_path
 from amazonia.campaign import Runner, approve
 from amazonia.remote import dispatch
 from amazonia.models import Step
@@ -32,7 +33,7 @@ def test_whole_campaign_and_scientific_acceptance(runtime, campaign_factory):
     validator = root / "validator.py"
     validator.write_text("print('independent validation')\n")
     plan = QCPlan(campaign=a.id, fingerprint=a.fingerprint,
-                  validator=str(validator), validator_sha256=checksum(validator),
+                  validator=remote_path(validator), validator_sha256=checksum(validator),
                   resources=Resources("cpu", 1, 100, 5),
                   criteria=[Criterion("supported_ends", "min", 3)])
     store.put("qc_plans", a.id, plan.record())
@@ -110,7 +111,7 @@ def test_campaign_dependency_cycle(runtime, campaign_factory):
         approve(store, b, config["roots"])
 
 
-def test_output_symlink_rejected(runtime, campaign_factory):
+def test_output_symlink_rejected(runtime, campaign_factory, monkeypatch):
     store, scheduler, config, root = runtime
     c = campaign_factory("symlink-output")
     approve(store, c, config["roots"])
@@ -120,7 +121,14 @@ def test_output_symlink_rejected(runtime, campaign_factory):
     scheduler.finish(jid)
     dest = scheduler.jobs[jid]["cwd"] / "result.txt"
     dest.unlink()
-    dest.symlink_to("/etc/hosts")
+    from pathlib import Path
+    try:
+        dest.symlink_to("/etc/hosts")
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        is_symlink = Path.is_symlink
+        monkeypatch.setattr(Path, "is_symlink", lambda path: path == dest or is_symlink(path))
     assert runner.tick() == "failed"
     assert not store.items("artifacts")
 

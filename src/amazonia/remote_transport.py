@@ -68,6 +68,12 @@ def ssh(host: Host, argv: list[str], data: str | None = None, *, timeout=60, run
                   data=data, timeout=timeout, limit=2_000_000)
 
 
+class RemoteCheckFailed(Blocked):
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
 class Remote:
     def __init__(self, host: Host, runner=run, sessions=None):
         self.host = host
@@ -87,22 +93,27 @@ class Remote:
                             "--state", self.host.state],
                 canonical(request).decode())
         if r.code:
-            raise Blocked(f"Remote operation not confirmed ({r.code}); reconcile before retry: {r.stderr[-1000:]}")
+            raise RemoteCheckFailed("rpc_exit",
+                                    f"Remote operation not confirmed ({r.code}); reconcile before retry: {r.stderr[-1000:]}")
         try:
             response = json.loads(r.stdout)
         except json.JSONDecodeError as exc:
-            raise Blocked("Invalid remote response") from exc
+            raise RemoteCheckFailed("invalid_response", "Invalid remote response") from exc
+        if not isinstance(response, dict):
+            raise RemoteCheckFailed("invalid_response", "Invalid remote response")
         if response.get("protocol") != PROTOCOL or response.get("version") != __version__:
-            raise Blocked("Home/Remote version or protocol mismatch")
+            raise RemoteCheckFailed("protocol_mismatch", "Home/Remote version or protocol mismatch")
         if response.get("revision") != self.host.revision:
-            raise Blocked("Home/Remote pinned Git revision mismatch; explicit deployment migration required")
+            raise RemoteCheckFailed("revision_mismatch", "Home/Remote pinned Git revision mismatch; explicit deployment migration required")
         if response.get("state_schema") != 1:
-            raise Blocked("Remote state schema is unsupported; perform explicit migration")
+            raise RemoteCheckFailed("schema_mismatch", "Remote state schema is unsupported; perform explicit migration")
         if (self.host.headquarters_id and
                 response.get("headquarters_id") != self.host.headquarters_id):
-            raise Blocked("Remote belongs to another Home headquarters; do not use it")
+            raise RemoteCheckFailed("authority_mismatch", "Remote belongs to another Home headquarters; do not use it")
         if not response.get("ok"):
-            raise Blocked(response.get("error", "Remote request failed"))
+            raise RemoteCheckFailed("rpc_rejected", response.get("error", "Remote request failed"))
+        if "result" not in response:
+            raise RemoteCheckFailed("invalid_response", "Invalid remote response")
         return response["result"]
 
     def bootstrap_status(self, jid: str) -> dict:
@@ -217,7 +228,7 @@ print(str(target))
         return target
 
     def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict,
-                  bundle: dict):
+                  bundle: dict, dependency: dict | None = None):
 
         # Bootstrap resource request is explicitly approved before this method.
         # No network or environment installation is done on the login node.
@@ -243,27 +254,31 @@ print(str(target))
         if not roots:
             raise ValueError("Authorized project roots required")
         from .bootstrap_package import staged_relative_path
-        relative = staged_relative_path(bundle)
-        if bundle["revision"] != self.host.revision:
-            raise Blocked("Bootstrap wheel revision differs from selected Remote base")
-        remote_wheel = str(PurePosixPath(self.host.root) / relative)
+        packages, checks = [], []
+        wheels = [bundle, dependency] if dependency is not None else [bundle]
+        for wheel in wheels:
+            if wheel["revision"] != self.host.revision:
+                raise Blocked("Bootstrap wheel revision differs from selected Remote base")
+            relative = staged_relative_path(wheel)
+            package = shlex.quote(str(PurePosixPath(self.host.root) / relative))
+            expected = shlex.quote(wheel["sha256"])
+            packages.append(package)
+            checks.extend([f"test -f {package}", f"test ! -L {package}",
+                           f'printf "%s  %s\\n" {expected} {package} | sha256sum -c -'])
         root = shlex.quote(self.host.root)
         revision = self.host.revision
         checkout = shlex.quote(str(PurePosixPath(self.host.root) / "revisions" / revision))
-        package = shlex.quote(remote_wheel)
-        expected = shlex.quote(bundle["sha256"])
         # All installation commands are executed by the approved CPU SLURM
         # allocation. Login-node SSH only stages the small wheel and submits.
         # A partial install is preserved for operator reconciliation, never
         # automatically removed or overwritten.
         script = "\n".join([
             "#!/bin/bash", "set -euo pipefail", "umask 077",
-            f"root={root}", f"checkout={checkout}", f"package={package}",
+            f"root={root}", f"checkout={checkout}",
             'mkdir -p "$root/revisions" "$root/state"',
             'mkdir "$root/.bootstrap-lock"',
             'trap \'rmdir "$root/.bootstrap-lock"\' EXIT',
-            'test -f "$package" && test ! -L "$package"',
-            f'printf "%s  %s\\n" {expected} "$package" | sha256sum -c -',
+            *checks,
             'if [ -e "$checkout" ]; then',
             '  echo "Preexisting Remote revision; reconcile before installing" >&2',
             '  exit 2',
@@ -272,7 +287,8 @@ print(str(target))
             'mkdir "$checkout"',
             shlex.quote(self.host.bootstrap_python) + ' -m venv "$checkout/.venv"',
             'export PIP_NO_INDEX=1 PYTHONNOUSERSITE=1',
-            '"$checkout/.venv/bin/python" -m pip install --no-index --no-deps "$package"',
+            '"$checkout/.venv/bin/python" -m pip install --no-index --no-deps ' + " ".join(packages),
+            '"$checkout/.venv/bin/python" -m pip check',
             # Existing configuration and scientific state cannot be rewritten.
             f'printf %s {shlex.quote(canonical(config).decode())} | '
             f'{shlex.quote(self.host.python)} -m amazonia.cli _configure --state {shlex.quote(self.host.state)}',
@@ -285,8 +301,9 @@ print(str(target))
                 raise Blocked("Direct host policy and execution backend disagree")
             launcher = self._stage_tmux_launcher()
             name = "azboot-" + revision[:32]
+            runtime = {**asdict(resources), "resource_enforcement": policy.get("resource_enforcement", "advisory")}
             argv = [self.host.bootstrap_python, launcher, "bootstrap", self.host.root,
-                    name, json.dumps(asdict(resources), sort_keys=True), self.host.root]
+                    name, json.dumps(runtime, sort_keys=True), self.host.root]
             r = self._ssh(argv, script, timeout=90)
             if r.code or not r.stdout.strip().isdigit():
                 raise Blocked("Direct bootstrap unconfirmed; reconcile launcher journal")

@@ -1,13 +1,14 @@
 """Real tmux integration and fail-closed backend tests on Linux."""
 import os
 import shutil
+import sys
 import time
 
 import pytest
 
 from amazonia.execution import Tmux, backend, identity
-from amazonia.models import Resources
-from amazonia.storage import Blocked, Store
+from amazonia.models import Campaign, Resources, Step
+from amazonia.storage import Blocked, Store, checksum
 from amazonia.tmux_jobs import _directory, _id, status as direct_status
 
 pytestmark = pytest.mark.skipif(
@@ -71,6 +72,87 @@ def test_tmux_failure_is_not_success(tmp_path):
     assert not result.success
 
 
+@pytest.mark.parametrize("threshold", [18, 19], ids=["accept", "reject"])
+def test_tmux_scientific_campaign_verifies_inputs_preflight_and_qc(tmp_path, threshold):
+    from amazonia.campaign import Runner, approve
+    from amazonia.inputs import register_request
+    from amazonia.registry import Registry
+    from amazonia.remote import dispatch
+    from amazonia.scientific_qc import Criterion, QCPlan, plan_qc, register_qc_contract
+
+    store, policy, scheduler, resources = configured(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    config = {"id": "direct-test", "roots": [str(project)], "policy": policy,
+              "python": sys.executable, "revision": "a" * 40}
+    store.put("host", "config", config)
+    store.put("host", "state_schema", {"version": 1, "installed_revision": config["revision"]})
+    store.put("host", "profile", {"scheduler": scheduler.probe()})
+
+    source = project / "numbers.txt"
+    source.write_text("2\n3\n5\n8\n", encoding="utf-8")
+    registration = register_request(store, key="numbers", path=str(source), resources=resources,
+                                    config=config, expected_sha256=checksum(source))
+    assert until(scheduler, registration["job_id"], {"COMPLETED", "FAILED"}).success
+    assert Registry(store, config["roots"]).artifact("numbers")["sha256"] == checksum(source)
+
+    argv = [sys.executable, "-c", """import json, os
+from pathlib import Path
+inputs = json.loads(Path(os.environ['AMAZONIA_INPUTS']).read_text())
+values = list(map(int, Path(inputs[0]['path']).read_text().splitlines()))
+Path('summary.txt').write_text(str(sum(values)))
+"""]
+    step = Step("total", argv, resources, outputs=["summary.txt"],
+                preflight_tests=[[sys.executable, "--version"]], preflight_resources=resources)
+    campaign = Campaign("numbers-total", "Check the sum of a synthetic series", "fixture",
+                        config["id"], str(project / "campaign"), resources, [step],
+                        max_cpu_minutes=4, input_artifacts=["numbers"])
+    validator = project / "validator.py"
+    validator.write_text("""import hashlib, json, sys
+from pathlib import Path
+items = json.loads(Path(sys.argv[1]).read_text())['artifacts']
+(key, item), = items.items()
+content = Path(item['path']).read_bytes()
+Path(sys.argv[2]).write_text(json.dumps({'metrics': {'total': int(content)},
+    'artifacts': {key: hashlib.sha256(content).hexdigest()}}))
+""", encoding="utf-8")
+    qc_resources = Resources("direct", 1, resources.memory_mb, 2)
+    plan = QCPlan(campaign.id, campaign.fingerprint, str(validator), checksum(validator),
+                  qc_resources, [Criterion("total", "equal", threshold)])
+    approve(store, campaign, config["roots"])
+    register_qc_contract(store, config, plan.record())
+
+    runner = Runner(store, campaign, config)
+    assert runner.tick() == "running"
+    progress = runner.state["steps"][step.id]
+    assert not progress["attempts"]
+    assert until(scheduler, progress["preflights"][0]["job_id"], {"COMPLETED", "FAILED"}).success
+    assert runner.tick() == "running"
+    assert progress["verified_preflight"]["passed"]
+    assert until(scheduler, progress["attempts"][0]["job_id"], {"COMPLETED", "FAILED"}).success
+    assert runner.tick() == "technical_complete"
+
+    artifact, = runner.state["artifacts"]
+    registry = Registry(store, config["roots"])
+    with pytest.raises(Blocked, match="not scientifically accepted"):
+        registry.artifact(artifact["id"])
+    quality = plan_qc(store, config, plan.record())
+    assert until(scheduler, quality["job_id"], {"COMPLETED", "FAILED"}).success
+    receipt = store.get("qc_receipts", campaign.id)
+    assert receipt["metrics"]["total"]["value"] == 18
+    assert receipt["artifacts"] == {artifact["id"]: artifact["sha256"]}
+
+    request = {"protocol": 1, "operation": "accept", "payload": {
+        "id": campaign.id, "fingerprint": campaign.fingerprint, "evidence": "Reviewed synthetic result"}}
+    if threshold == 18:
+        assert dispatch(store, request)["artifacts"] == [artifact["id"]]
+        assert registry.artifact(artifact["id"])["sha256"] == artifact["sha256"]
+    else:
+        with pytest.raises(Blocked, match="independent scientific QC must pass"):
+            dispatch(store, request)
+        assert store.get("acceptances", campaign.id) is None
+
+
 def test_disappeared_tmux_session_without_receipt_is_unknown(tmp_path):
     store, policy, scheduler, res = configured(tmp_path)
     from amazonia.tmux_jobs import _write
@@ -98,6 +180,31 @@ def test_host_policy_fails_closed(tmp_path):
         scheduler.validate(Resources("other", 1, 128, 1), scheduler.probe(), policy)
     with pytest.raises(Blocked):
         identity(store, {"policy": policy})
+
+
+def test_hard_scope_verifies_kernel_caps_before_starting_command(tmp_path):
+    import subprocess
+
+    from amazonia.tmux_jobs import SCOPE_CHECK, scope_command
+
+    scope = tmp_path / "demo.scope"
+    scope.mkdir()
+    membership = tmp_path / "cgroup"
+    membership.write_text("0::/demo.scope\n")
+    (scope / "memory.max").write_text("134217728")
+    (scope / "memory.swap.max").write_text("0")
+    cpu = scope / "cpu.max"
+    cpu.write_text("100000 100000")
+    command = scope_command(sys.executable, 1, 128, [sys.executable, "-c", "print('executed')"])
+    assert "--property=CPUQuota=100%" in command and "--property=MemoryMax=134217728" in command
+    script = SCOPE_CHECK.replace("'/proc/self/cgroup'", repr(str(membership))).replace(
+        "'/sys/fs/cgroup'", repr(str(tmp_path)))
+    entry = [sys.executable, "-c", script, *command[command.index(SCOPE_CHECK) + 1:]]
+    assert subprocess.run(entry, capture_output=True, text=True, check=True).stdout.strip() == "executed"
+    cpu.write_text("max 100000")
+    failure = subprocess.run(entry, capture_output=True, text=True, check=False)
+    assert failure.returncode and not failure.stdout
+    assert "Cannot verify CPU" in failure.stderr
 
 
 def test_tmux_bootstrap_launcher_staging_and_accounting(tmp_path):

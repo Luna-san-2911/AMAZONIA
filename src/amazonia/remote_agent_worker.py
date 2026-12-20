@@ -7,11 +7,10 @@ result receipt for independently reviewed campaign QC.
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 
-from .campaign import load_contract
+from .campaign_contracts import load_contract
 from .discovery import compute_only
 from .storage import Blocked, Store, read_json, write_json
 
@@ -25,7 +24,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
     step = next((s for s in c.steps if s.id == step_id), None)
     if step is None or step.kind != "code":
         raise Blocked("No approved Code agent step")
-    from .remote import config_for
+    from .remote_config import config_for
     config = config_for(store)
     if c.host != config["id"]:
         raise Blocked("Agent step assigned to a different host")
@@ -66,6 +65,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
         if not path.is_file() or checksum(path) != row["sha256"]:
             raise Blocked("Code worker input was modified")
     from .project_worker import run_worker
+    from .budgets import remote_coding_options
     from .skills import preferences, skill
     guidance = step.agent_guidance
     if not guidance:
@@ -80,8 +80,7 @@ def run_agent_step(store: Store, campaign_id: str, step_id: str) -> dict:
     result = run_worker(store, project=step.agent_project,
                        task_id="run-" + digest([c.fingerprint, step.id, attempt["number"]])[:40],
                        objective=objective, model=step.agent_model,
-                       timeout=min(max(60, step.resources.minutes * 60 - 60), 3600),
-                       write=True, preflight_tests=step.agent_tests)
+                       **remote_coding_options(step.resources.minutes, step.agent_tests))
     # Persist technical evidence; independent scientific review comes later.
     output = {"campaign": c.id, "step": step.id, "attempt": attempt["number"],
               "result": result, "scientifically_validated": False}

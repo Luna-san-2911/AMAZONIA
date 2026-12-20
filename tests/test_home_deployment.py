@@ -8,7 +8,8 @@ import hashlib
 import json
 import shlex
 import sys
-from pathlib import Path
+from functools import partial
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -28,14 +29,36 @@ def _bundle(tmp_path, revision="a" * 40):
             "sha256": checksum(path), "size_bytes": path.stat().st_size}
 
 
-def _transport(argv, **kwargs):
+def _fake_runtime_dependency(tmp_path, monkeypatch):
+    from amazonia import bootstrap_package as package
+
+    path = tmp_path / package.PACKAGING_WHEEL
+    path.write_bytes(b"Synthetic dependency wheel for transport tests.")
+    sha256 = checksum(path)
+    monkeypatch.setattr(package, "PACKAGING_SHA256", sha256)
+    monkeypatch.setattr(package, "runtime_dependency", lambda store, revision: {
+        "revision": revision, "name": path.name, "path": str(path),
+        "sha256": sha256, "size_bytes": path.stat().st_size,
+    })
+    return sha256
+
+
+def _transport(argv, *, receiver_root=None, **kwargs):
     assert argv[0] == "ssh"
     assert "StrictHostKeyChecking=yes" in argv
     remote_command = shlex.split(argv[-1])
     if remote_command[:2] == ["python3", "-c"]:
-        receipt = run([sys.executable, "-c", *remote_command[2:]],
-                      data=kwargs["data"], timeout=15, limit=10_000)
-        return receipt
+        remote_root = remote_command[3]
+        if receiver_root is not None:
+            remote_command[3] = str(receiver_root)
+        result = run([sys.executable, "-c", *remote_command[2:]],
+                     data=kwargs["data"], timeout=15, limit=10_000)
+        if receiver_root is None or result.code:
+            return result
+        receipt = json.loads(result.stdout)
+        relative = Path(receipt["path"]).relative_to(receiver_root)
+        receipt["path"] = str(PurePosixPath(remote_root, *relative.parts))
+        return Result(result.code, json.dumps(receipt), result.stderr)
     if remote_command[0] == "sbatch":
         return Result(0, "12345;testcluster\n", "")
     raise AssertionError("Unexpected SSH operation")
@@ -43,13 +66,15 @@ def _transport(argv, **kwargs):
 
 def test_verified_ssh_staging_retries_same_wheel_idempotently(tmp_path):
     bundle = _bundle(tmp_path)
-    host = Host("hpc", "hpc-alias", str(tmp_path / "remote"), bundle["revision"],
+    host = Host("hpc", "hpc-alias", "/test/remote", bundle["revision"],
                 headquarters_id="home-primary")
-    remote = Remote(host, runner=_transport)
+    receiver_root = tmp_path / "remote"
+    remote = Remote(host, runner=partial(_transport, receiver_root=receiver_root))
     first = remote.stage_bundle(bundle)
     second = remote.stage_bundle(bundle)
     assert first == second
-    staged = Path(first["path"])
+    assert first["path"] == str(PurePosixPath(host.root, staged_relative_path(bundle)))
+    staged = receiver_root / staged_relative_path(bundle)
     assert staged.is_file()
     assert staged.read_bytes() == Path(bundle["path"]).read_bytes()
     assert first["sha256"] == bundle["sha256"]
@@ -59,14 +84,20 @@ def test_verified_ssh_staging_retries_same_wheel_idempotently(tmp_path):
     assert staged.read_bytes() == b"corrupted"
 
 
-def test_staging_rejects_symlink_and_unauthorized_revision(tmp_path):
+def test_staging_rejects_symlink_and_unauthorized_revision(tmp_path, monkeypatch):
     bundle = _bundle(tmp_path)
-    host = Host("hpc", "alias", str(tmp_path / "remote"), bundle["revision"])
+    host = Host("hpc", "alias", "/test/remote", bundle["revision"])
     remote = Remote(host, runner=_transport)
     with pytest.raises(Blocked, match="revision"):
         remote.stage_bundle({**bundle, "revision": "b" * 40})
     symlink = tmp_path / "link.whl"
-    symlink.symlink_to(bundle["path"])
+    try:
+        symlink.symlink_to(bundle["path"])
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        is_symlink = Path.is_symlink
+        monkeypatch.setattr(Path, "is_symlink", lambda path: path == symlink or is_symlink(path))
     with pytest.raises(Blocked, match="symlink"):
         remote.stage_bundle({**bundle, "path": str(symlink)})
 
@@ -87,6 +118,7 @@ def test_home_registers_exactly_one_subordinate_remote_base(tmp_path, monkeypatc
     import amazonia.bootstrap_package as package
     revision = "c" * 40
     bundle = _bundle(tmp_path, revision)
+    dependency_sha = _fake_runtime_dependency(tmp_path, monkeypatch)
     monkeypatch.setattr(package, "build_bundle",
                         lambda store, sha, **kw: bundle if sha == revision else None)
 
@@ -121,7 +153,8 @@ def test_home_registers_exactly_one_subordinate_remote_base(tmp_path, monkeypatc
     again = home.register_host(host, roots=["/blue/test"], resources=resources,
                                policy=policy)
     assert again == registered
-    assert len(Stub.stages) == 1
+    assert Stub.stages == [(first_id, bundle["sha256"]), (first_id, dependency_sha)]
+    assert registered["staged_dependency"]["sha256"] == dependency_sha
     assert len(Stub.launches) == 1
     with pytest.raises(Blocked, match="approval differs"):
         home.register_host(host, roots=["/other"], resources=resources, policy=policy)
@@ -130,6 +163,7 @@ def test_home_registers_exactly_one_subordinate_remote_base(tmp_path, monkeypatc
 def test_ambiguous_bootstrap_never_resubmits(tmp_path, monkeypatch):
     import amazonia.bootstrap_package as package
     bundle = _bundle(tmp_path)
+    _fake_runtime_dependency(tmp_path, monkeypatch)
     monkeypatch.setattr(package, "build_bundle", lambda store, sha, **kw: bundle)
     class Uncertain:
         def __init__(self, host):
@@ -197,12 +231,120 @@ def test_headquarters_install_status_does_not_claim_ready_from_completed_sbatch(
     assert home.store.get("hosts", "remote")["status"] == "bootstrap_submitted"
 
 
+@pytest.mark.parametrize("registered_status", ["bootstrap_submitted", "ready"])
+def test_home_requires_discovery_after_remote_configuration(tmp_path, registered_status):
+    class Backend:
+        profile_observed_at = None
+
+        def request(self, name):
+            assert name == "status"
+            return {"campaigns": [], "profile_observed_at": self.profile_observed_at}
+
+        def bootstrap_status(self, job_id):
+            return {"state": "FAILED", "job_id": job_id, "exit_code": "1:0"}
+
+    backend = Backend()
+    home = Home(tmp_path / "state", tmp_path / "vault", remote_factory=lambda host: backend)
+    host = Host("remote", "ssh-alias", "/root/remote", "a" * 40)
+    home.store.put("hosts", host.id, {"host": host.__dict__, "status": registered_status,
+                                      "bootstrap_job_id": "551"})
+    view, = home.hosts(ssh_alias="ssh-alias")
+    assert not view["reachable"]
+    assert view["installation"] == "bootstrap_failed"
+    assert "discovery has not completed" in view["error"]
+    assert home.store.get("hosts", host.id)["status"] == registered_status
+
+    backend.profile_observed_at = 1
+    view, = home.hosts(ssh_alias="ssh-alias")
+    assert view["reachable"]
+    assert view["installation"] == "ready"
+    assert home.store.get("hosts", host.id)["status"] == "ready"
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_projects_cli_authenticates_and_reports_refresh_errors(tmp_path, monkeypatch, capsys, available):
+    from dataclasses import asdict
+
+    from amazonia import PROTOCOL, __version__, cli
+    from amazonia.ssh_sessions import SSHProfile, SSHSessions
+
+    state, vault = tmp_path / "state", tmp_path / "vault"
+    home = Home(state, vault)
+    host = Host("remote", "alias", "/test/remote", "a" * 40)
+    home.store.put("hosts", host.id, {"host": asdict(host), "status": "ready"})
+    profile = SSHProfile("alias", "host.invalid", "test", str(tmp_path / "unused-key"), "key")
+    home.store.put("ssh_profiles", "alias", asdict(profile))
+    for project in ("one", "two"):
+        home.store.put("autonomous_home_projects", project, {"id": project, "host": host.id,
+                       "status": "authorized", "fingerprint": "b" * 64})
+        home.store.put("autonomous_home_status", project, {"status": "cached"})
+    attempts = []
+
+    def connect(self, alias):
+        attempts.append(alias)
+        if not available:
+            raise Blocked("Fixture SSH timed out")
+
+    def request(self, alias, argv, data, **kwargs):
+        assert attempts == [alias]
+        operation = json.loads(data)["operation"]
+        result = {"status": "running"} if operation == "project_status" else []
+        return Result(0, json.dumps({"ok": True, "protocol": PROTOCOL, "version": __version__,
+                                     "revision": host.revision, "state_schema": 1, "result": result}), "")
+
+    monkeypatch.setattr(SSHSessions, "connect", connect)
+    monkeypatch.setattr(SSHSessions, "request", request)
+    monkeypatch.setattr("amazonia.installation.vault_path", lambda _: vault)
+    monkeypatch.setattr(sys, "argv", ["amazonia", "projects", "--refresh", "--state", str(state)])
+    assert cli.main() == int(not available)
+    assert attempts == ["alias"]
+    rows = json.loads(capsys.readouterr().out)
+    assert all(row["last_remote"]["status"] == ("running" if available else "cached") for row in rows)
+    assert [row.get("refresh_error") for row in rows] == [None if available else "Fixture SSH timed out"] * 2
+
+
+def test_admission_lock_waits_for_live_owner_and_preserves_abandoned_intent(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from amazonia.storage import Store
+
+    store = Store(tmp_path / "state")
+    held, release = Event(), Event()
+
+    def owner():
+        with store.transaction("host-job-capacity"):
+            held.set()
+            assert release.wait(2)
+
+    def contender():
+        with store.transaction("host-job-capacity", wait=1):
+            return True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owning = pool.submit(owner)
+        assert held.wait(2)
+        waiting = pool.submit(contender)
+        with pytest.raises(TimeoutError):
+            waiting.result(timeout=0.1)
+        release.set()
+        assert waiting.result(timeout=2)
+        owning.result(timeout=2)
+
+    abandoned = store.root / "locks" / "host-job-capacity"
+    abandoned.mkdir()
+    with pytest.raises(Blocked, match="unreconciled lock"):
+        with store.transaction("host-job-capacity", wait=0.05):
+            pytest.fail("abandoned admission lock was reclaimed")
+    assert abandoned.is_dir()
+
+
 def test_concurrent_bootstrap_has_one_submission_owner(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
     staged, release = Event(), Event()
     submitted = []
     bundle = _bundle(tmp_path)
+    _fake_runtime_dependency(tmp_path, monkeypatch)
     monkeypatch.setattr("amazonia.bootstrap_package.build_bundle", lambda *args: bundle)
 
     class Connection:

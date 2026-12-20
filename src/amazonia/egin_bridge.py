@@ -9,11 +9,26 @@ import threading
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Union, get_args, get_origin, get_type_hints
-from .storage import Blocked, ident
+from .storage import Blocked, digest, ident
+from .task_runtime import observe_tool
+from .tool_errors import ToolError, public_error
 
 MAX_TOOLS = 20
 MAX_REQUEST = 1_100_000
 MAX_REPLY = 2_000_000
+
+def replay_safe_read(callback):
+    """Mark a trusted callback whose every invocation is safe to read again."""
+    callback.replay_safe_read = True
+    return callback
+
+def notify_progress(observer, phase, name=""):
+    if observer is not None:
+        try:
+            observer(phase, name)
+        except Exception:
+            # A display error must never affect a capability or its receipt.
+            pass
 
 def _schema(annotation):
     origin, args = get_origin(annotation), get_args(annotation)
@@ -59,9 +74,13 @@ def _valid(schema, value):
 
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
-    def __init__(self, functions):
+    def __init__(self, functions, *, progress=None, before_unsafe=None):
         self.functions = {}
         self.specs = []
+        self.progress = progress
+        self.task = None
+        self.before_unsafe = before_unsafe
+        self.receipt = None
         for fn in functions:
             name = ident(fn.__name__)
             if name in self.functions:
@@ -84,6 +103,12 @@ class Capabilities:
             raise ValueError("Egin capability count must be 1-20")
         self._lock = threading.Lock()
         self._calls = 0
+        self._unsafe_calls = 0
+
+    @property
+    def dispatch_counts(self):
+        with self._lock:
+            return self._calls, self._unsafe_calls
 
     def invoke(self, name, args):
         if not isinstance(name, str) or name not in self.functions or not isinstance(args, dict):
@@ -94,10 +119,35 @@ class Capabilities:
             if not _valid(schema["properties"][key], value):
                 raise ValueError("Invalid tool parameter: " + key)
         with self._lock:
-            self._calls += 1
-            if self._calls > 64:
+            if self._calls >= 64:
                 raise Blocked("Capability invocation budget exhausted")
-            return fn(**bound.arguments)
+            self._calls += 1
+            failure = (self.task or {}).get("last_failure", {})
+            if failure.get("count", 0) >= 2 and failure["key"] == digest([name, args]):
+                raise ToolError("NO_PROGRESS", "The same call failed twice. Inspect the evidence or change the arguments.",
+                                suggested_tools=tuple(n for n in ("action_schema", "search_code", "inspect_status")
+                                                      if n in self.functions))
+            if not getattr(fn, "replay_safe_read", False):
+                self._unsafe_calls += 1
+                if self.before_unsafe is not None:
+                    self.before_unsafe()
+            ticket = self.receipt(name, digest(args)) if self.receipt else None
+            notify_progress(self.progress, "tool_started", name)
+            try:
+                result = fn(**bound.arguments)
+            except BaseException as exc:
+                if self.task is not None:
+                    observe_tool(self.task, name, args, error=public_error(exc)["code"])
+                if ticket:
+                    ticket("failed", public_error(exc)["code"])
+                notify_progress(self.progress, "tool_failed", name)
+                raise
+            if self.task is not None:
+                observe_tool(self.task, name, args)
+            if ticket:
+                ticket("returned", digest(result))
+            notify_progress(self.progress, "tool_finished", name)
+            return result
 
 
 def rpc(capabilities, req):
@@ -125,7 +175,7 @@ def rpc(capabilities, req):
             result = {"content": [{"type": "text", "text": content}], "isError": False}
         except (Blocked, ValueError, TypeError, OSError, KeyError) as exc:
             # Never echo raw request bodies, environment variables or exception values.
-            result = {"content": [{"type": "text", "text": "Capability failed: " + type(exc).__name__}],
+            result = {"content": [{"type": "text", "text": json.dumps({"status": "failed", "error": public_error(exc)})}],
                       "isError": True}
     else:
         return {**envelope, "error": {"code": -32601, "message": "Method not authorized"}}
@@ -141,10 +191,26 @@ def bridge(capabilities):
         def log_message(self, *_):
             pass
 
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(3)
+
+        def _deny(self):
+            # Windows may reset the socket if a POST closes with unread data.
+            # Discard only a bounded body, without parsing it or invoking RPC.
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if 0 < size <= MAX_REQUEST:
+                    self.connection.settimeout(1)
+                    self.rfile.read(size)
+            except (ValueError, OSError):
+                pass
+            self.send_error(403)
+
         def do_POST(self):
             if self.path != "/mcp" or not hmac.compare_digest(
                     self.headers.get("Authorization", ""), "Bearer " + token):
-                self.send_error(403)
+                self._deny()
                 return
             try:
                 length = int(self.headers.get("Content-Length", "-1"))

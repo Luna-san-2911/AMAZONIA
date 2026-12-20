@@ -219,3 +219,49 @@ def test_project_campaign_lost_submission_reply_is_reported_as_unresolved(runtim
     with pytest.raises(Blocked, match="reconcile the original job"):
         submit_plan(store, grant, command_plan(), config, scheduler=scheduler)
     assert len(scheduler.jobs) == 1
+
+
+def test_idle_owner_replans_once_then_pauses(runtime):
+    store, scheduler, _, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    replies = []
+
+    def acknowledge(message):
+        replies.append(message)
+        return {"text": "Acknowledged"}
+
+    assert tick(store, grant.id, scheduler=scheduler, agent_turn=acknowledge)["model_called"]
+    state = store.get("autonomous_projects", grant.id)
+    state["plan_review_at"] = 0
+    store.put("autonomous_projects", grant.id, state)
+    assert tick(store, grant.id, scheduler=scheduler, agent_turn=acknowledge)["status"] == "paused"
+    assert "plan_required" in replies[-1]
+    assert not tick(store, grant.id, scheduler=scheduler, agent_turn=acknowledge)["model_called"]
+    assert len(replies) == 2
+
+
+def test_interrupted_project_does_not_replay_model_effects(runtime):
+    store, scheduler, _, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+
+    def stop(message):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        tick(store, grant.id, scheduler=scheduler, agent_turn=stop)
+    with pytest.raises(Blocked, match="requires reconciliation"):
+        tick(store, grant.id, scheduler=scheduler, agent_turn=stop)
+    assert store.get("autonomous_projects", grant.id)["model_turns"] == 1
+
+
+def test_pause_resume_events_are_distinct_and_idempotent(runtime):
+    from amazonia.project_runtime import directive
+    store, scheduler, _, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    for op in ("pause", "resume", "resume", "pause", "resume"):
+        directive(store, grant.id, op, scheduler=scheduler)
+    events = [e for e in store.items("autonomous_events") if e["type"] == "researcher_resumed"]
+    assert sorted(e["payload"]["generation"] for e in events) == [1, 2]

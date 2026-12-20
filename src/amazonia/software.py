@@ -17,8 +17,8 @@ from pathlib import Path
 from .process import run
 from .storage import Blocked, Store, checksum, digest, write_json
 
-_PACKAGE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*=[a-zA-Z0-9][a-zA-Z0-9_.+-]*")
-_IMAGE = re.compile(r"docker://[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}")
+from .software_contracts import normalize
+
 _ENV_KEYS = {"PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "TMP", "TEMP",
              "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE",
              "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CONDA_PKGS_DIRS"}
@@ -39,39 +39,6 @@ def starter_recipes():
                        "library(ggplot2); print(packageVersion('ggplot2')); stopifnot(inherits(ggplot(mtcars, aes(mpg, wt)) + geom_point(), 'ggplot'))"]],
             "timeout": 1800}
     }
-
-def normalize(recipe: dict) -> dict:
-    if not isinstance(recipe, dict) or not set(recipe) <= {"backend", "packages", "image", "tests", "timeout"}:
-        raise ValueError("Invalid software recipe fields")
-    backend = recipe.get("backend")
-    timeout = recipe.get("timeout", 1800)
-    if type(timeout) is not int or not 60 <= timeout <= 7200:
-        raise ValueError("Installation walltime must be 60–7200 seconds")
-    tests = recipe.get("tests")
-    if not isinstance(tests, list) or not 1 <= len(tests) <= 20:
-        raise ValueError("Provide 1–20 reviewed smoke tests")
-    for argv in tests:
-        if (not isinstance(argv, list) or not 1 <= len(argv) <= 32
-                or any(not isinstance(x, str) or not x or len(x) > 4000 or "\0" in x for x in argv)
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", argv[0])):
-            raise ValueError("Each smoke test requires a bare executable and bounded argv")
-    out = {"backend": backend, "tests": tests, "timeout": timeout}
-    if backend == "conda":
-        packages = recipe.get("packages")
-        if ("image" in recipe or not isinstance(packages, list) or not 1 <= len(packages) <= 50
-                or any(not isinstance(x, str) or not _PACKAGE.fullmatch(x) for x in packages)):
-            raise ValueError("Use explicit Conda name=version constraints; no URLs or flags")
-        if len({x.split("=")[0].lower() for x in packages}) != len(packages):
-            raise ValueError("Duplicate package constraints")
-        out["packages"] = sorted(packages)
-    elif backend == "sif":
-        image = recipe.get("image")
-        if "packages" in recipe or not isinstance(image, str) or not _IMAGE.fullmatch(image):
-            raise ValueError("SIF recipe requires docker://registry/image@sha256:<digest>")
-        out["image"] = image
-    else:
-        raise ValueError("Supported backends: conda, sif")
-    return out
 
 def recipe_id(recipe: dict) -> str:
     return "env-" + digest(normalize(recipe))[:40]
@@ -149,6 +116,8 @@ def install(store: Store, recipe: dict, *, runner=run, which=shutil.which) -> di
                    "directory": str(root), "invocation": invocation,
                    "resolved_fingerprint": fingerprint, "tests": evidence,
                    "validated_at": time.time(), "scientifically_validated": False}
+            from .outcomes import software_record
+            rec["verification"] = software_record(rec)
             store.put("software_environments", key, rec)
             return rec
         except Exception:
@@ -210,7 +179,7 @@ def main():
     parser.add_argument("--recipe", required=True)
     args = parser.parse_args()
     from .discovery import compute_only
-    from .remote import config_for
+    from .remote_config import config_for
     compute_only()
     store = Store(args.state)
     config_for(store)

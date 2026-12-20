@@ -13,8 +13,8 @@ from pathlib import Path
 
 from .storage import Blocked, contained, write_json
 
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}")
-_MODULE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.+-]*)+")
+from .software_contracts import normalize_rules
+
 _PATTERNS = (
     re.compile(r"(?:^|:\s+)([A-Za-z0-9][A-Za-z0-9_.+-]*): command not found\s*$"),
     re.compile(r"^ModuleNotFoundError: No module named ['\"]([A-Za-z0-9_.]+)['\"]\s*$"),
@@ -22,36 +22,6 @@ _PATTERNS = (
     re.compile(r"^/[^\n]*?: (?:line \d+: )?exec: ([A-Za-z0-9][A-Za-z0-9_.+-]*): not found\s*$"),
     re.compile(r"^/[^\n]*?: line \d+: ([A-Za-z0-9][A-Za-z0-9_.+-]*): No such file or directory\s*$"),
 )
-
-def normalize_rules(rules):
-    from .software import normalize
-    if not isinstance(rules, list) or len(rules) > 8:
-        raise ValueError("At most eight approved dependency recovery alternatives")
-    result = []
-    for rule in rules:
-        if not isinstance(rule, dict) or set(rule) not in (
-                {"missing", "modules", "tests"}, {"missing", "recipe"}):
-            raise ValueError("Recovery requires missing dependency names and modules/tests or a recipe")
-        missing = rule["missing"]
-        if (not isinstance(missing, list) or not 1 <= len(missing) <= 20 or
-                any(not isinstance(x, str) or not _NAME.fullmatch(x) for x in missing)):
-            raise ValueError("Invalid exact missing dependency names")
-        rec = {"missing": sorted(set(missing))}
-        if "modules" in rule:
-            modules = rule["modules"]
-            tests = rule["tests"]
-            if (not isinstance(modules, list) or not 1 <= len(modules) <= 8 or
-                    any(not isinstance(x, str) or not _MODULE.fullmatch(x) for x in modules)):
-                raise ValueError("Use exact site module name/version strings")
-            # Reuse the same bounded smoke-test argv validation as recipes.
-            normalize({"backend": "conda", "packages": ["python=3.11"], "tests": tests})
-            rec.update(modules=modules, tests=tests)
-        else:
-            rec["recipe"] = normalize(rule["recipe"])
-        if rec in result:
-            raise ValueError("Duplicate recovery alternative")
-        result.append(rec)
-    return result
 
 def missing_dependencies(log: Path) -> set[str]:
     """Bounded terminal log tail; ambiguous or generic errors are not guessed."""
@@ -100,9 +70,9 @@ def command_for_rule(store, rule, argv, *, installer=None):
 
 def run_recovery(store, campaign_id, step_id):
     """Run only the persisted, scheduler-bound approved retry on a compute node."""
-    from .campaign import load_contract
+    from .campaign_contracts import load_contract
     from .discovery import compute_only
-    from .remote import config_for
+    from .remote_config import config_for
     compute_only()
     config = config_for(store)
     c = load_contract(store, campaign_id)

@@ -2,6 +2,8 @@
 from __future__ import annotations
 from .storage import Blocked, Store
 
+ADMISSION_WAIT_SECONDS = 3
+
 def active_count(store: Store, scheduler) -> int:
     """Conservatively count active step intents and nonterminal auxiliary jobs.
 

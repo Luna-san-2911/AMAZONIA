@@ -33,6 +33,36 @@ def test_reference_registration_uses_compute_node(runtime, monkeypatch):
         Registry(store, config["roots"]).artifact("reference-v1")
 
 
+def test_reference_registration_accepts_only_matching_verified_direct_job(runtime, monkeypatch):
+    store, scheduler, config, root = runtime
+    source = root / "samples.txt"
+    source.write_text("3\n5\n7\n", encoding="utf-8")
+    receipt = register_request(store, key="samples", path=str(source),
+                               resources=Resources("cpu", 1, 100, 2), config=config,
+                               scheduler=scheduler, expected_sha256=checksum(source))
+    config["policy"].update(execution_backend="tmux", direct_execution_authorized=True,
+                            unlimited_walltime=True)
+    store.put("host", "config", config)
+    request = store.get("input_jobs", "samples")
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    monkeypatch.setenv("AMAZONIA_EXECUTION_ROOT", str(store.root))
+    monkeypatch.setenv("AMAZONIA_EXECUTION_BACKEND", "tmux")
+
+    def unverified(root):
+        raise RuntimeError("Test execution identity is unverified")
+
+    monkeypatch.setattr("amazonia.tmux_jobs.verify_identity", unverified)
+    with pytest.raises(Blocked, match="Unverified direct execution identity"):
+        run_registration(store, "samples", config)
+    assert store.get("artifacts", "samples") is None
+
+    monkeypatch.setattr("amazonia.tmux_jobs.verify_identity", lambda root: (receipt["job_id"], request["name"]))
+    item = run_registration(store, "samples", config)
+    assert item["registered_job"] == receipt["job_id"]
+    assert item["sha256"] == checksum(source)
+    assert store.get("input_jobs", "samples")["status"] == "registered"
+
+
 def test_unknown_and_colliding_registration_blocks(runtime, monkeypatch):
     store, scheduler, config, root = runtime
     source = root / "source.vcf"
@@ -62,7 +92,8 @@ def test_input_outside_roots_and_active_workspace_rejected(runtime, campaign_fac
     with pytest.raises(Blocked):
         register_request(store, key="outside", path=str(external),
                          resources=res, config=config, scheduler=scheduler)
-    c = campaign_factory("busy")
+    workspace = root / "busy"
+    c = campaign_factory("busy", workspace=workspace.as_posix().removeprefix(workspace.drive))
     approve(store, c, config["roots"])
     Runner(store, c, config, scheduler).tick()
     raw = root / "busy" / "raw.fa"

@@ -91,13 +91,19 @@ def contained(root: Path, target: str | Path) -> Path:
 
 
 @contextlib.contextmanager
-def lock(path: Path) -> Iterator[None]:
+def lock(path: Path, *, wait: float = 0) -> Iterator[None]:
     """Exclusive mkdir lock; interrupted owners require explicit reconciliation."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        path.mkdir(mode=0o700)
-    except FileExistsError as exc:
-        raise Blocked(f"Busy or unreconciled lock: {path.name}") from exc
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            path.mkdir(mode=0o700)
+            break
+        except FileExistsError as exc:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise Blocked(f"Busy or unreconciled lock: {path.name}") from exc
+            time.sleep(min(0.05, remaining))
     try:
         write_json(path / "owner.json", {"pid": os.getpid(), "time": time.time(),
                         "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
@@ -107,6 +113,35 @@ def lock(path: Path) -> Iterator[None]:
         (path / "owner.json").unlink(missing_ok=True)
         path.rmdir()
         fsync_dir(path.parent)
+
+
+@contextlib.contextmanager
+def local_lock(path: Path, busy: str) -> Iterator[None]:
+    """A nonblocking local OS lease that disappears with its owning process."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if path.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise Blocked("Unsafe local lock path")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "r+b", buffering=0) as handle:
+        try:
+            if os.fstat(handle.fileno()).st_size == 0:
+                handle.write(b"\0")
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise Blocked(busy) from exc
+        yield
 
 
 class Store:
@@ -127,6 +162,6 @@ class Store:
         return [read_json(p) for p in sorted((self.root / ident(category)).glob("*.json"))]
 
     @contextlib.contextmanager
-    def transaction(self, name: str = "registry"):
-        with lock(self.root / "locks" / ident(name)):
+    def transaction(self, name: str = "registry", *, wait: float = 0):
+        with lock(self.root / "locks" / ident(name), wait=wait):
             yield

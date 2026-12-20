@@ -67,8 +67,8 @@ def register_request(store: Store, *, key: str, path: str, resources: Resources,
         if not profile:
             raise Blocked("Cluster discovery required before registration")
         scheduler.validate(resources, profile["scheduler"], config["policy"])
-        with store.transaction("host-job-capacity"):
-            from .capacity import assert_capacity
+        from .capacity import ADMISSION_WAIT_SECONDS, assert_capacity
+        with store.transaction("host-job-capacity", wait=ADMISSION_WAIT_SECONDS):
             assert_capacity(store, config, scheduler)
             return _submit_input_admitted(store, scheduler, key, spec, fingerprint,
                                           config, resources, profile)
@@ -76,7 +76,7 @@ def register_request(store: Store, *, key: str, path: str, resources: Resources,
 
 
 def run_registration(store: Store, key: str, config: dict) -> dict:
-    """Execute only inside the authorized SLURM job, recording a hash receipt."""
+    """Execute only inside the authorized job, recording a hash receipt."""
     compute_only()
     key = ident(key)
     rec = store.get("input_jobs", key)

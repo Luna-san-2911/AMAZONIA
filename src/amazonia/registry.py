@@ -48,12 +48,13 @@ class Registry:
         This method is not exposed to Home or login-node RPC. Rechecking the
         SHA256 at consumption detects source data modified after registration.
         """
-        import os
         import stat
+        from .execution import identity
         from .slurm import job_id
-        if not os.environ.get("SLURM_JOB_ID"):
+        current, _ = identity(self.store)
+        if not current:
             raise Blocked("External input hashing requires a compute allocation")
-        if job_id(os.environ["SLURM_JOB_ID"]) != job_id(source_job):
+        if job_id(current) != job_id(source_job):
             raise Blocked("Input job identity mismatch")
         key = ident(key)
         if key.startswith("a-"):

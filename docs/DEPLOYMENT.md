@@ -22,6 +22,33 @@ login-shell initialization is used. The stored directory belongs to the
 SSH profile, not the LLM's prompt or the project memory instructions.
 The state `bootstrap_submitted` is not equivalent to verified readiness.
 
+The wizard checks for Python 3.11–3.14 with `venv` and `ensurepip` before
+submission and pins the interpreter it finds. Use `amazonia ssh --python
+/absolute/path/to/python` for a site-provided or user-installed interpreter.
+On SLURM, the pinned path must also be available from the compute allocation.
+
+Run `amazonia ssh --check <alias>` from an interactive terminal to authenticate
+and check the saved Remote without submitting an installer or starting a model.
+Inside `amazonia chat`, use `/ssh-list` to find the saved alias and
+`/ssh-connect <alias>` to authenticate and check Remote readiness. Each chat
+process owns its own SSH connection. Run `/ssh-connect <alias>` again to refresh
+readiness or reconnect after a disconnect. Home verifies the pinned Remote RPC
+and its discovery profile before reporting the installation ready. If the
+check reports an installer job, inspect that job before attempting a reinstall.
+If TCP times out before authentication, verify that Home is on the network or
+VPN that reaches the saved SSH host and port.
+
+Run `amazonia projects --refresh` from an interactive terminal to authenticate
+saved SSH profiles and refresh authorized project owners. Unreachable projects
+retain cached status with a `refresh_error`, and the command exits nonzero if
+any refresh or knowledge transfer needs attention.
+
+For direct tmux hosts, the installation review identifies whether CPU and RAM
+are kernel-enforced or admission estimates. The systemd mode uses a transient
+user scope with cgroup v2 and verifies the limits before executing each job.
+Advisory mode uses the requested reservations to admit work. Use systemd mode
+or a site scheduler when the deployment requires hard resource ceilings.
+
 The SSH wizard currently supports **SSH keys only**, not Duo or interactive
 password challenges. It stores connection metadata privately and records a
 non-secret connection note in Obsidian. It never saves the private key contents
@@ -82,10 +109,10 @@ local MCP bridge do not use that facility. Use `AMAZONIA_MODEL` or `--model`.
 **Remote**: first configure a trusted SSH config alias and known_hosts in
 Home. Register a pinned AMAZONIA Git revision, approved project roots,
 account/QOS, partition ceilings and a user-owned state directory. Home builds
-the release wheel and sends only the bounded SHA256-verified package over SSH
-to the Remote's staging path. A one-time approved CPU SLURM allocation checks
-the package hash, creates a virtual environment and installs it offline using
-`pip --no-index --no-deps`, then configures the site and discovers resources.
+the release wheel and stages it with the hash-pinned `packaging` wheel over SSH.
+The approved installer verifies the checksums, creates a virtual environment,
+installs the staged wheels offline, and runs `pip check` before configuring the
+site and discovering resources.
 Neither the login node nor compute nodes need a private GitHub token or
 repository clone. The local workstation remains the permanent headquarters.
 
@@ -175,7 +202,11 @@ In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before run
 
 The Linux integration job builds both package revisions and installs them in sequence into one clean test environment. The prior wheel generates checkpoints, project focus, vault notes and receipts through its original code. Both chat turns use the pinned Egin executable and a loopback mock provider. The test preserves reviewed learning, pending and unresolved proposals, installation records and approvals. It also verifies that an in-flight step remains blocked.
 
-Replay the upgrade test from a Linux development checkout with the native runtime installed:
+The migration fixture supports Windows and POSIX virtual environments. On Windows,
+set the two environment variables in PowerShell and place one wheel in each of the
+`old` and `new` folders. Use a fresh test environment and synthetic state.
+The following commands reproduce the Linux CI check with the native runtime installed.
+
 
 ```sh
 upgrade_dir="$(mktemp -d)"
@@ -191,13 +222,13 @@ The simulated deployment uses fake SSH and SLURM, a synthetic validator, and tem
 
 ### Evaluate skill and policy decisions with a local model
 
-Run from a POSIX development checkout with a verified Egin install and an already installed, locally served Ollama model. The script uses the loopback endpoint and makes no paid-provider requests.
+Run from a Windows or POSIX development checkout with a verified Egin install and an already installed, locally served Ollama model. The script uses the loopback endpoint.
 
 ```sh
 python scripts/evaluate_local.py qwen2.5:7b --state "$HOME/.amazonia"
 ```
 
-The opt-in command runs Egin's existing evaluator on synthetic decision scenarios. It checks answer text against the TOML criteria. These are model behavior checks, with no access to live Home capabilities, real projects or SLURM. The native mock-provider tests separately verify tool calls, progressive loading, rejected unlisted calls, and continuation from disk. Scripted responses in CI verify integration and scoring, while the opt-in run measures the selected local model's choices.
+The command scores each synthetic decision in a fresh Egin session. It reports the model tag, Egin revision, pass count, and elapsed time per scenario. Repeat `--case` to select the same cases for a model comparison. Keep the model tag and fixtures fixed when comparing harness changes. The native mock-provider tests exercise restart recovery, approval, tool dispatch, and observed task outcomes with deterministic responses. The local model score measures decisions on synthetic cases with access to the packaged verification skill.
 
 ## Host-wide concurrency and references
 
@@ -267,13 +298,11 @@ export AMAZONIA_MODEL="openai:YOUR_CONFIGURED_MODEL"
 amazonia chat
 ```
 
-Inside Home chat, request onboarding of the existing SSH alias for your
-institution's cluster. The agent must present the complete `register_host`
-proposal. Review the pinned revision and host resource policy, and approve
-once. The Home process constructs the wheel from that exact immutable
-revision and stages the package over SSH before submitting a Slurm
-installation allocation. Provisioning and discovery may finish after
-the SSH action returns; `status` reports whether the Remote is verified.
+Run `amazonia ssh` to onboard your host. Review the pinned revision and host
+resource policy, then approve the installer. Home builds the wheel from that
+exact immutable revision and stages it over SSH before submitting the install.
+Provisioning and discovery may finish after the installer is submitted. Use
+`amazonia ssh --check <alias>` or `/ssh-connect <alias>` in chat to check the deployment.
 
 Example installation policy (illustrative **only**, not a claim that
 HiPerGator has these exact account/QOS settings):
@@ -334,6 +363,20 @@ worktree. The deterministic runtime independently runs exact approved tests
 in the verified offline Docker image or an operator-pinned test wrapper.
 Failure prevents successful task completion; receipts and traces are kept.
 The entire edit, test and repair sequence shares the approved walltime.
+
+For a bug with an existing regression check, include the check in
+`preflight_tests` and use `reproduction_test` to select its 1-based position
+and expected failure code, for example `{"test": 1, "exit_code": 1}`.
+AMAZONIA checks the clean worktree before editing and stops if the test does
+not fail as expected. The same command must pass in final verification. The
+result links the baseline and final receipts and identifies the worktree to
+preview for review.
+
+When a coding action includes preflight tests, conventional test files,
+runner configuration, explicitly referenced files, and any approved
+`verification_paths` are protected against worker edits. Test receipts include
+a digest of those inputs. Use `verification_paths` for fixtures and custom
+harnesses that the command uses indirectly.
 
 Git isolation alone is not OS execution isolation. Verify filesystem,
 credentials, network and process boundaries of any external wrapper.

@@ -8,7 +8,6 @@ change a grant. Unknown/ambiguous external effects are never blindly repeated.
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path, PurePosixPath
 
@@ -296,7 +295,7 @@ def submit_plan(store: Store, grant: ProjectGrant, steps: list[dict], config: di
                 *, scheduler=None):
     """One project authorization covers repeated finite, typed campaign proposals."""
     from .campaign import approve
-    from .remote import launch, ensure_successor
+    from .campaign_owners import launch, ensure_successor
     from .scientific_qc import register_qc_contract
     from .slurm import Slurm
     scheduler = scheduler or Slurm()

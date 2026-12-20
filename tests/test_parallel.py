@@ -1,6 +1,7 @@
 """Parallel DAG execution, dependent outputs, and failure draining."""
 from dataclasses import replace
 import pytest
+from conftest import remote_path
 from amazonia.campaign import Runner, approve
 from amazonia.models import Step, Resources
 from amazonia.registry import Registry
@@ -83,7 +84,7 @@ def test_reservations_refuse_overlapping_workspaces(runtime, campaign_factory):
     store, scheduler, config, root = runtime
     a = campaign_factory("parent")
     b = campaign_factory("nested")
-    b = replace(b, workspace=str(root / "parent" / "nested"))
+    b = replace(b, workspace=remote_path(root / "parent" / "nested"))
     approve(store, a, config["roots"])
     approve(store, b, config["roots"])
     Runner(store, a, config, scheduler).tick()
@@ -139,7 +140,7 @@ def test_independent_qc_and_input_allocations_share_hostwide_capacity(runtime, c
     validator = root / "validator.py"
     validator.write_text("print('qc')\n")
     plan = QCPlan(campaign=a.id, fingerprint=a.fingerprint,
-                  validator=str(validator), validator_sha256=checksum(validator),
+                  validator=remote_path(validator), validator_sha256=checksum(validator),
                   resources=Resources("cpu", 1, 100, 5),
                   criteria=[Criterion("support", "min", 3)])
 

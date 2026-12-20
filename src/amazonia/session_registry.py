@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Iterator
 
-from .storage import Blocked, Store, digest, ident
+from .storage import Blocked, Store, digest, ident, local_lock
 
 
 def new_session_id() -> str:
@@ -35,44 +35,10 @@ def _lock_path(store: Store, session: str) -> Path:
 @contextlib.contextmanager
 def _exclusive_session(store: Store, session: str) -> Iterator[None]:
     """Nonblocking exclusive lock, scoped to one session, not to all of Home."""
-    path = _lock_path(store, session)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_symlink():
-        raise Blocked("Unsafe interactive session lock path")
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0)
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    fd = os.open(path, flags, 0o600)
-    f = os.fdopen(fd, "r+b", buffering=0)
-    locked = False
-    try:
-        if os.fstat(f.fileno()).st_size == 0:
-            f.write(b"\0")
-        f.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            locked = True
-        except OSError as exc:
-            raise Blocked(
-                f"Interactive session '{session}' is already running. "
-                "Choose a different --session or use --new-session."
-            ) from exc
+    busy = (f"Interactive session '{session}' is already running. "
+            "Choose a different --session or use --new-session.")
+    with local_lock(_lock_path(store, session), busy):
         yield
-    finally:
-        if locked:
-            f.seek(0)
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        f.close()
 
 
 def _egin_id(store: Store, session: str) -> str:
@@ -161,6 +127,7 @@ def list_sessions(store: Store, session: str = "") -> list[dict]:
             "last_opened_at": record.get("last_opened_at"),
             "last_closed_at": record.get("last_closed_at"),
             "opens": record.get("opens", 0),
+            "task_phase": checkpoint.get("task", {}).get("phase"),
             "checkpoint_status": checkpoint.get("status", "not_started"),
             "project_focus": store.get("session_focus", sid, {}).get("project", ""),
         })

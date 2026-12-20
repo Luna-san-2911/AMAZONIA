@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import pytest
+from conftest import remote_path
 
 from amazonia.campaign import Runner, approve
 from amazonia.models import Resources
@@ -28,7 +29,7 @@ def prepare(runtime, campaign_factory, *, value=3):
         "json.dump(rec,open(sys.argv[2],'w'))\n"
     )
     plan = QCPlan(campaign=campaign.id, fingerprint=campaign.fingerprint,
-                  validator=str(source), validator_sha256=checksum(source),
+                  validator=remote_path(source), validator_sha256=checksum(source),
                   resources=Resources("cpu", 1, 100, 5),
                   criteria=[Criterion("bridge_support", "min", 3)])
     return campaign, plan, runner
@@ -86,7 +87,7 @@ def test_validator_change_prevents_running_scientific_qc(runtime, campaign_facto
 def test_qc_cannot_use_self_modified_validator_or_outside_artifacts(runtime, campaign_factory):
     store, scheduler, config, root = runtime
     campaign, plan, runner = prepare(runtime, campaign_factory)
-    bad = {**plan.record(), "validator": str(root / campaign.id / "danger.py")}
+    bad = {**plan.record(), "validator": remote_path(root / campaign.id / "danger.py")}
     with pytest.raises(Blocked):
         plan_qc(store, config, bad, scheduler=scheduler)
     with pytest.raises(ValueError):

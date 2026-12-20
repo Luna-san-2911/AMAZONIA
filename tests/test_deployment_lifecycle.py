@@ -22,7 +22,7 @@ from amazonia.remote import Host, Remote, configure, dispatch
 from amazonia.scientific_qc import run_qc
 from amazonia.storage import Blocked, Store, checksum
 from test_autonomous_projects import command_plan, grant_for
-from test_home_deployment import _bundle, _transport
+from test_home_deployment import _bundle, _fake_runtime_dependency, _transport
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Remote compute and bootstrap use POSIX paths")
@@ -46,6 +46,7 @@ def test_deployment_lifecycle(tmp_path, monkeypatch, runtime, mock_provider, cap
             command.chmod(0o700)
     else:
         bundle = _bundle(tmp_path, config["revision"])
+        _fake_runtime_dependency(tmp_path, monkeypatch)
     host = Host(config["id"], "fixture", str(tmp_path / "remote"), bundle["revision"])
     remote = Store(Path(host.state))
     receipts = []
@@ -185,8 +186,11 @@ def test_deployment_lifecycle(tmp_path, monkeypatch, runtime, mock_provider, cap
     plan = remote.get("qc_plans", campaign.id)
     qc = approve("submit_scientific_qc", {"host": host.id, "id": campaign.id, "plan": plan})
     record = remote.get("qc_jobs", campaign.id)
-    with pytest.raises(Blocked, match="scheduled compute allocation"):
-        run_qc(remote, settings, campaign.id)
+    with monkeypatch.context() as login_node:
+        login_node.delenv("SLURM_JOB_ID", raising=False)
+        login_node.delenv("AMAZONIA_EXECUTION_BACKEND", raising=False)
+        with pytest.raises(Blocked, match="scheduled compute allocation"):
+            run_qc(remote, settings, campaign.id)
     with monkeypatch.context() as allocation:
         allocation.setenv("SLURM_JOB_ID", qc["job_id"])
         allocation.setenv("SLURM_JOB_NAME", record["name"])

@@ -6,11 +6,10 @@ from amazonia.models import Campaign, Step, Resources
 import pytest
 
 
-def test_campaign_summary_keeps_fingerprint_and_science(tmp_path):
-    home = Home(tmp_path / "home", tmp_path / "vault")
+def test_campaign_summary_keeps_fingerprint_and_science():
     c = Campaign(id="test", project="berry", host="hpc",
                  objective="Curate independently validated blueberry chromosomes",
-                 workspace=str(tmp_path / "work"), controller=Resources("cpu", 1, 100, 10),
+                 workspace="/remote/work", controller=Resources("cpu", 1, 100, 10),
                  steps=[Step("align", ["echo", "hello"], Resources("cpu", 1, 100, 10),
                              outputs=["done.txt"])],
                  max_cpu_minutes=100, max_parallel=1)

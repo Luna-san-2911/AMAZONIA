@@ -9,7 +9,7 @@ from __future__ import annotations
 def describe_action(action: str = "") -> dict:
     """Get the input schema for real-world action proposals."""
     from dataclasses import fields
-    from .actions import ACTIONS
+    from .action_dispatch import ACTIONS
     from .models import Campaign, Step, Resources
     from .remote import Host
     from .evolution import EvolutionPolicy
@@ -57,9 +57,38 @@ def describe_action(action: str = "") -> dict:
                       "method_revision": "automatically pinned to approved current revision",
                       "write": "bool", "model": "optional", "timeout": "seconds",
                       "skills": ["optional relevant skills"],
+                      "exploration_seconds": "0-300 seconds of model-selected argv in a verified local offline sandbox",
                       "preflight_tests": [["reviewed sandbox test argv, up to 12 commands"]],
+                      "reproduction_test": {"test": "optional 1-based approved test number",
+                                            "exit_code": "expected baseline failure code, 1-124",
+                                            "failure_contains": "expected assertion or failing test text"},
+                      "regression_paths": ["optional new tests/test_*.py paths, existing tests stay protected"],
+                      "output_checks": [{"path": "result.json", "format": "json or text",
+                                         "equals": "expected value, or use sha256, contains or sum_from"}],
+                      "verification_paths": ["optional relative paths to protect during approved tests"],
                       "preflight_timeout": "seconds reserved from total code task timeout",
                       "max_preflight_repairs": "0-3 automatic repair loops within budget"},
+        "investigate_code": {"project": "registered Git project", "batch_id": "session-local label",
+                             "objective": "instead of tasks, give one objective and components for automatic decomposition",
+                             "components": ["relative scope, up to four independent groups"],
+                             "max_worker_seconds": "optional shared total, including automatic review, at most 900",
+                             "acceptance": "only with implementers, requires preflight_tests argv arrays, optional verification_paths, preflight_timeout, reproduction_test",
+                             "tasks": [{"id": "task id", "objective": "isolated investigation goal",
+                                        "role": "explorer (default), researcher, performance, infrastructure, tester, reviewer, or implementer (writable isolated patch with automatic review)",
+                                        "depends_on": ["prerequisite IDs"], "seconds": "10-180"}],
+                             "parallel": "1-5", "model": "optional pinned model"},
+        "investigate_dossier": {"project": "owning project", "dossier_id": "approved dossier ID",
+                                "batch_id": "session-local label", "parallel": "1-5", "model": "optional pinned model",
+                                "include_abstracts": "bool, default false",
+                                "tasks": [{"id": "task ID", "objective": "read-only evidence question",
+                                           "role": "researcher, reviewer or scientific_reviewer",
+                                           "depends_on": ["prerequisite IDs"], "seconds": "10-180"}]},
+        "browser_check": {"project": "registered project", "worktree": "optional same-project worktree ID", "files": ["entry HTML first, then required static assets"],
+                          "click": "button ID", "observe": "result element ID",
+                          "expected": "exact new visible text after click, desktop and mobile"},
+        "visual_review": {"project": "registered Git project", "path": "relative image or PDF path",
+                          "page": "optional PDF page, 1-250", "question": "bounded question",
+                          "model": "optional vision-capable model; its endpoint receives a reduced-resolution PNG"},
         "test_worktree": {"key": "worktree id", "argv": ["approved command and args"],
                           "timeout": "seconds"},
         "preview_worktree": {"key": "worktree id"},
@@ -114,9 +143,10 @@ def describe_action(action: str = "") -> dict:
                                     "enabled": "true for read-only Trail review; false to revoke"},
         "submit_scientific_qc": {"host": "registered host", "id": "campaign", "plan": "validated scientific QC plan"},
     }
+    if schemas.keys() != ACTIONS:
+        raise RuntimeError("Action schema and approved handler registry disagree")
     if action:
         if action not in ACTIONS:
             raise ValueError("Unknown action")
         return {"action": action, "parameters": schemas[action]}
     return {"available_actions": sorted(ACTIONS)}
-

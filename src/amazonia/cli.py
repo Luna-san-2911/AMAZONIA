@@ -22,18 +22,41 @@ def parse():
     sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "sandbox"), default=None)
     ssh = sub.add_parser("ssh", help="Configure key-based SSH and install an HPC Remote")
     ssh.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    ssh_options = ssh.add_mutually_exclusive_group()
+    ssh_options.add_argument("--check", metavar="ALIAS", help="Verify a saved SSH profile and Remote readiness")
+    ssh_options.add_argument("--python", metavar="PATH", help="Use an absolute remote bootstrap Python path")
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     install.add_argument("--with-evolution", action="store_true",
                          help="Install or upgrade the optional isolated ShinkaEvolve environment")
     egin = sub.add_parser("install-egin", help="Install the pinned Egin binary; on HPC use a compute allocation")
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    check = sub.add_parser("model-check", help="Test one Egin model using a synthetic tool call")
+    check.add_argument("model")
+    check.add_argument("--allow-external", action="store_true", help="Allow potentially billable external inference")
+    check.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    stop = sub.add_parser("cancel-investigation", help="Stop an approved batch at its next safe boundary")
+    stop.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    stop.add_argument("--session", required=True)
+    stop.add_argument("proposal")
+    watcher = sub.add_parser("supervise-campaign", help="Monitor and recover an approved campaign within its budget")
+    watcher.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    watcher.add_argument("campaign")
+    watcher.add_argument("--polls", type=int, default=60)
     projects = sub.add_parser("projects", help="Inspect authorized project owners; --refresh checks Remotes")
     projects.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     projects.add_argument("--refresh", action="store_true")
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
+    hub = sub.add_parser("hub", help="Serve the local Home supervision interface")
+    hub.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    hub.add_argument("--port", type=int, default=0, help="Loopback port (default: select an available port)")
+    artifact = sub.add_parser("inspect-artifact", help="Inspect an image or PDF on this computer")
+    artifact.add_argument("path", type=Path)
+    artifact.add_argument("--page", type=int, default=1)
+    artifact.add_argument("--preview", action="store_true", help="Include a small luminance grid")
+    artifact.add_argument("--text", action="store_true", help="Extract bounded text from the selected PDF page")
     models = sub.add_parser("models", help="List Ollama models available to select")
     models.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     models.add_argument("--provider", choices=("ollama-cloud", "ollama-local"), default=None)
@@ -44,6 +67,7 @@ def parse():
     chat.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
+    chat.add_argument("--plain", action="store_true", help="Disable colors and live cursor updates")
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
                                  help="Stable ID for this conversation (default: default)")
@@ -75,22 +99,122 @@ def read_request():
     return json.loads(raw)
 
 
+def _internal_command(args):
+    from .remote import configure, config_for, dispatch, run_controller
+    store = Store(args.state)
+    if args.command == "_rpc":
+        try:
+            response = {"ok": True, "result": dispatch(store, read_request())}
+        except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
+            response = {"ok": False, "error": str(exc)}
+        installed = store.get("host", "config", {})
+        schema = store.get("host", "state_schema", {})
+        print(json.dumps({"protocol": PROTOCOL, "version": __version__,
+                          "revision": installed.get("revision"),
+                          "headquarters_id": installed.get("headquarters_id"),
+                          "state_schema": schema.get("version"), **response}))
+        return 0
+    if args.command == "_configure":
+        print(json.dumps(configure(store, read_request())))
+        return 0
+    if args.command == "_discover":
+        from .discovery import refresh
+        print(json.dumps(refresh(store, config_for(store))))
+        return 0
+    if args.command == "_evolution_tick":
+        from .evolution import tick_due
+        print(json.dumps(tick_due(store)))
+        return 0
+    if args.command == "_evolve":
+        from .evolution import EvolutionPolicy, run_shinka
+        rec = store.get("evolution_policies", args.policy)
+        if not rec:
+            raise Blocked("Unknown approved evolution policy")
+        result = run_shinka(EvolutionPolicy(**rec["policy"]), Path(args.task_root),
+                            model=args.model,
+                            expected_seed_hash=args.seed,
+                            expected_evaluator_hash=args.evaluator,
+                            store=store, run_id=args.run_id,
+                            gate_receipt_sha256=args.gate)
+        print(json.dumps(result))
+        return 0
+    if args.command == "_scientific_qc":
+        from .scientific_qc import run_qc
+        print(json.dumps(run_qc(store, config_for(store), args.campaign)))
+        return 0
+    if args.command == "_register_input":
+        from .inputs import run_registration
+        print(json.dumps(run_registration(store, args.key, config_for(store))))
+        return 0
+    if args.command == "_preflight":
+        from .preflight import run_step_preflight
+        print(json.dumps(run_step_preflight(store, args.campaign, args.step)))
+        return 0
+    if args.command == "_recover_dependency":
+        from .dependency_recovery import run_recovery
+        run_recovery(store, args.campaign, args.step)
+        return 0
+    if args.command == "_agent_step":
+        from .remote import run_agent_step
+        print(json.dumps(run_agent_step(store, args.campaign, args.step)))
+        return 0
+    if args.command == "_project_controller":
+        from .project_runtime import run_controller as project_controller
+        status = project_controller(store, args.project)
+        print(status)
+        return 0 if status in {"completed", "waiting_science", "paused", "successor_pending"} else 1
+    if args.command == "_controller":
+        state = run_controller(store, args.campaign)
+        print(state)
+        return 0 if state in {"technical_complete", "paused"} else 1
+
+
 def main():
     args = parse()
     try:
+        if args.command == "model-check":
+            from .model_probe import probe
+            result = probe(Store(args.state), args.model, allow_external=args.allow_external)
+            print(json.dumps(result, indent=2))
+            return 0 if result["status"] == "verified" else 1
+        if args.command == "inspect-artifact":
+            from .artifact_inspection import inspect_file
+            print(json.dumps(inspect_file(args.path.expanduser(), page=args.page, preview=args.preview,
+                                          include_text=args.text), indent=2))
+            return 0
+        if args.command == "hub":
+            from .hub import serve
+            if not 0 <= args.port <= 65535:
+                raise ValueError("Choose a port between 0 and 65535")
+            return serve(Store(args.state), args.port)
         if args.command == "sessions":
             from .session_registry import list_sessions
             print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
             return 0
+        if args.command == "cancel-investigation":
+            from .investigation_plan import cancel
+            print(json.dumps(cancel(Store(args.state), args.session, args.proposal)))
+            return 0
+        if args.command == "supervise-campaign":
+            from .campaign_watch import supervise
+            from .home import Home
+            from .installation import vault_path
+            home = Home(args.state, vault_path(args.state))
+            try:
+                print(json.dumps(supervise(home, args.campaign, args.polls)))
+                return 0
+            finally:
+                home.ssh_sessions.close()
         if args.command == "projects":
             from .home import Home
             from .installation import vault_path
             home = Home(args.state, vault_path(args.state))
             try:
-                print(json.dumps(home.projects(refresh=args.refresh), indent=2))
+                rows = home.projects(refresh=args.refresh, connect=args.refresh)
+                print(json.dumps(rows, indent=2))
             finally:
                 home.ssh_sessions.close()
-            return 0
+            return int(any("refresh_error" in row for row in rows))
         if args.command == "install":
             from .installation import install
             return install(args.state, with_evolution=args.with_evolution)
@@ -99,8 +223,10 @@ def main():
             print(json.dumps(install_egin(Store(args.state))))
             return 0
         if args.command == "ssh":
-            from .ssh_onboarding import setup_remote
-            return setup_remote(args.state)
+            from .ssh_onboarding import check_remote, setup_remote
+            if args.check is not None:
+                return check_remote(args.state, args.check)
+            return setup_remote(args.state, python=args.python)
         if args.command in {"setup", "chat", "sandbox-check", "models", "use-model"}:
             from .onboarding import setup, load_home
             if args.command == "sandbox-check":
@@ -150,76 +276,10 @@ def main():
             elif args.session is None:
                 args.session = "default"
             try:
-                return chat(home, model=args.model, session=args.session)
+                return chat(home, model=args.model, session=args.session, plain=args.plain)
             finally:
                 home.ssh_sessions.close()
-        from .remote import configure, config_for, dispatch, run_controller
-        store = Store(args.state)
-        if args.command == "_rpc":
-            try:
-                response = {"ok": True, "result": dispatch(store, read_request())}
-            except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
-                response = {"ok": False, "error": str(exc)}
-            installed = store.get("host", "config", {})
-            schema = store.get("host", "state_schema", {})
-            print(json.dumps({"protocol": PROTOCOL, "version": __version__,
-                              "revision": installed.get("revision"),
-                              "headquarters_id": installed.get("headquarters_id"),
-                              "state_schema": schema.get("version"), **response}))
-            return 0
-        if args.command == "_configure":
-            print(json.dumps(configure(store, read_request())))
-            return 0
-        if args.command == "_discover":
-            from .discovery import refresh
-            print(json.dumps(refresh(store, config_for(store))))
-            return 0
-        if args.command == "_evolution_tick":
-            from .evolution import tick_due
-            print(json.dumps(tick_due(store)))
-            return 0
-        if args.command == "_evolve":
-            from .evolution import EvolutionPolicy, run_shinka
-            rec = store.get("evolution_policies", args.policy)
-            if not rec:
-                raise Blocked("Unknown approved evolution policy")
-            result = run_shinka(EvolutionPolicy(**rec["policy"]), Path(args.task_root),
-                                model=args.model,
-                                expected_seed_hash=args.seed,
-                                expected_evaluator_hash=args.evaluator,
-                                store=store, run_id=args.run_id,
-                                gate_receipt_sha256=args.gate)
-            print(json.dumps(result))
-            return 0
-        if args.command == "_scientific_qc":
-            from .scientific_qc import run_qc
-            print(json.dumps(run_qc(store, config_for(store), args.campaign)))
-            return 0
-        if args.command == "_register_input":
-            from .inputs import run_registration
-            print(json.dumps(run_registration(store, args.key, config_for(store))))
-            return 0
-        if args.command == "_preflight":
-            from .preflight import run_step_preflight
-            print(json.dumps(run_step_preflight(store, args.campaign, args.step)))
-            return 0
-        if args.command == "_recover_dependency":
-            from .dependency_recovery import run_recovery
-            run_recovery(store, args.campaign, args.step)
-            return 0
-        if args.command == "_agent_step":
-            from .remote import run_agent_step
-            print(json.dumps(run_agent_step(store, args.campaign, args.step)))
-            return 0
-        if args.command == "_project_controller":
-            from .project_runtime import run_controller as project_controller
-            status = project_controller(store, args.project)
-            print(status)
-            return 0 if status in {"completed", "waiting_science", "paused", "successor_pending"} else 1
-        if args.command == "_controller":
-            state = run_controller(store, args.campaign)
-            print(state)
-            return 0 if state in {"technical_complete", "paused"} else 1
+        return _internal_command(args)
     except (Blocked, ValueError, KeyError, TypeError, OSError, __import__("subprocess").SubprocessError) as exc:
         print(f"AMAZONIA: {exc}", file=sys.stderr)
         return 1

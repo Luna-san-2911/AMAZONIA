@@ -43,15 +43,38 @@ def test_scoped_tools_reject_fabricated_names_and_wrong_arguments():
     assert calls == [("host", 5)]
 
 
+def test_progress_cannot_change_capability_results():
+    events = []
+
+    def observe(phase, name):
+        events.append((phase, name))
+        raise OSError("display unavailable")
+
+    def ping(value: str) -> str:
+        assert events[-1] == ("tool_started", "ping")
+        if value == "error":
+            raise Blocked("fixture failure")
+        return value
+
+    caps = Capabilities([ping], progress=observe)
+    assert caps.invoke("ping", {"value": "fixture"}) == "fixture"
+    with pytest.raises(Blocked, match="fixture failure"):
+        caps.invoke("ping", {"value": "error"})
+    assert events == [("tool_started", "ping"), ("tool_finished", "ping"),
+                      ("tool_started", "ping"), ("tool_failed", "ping")]
+
+
 def test_mcp_bridge_requires_token():
     def ping() -> str:
         return "pong"
 
     with bridge(Capabilities([ping])) as (url, token):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
-        with pytest.raises(urllib.error.HTTPError) as e:
-            urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=3)
-        assert e.value.code == 403
+        for _ in range(12):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=3)
+            assert e.value.code == 403
+            e.value.close()
         req = urllib.request.Request(url, data=body, headers={"Authorization": "Bearer " + token})
         with urllib.request.urlopen(req, timeout=3) as response:
             assert json.load(response)["result"]["tools"][0]["name"] == "ping"
@@ -119,6 +142,181 @@ def test_interrupted_step_never_replays(tmp_path, binary):
     assert calls == [1]
 
 
+@pytest.mark.parametrize("did_read", [False, True])
+def test_native_exit_without_unsafe_dispatch_retries_with_new_token(tmp_path, binary, did_read):
+    from amazonia.egin_bridge import replay_safe_read
+
+    @replay_safe_read
+    def ping() -> str:
+        return "pong"
+
+    attempts = []
+
+    def runner(*args, **kwargs):
+        attempts.append((kwargs["env"]["AMAZONIA_EGIN_BRIDGE_TOKEN"], json.loads(kwargs["data"])))
+        if len(attempts) == 1:
+            if did_read:
+                env = kwargs["env"]
+                request = urllib.request.Request(env["AMAZONIA_EGIN_BRIDGE_URL"],
+                    headers={"Authorization": "Bearer " + env["AMAZONIA_EGIN_BRIDGE_TOKEN"]},
+                    data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                     "params": {"name": "ping"}}).encode())
+                with urllib.request.urlopen(request, timeout=3) as reply:
+                    assert not json.load(reply)["result"]["isError"]
+            return Result(1, "", "provider fixture unavailable")
+        result = {"messages": [], "events": [{"type": "done", "text": "ready"}],
+                  "stats": {}, "status": "done"}
+        return Result(0, json.dumps({"result": result}), "")
+
+    store = Store(tmp_path / "state")
+    session = EginSession(store, "core", "ollama-local:fixture", "", [ping], runner=runner)
+    assert session.turn("task", max_steps=2)["text"] == "ready"
+    assert attempts[0][0] != attempts[1][0]
+    assert attempts[0][1] == attempts[1][1]
+    assert store.get("egin_sessions", "core")["last_recovery"] == {
+        "reason": "native_exit", "read_only_dispatches": int(did_read),
+    }
+
+
+def test_native_exit_after_dispatch_preserves_uncertain_effect(tmp_path, binary):
+    calls = []
+
+    def change() -> str:
+        calls.append("effect")
+        return "applied"
+
+    def runner(*args, **kwargs):
+        env = kwargs["env"]
+        request = urllib.request.Request(env["AMAZONIA_EGIN_BRIDGE_URL"],
+            headers={"Authorization": "Bearer " + env["AMAZONIA_EGIN_BRIDGE_TOKEN"]},
+            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                             "params": {"name": "change"}}).encode())
+        with urllib.request.urlopen(request, timeout=3) as reply:
+            assert not json.load(reply)["result"]["isError"]
+        return Result(1, "", "lost checkpoint")
+
+    store = Store(tmp_path / "state")
+    session = EginSession(store, "worker", "ollama-local:fixture", "task", [change], runner=runner)
+    with pytest.raises(Blocked, match="after a capability dispatch"):
+        session.turn("task")
+    assert store.get("egin_sessions", "worker")["inflight"]
+    with pytest.raises(Blocked, match="reconciliation"):
+        session.turn(None)
+    assert calls == ["effect"]
+
+
+@pytest.mark.parametrize("unsafe_dispatch", [False, True])
+def test_terminated_local_owner_replays_only_a_step_without_uncertain_effect(tmp_path, binary, unsafe_dispatch):
+    import subprocess
+    import sys
+    from textwrap import dedent
+
+    store = Store(tmp_path / "state")
+    program = dedent('''
+        import json, os, sys, urllib.request
+        from pathlib import Path
+        from amazonia.egin_runtime import EginSession
+        from amazonia.storage import Store
+
+        store = Store(Path(sys.argv[1]))
+        def change() -> str:
+            assert store.get("egin_effect_intents", "crash")["step"] == store.get(
+                "egin_sessions", "crash")["local_inflight_step"]
+            store.put("fixture", "effect", {"count": 1})
+            return "applied"
+
+        def die(*args, **kwargs):
+            if sys.argv[2] == "True":
+                env = kwargs["env"]
+                request = urllib.request.Request(env["AMAZONIA_EGIN_BRIDGE_URL"],
+                    headers={"Authorization": "Bearer " + env["AMAZONIA_EGIN_BRIDGE_TOKEN"]},
+                    data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                     "params": {"name": "change"}}).encode())
+                with urllib.request.urlopen(request, timeout=3) as reply:
+                    assert not json.load(reply)["result"]["isError"]
+            os._exit(23)
+
+        EginSession(store, "crash", "ollama-local:fixture", "", [change], runner=die,
+                    local_session=True).turn("original task", max_steps=2)
+    ''')
+    stopped = subprocess.run([sys.executable, "-c", program, str(store.root), str(unsafe_dispatch)],
+                             capture_output=True, timeout=15)
+    assert stopped.returncode == 23, stopped.stderr
+    assert store.get("egin_sessions", "crash")["inflight"]
+
+    def change() -> str:
+        pytest.fail("recovery reissued the capability")
+
+    def resume(*args, **kwargs):
+        assert not unsafe_dispatch
+        assert json.loads(kwargs["data"])["message"] == "original task"
+        result = {"messages": [], "events": [{"type": "done", "text": "resumed"}],
+                  "stats": {}, "status": "done"}
+        return Result(0, json.dumps({"result": result}), "")
+
+    session = EginSession(store, "crash", "ollama-local:fixture", "", [change], runner=resume,
+                          local_session=True)
+    if unsafe_dispatch:
+        with pytest.raises(Blocked, match="reconciliation"):
+            session.turn(None)
+        assert store.get("fixture", "effect") == {"count": 1}
+    else:
+        assert session.turn(None)["text"] == "resumed"
+        assert store.get("egin_sessions", "crash")["last_recovery"]["reason"] == "local_owner_terminated"
+
+
+def test_reaped_timeout_can_resume_from_disk(tmp_path, binary):
+    from amazonia.process import ProcessTimeout
+
+    def ping() -> str:
+        return "pong"
+
+    def timeout(*args, **kwargs):
+        raise ProcessTimeout("fixture child reaped")
+
+    store = Store(tmp_path / "state")
+    session = EginSession(store, "core", "ollama-local:fixture", "", [ping], runner=timeout)
+    with pytest.raises(Blocked, match="safe checkpoint preserved"):
+        session.turn("original request", max_steps=1)
+    assert store.get("egin_sessions", "core")["last_recovery"]["reason"] == "process_timeout"
+
+    def recovered(*args, **kwargs):
+        assert json.loads(kwargs["data"])["message"] == "original request"
+        result = {"messages": [], "events": [{"type": "done", "text": "recovered"}],
+                  "stats": {}, "status": "done"}
+        return Result(0, json.dumps({"result": result}), "")
+
+    restarted = EginSession(Store(store.root), "core", "ollama-local:fixture", "", [ping], runner=recovered)
+    assert restarted.turn(None, renew_exhausted=True)["text"] == "recovered"
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_home_can_resume_an_exhausted_checkpoint_without_replaying(tmp_path, binary, expired):
+    store = Store(tmp_path / "state")
+    requests = []
+
+    def ping() -> str:
+        return "pong"
+
+    def runner(*args, **kwargs):
+        payload = json.loads(kwargs["data"])
+        requests.append(payload)
+        status = "running" if len(requests) == 1 else "done"
+        result = {"status": status, "messages": [{"role": "user", "content": "original"}],
+                  "stats": {}, "events": [{"type": "done", "text": "ready"}] if status == "done" else []}
+        return Result(0, json.dumps({"result": result}), "")
+
+    session = EginSession(store, "home", "ollama-local:fixture", "", [ping], runner=runner)
+    with pytest.raises(Blocked, match="/resume"):
+        session.turn("original", max_steps=1)
+    if expired:
+        record = store.get("egin_sessions", "home")
+        store.put("egin_sessions", "home", {**record, "remaining": 1, "expires": 0})
+    assert session.turn(None, renew_exhausted=True)["text"] == "ready"
+    assert len(requests) == 2 and requests[0]["message"] == "original"
+    assert "message" not in requests[1]
+
+
 def test_binary_digest_mismatch_blocks(tmp_path, binary):
     def ping() -> str:
         return "pong"
@@ -140,10 +338,11 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
     binary, sha = runtime.verified_binary(Store(Path(source)))
     monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
     monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
-    calls, pings = mock_provider.requests, []
+    calls, pings, activity = mock_provider.requests, [], []
     canary = tmp_path / "must-not-exist"
 
     def ping(value: str) -> str:
+        assert activity[-1] == ("tool_started", "ping")
         pings.append(value)
         return "pong"
 
@@ -168,11 +367,16 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))
     session = EginSession(Store(tmp_path / "state"), "real", "ollama-local:test",
                           "Use the approved tool.", [ping, library])
-    reply = session.turn("Check the approved tool", timeout=60, max_steps=8)
+    reply = session.turn("Check the approved tool", timeout=60, max_steps=8,
+                         progress=lambda phase, name: activity.append((phase, name)))
     assert reply["text"] == "verified"
     assert pings == ["test"]
     assert not canary.exists()
     assert len(calls) == 5
+    assert [name for phase, name in activity if phase == "tool_finished"] == [
+        "ping", "skill_library", "skill_library"]
+    assert activity[0] == activity[-1] == ("model_waiting", "")
+    assert all(name != "bash" for _, name in activity)
     assert {t["function"]["name"] for t in calls[0]["tools"]} == {"amazonia__ping", "amazonia__skill_library"}
     assert any("not authorized" in str(m.get("content", "")) for m in calls[-1]["messages"])
     assert "You are AMAZONIA" in calls[0]["messages"][0]["content"]
@@ -221,8 +425,6 @@ def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
     source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
     if not source:
         pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    if os.name == "nt":
-        pytest.skip("The pinned Egin eval runner uses the POSIX cp command")
     cases = [tomllib.loads(path.read_text(encoding="utf-8"))
              for path in sorted(AGENT.joinpath("evals").iterdir(), key=lambda p: p.name)]
     mock_provider.answers.update({case["prompt"]: case["expect"] for case in cases})
@@ -266,3 +468,38 @@ def test_real_pinned_egin_byok_chat_tool_roundtrip(tmp_path, monkeypatch, mock_p
     assert len(mock_provider.requests) == 2
     assert all(request["model"] == "gpt-6-router" for request in mock_provider.requests)
     assert any(m.get("role") == "tool" for m in mock_provider.requests[-1]["messages"])
+
+
+def test_reviewed_steering_enters_next_native_step_once(tmp_path, monkeypatch, mock_provider):
+    import os
+    from pathlib import Path
+    from amazonia import egin_runtime as runtime
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source:
+        pytest.skip("Installed Egin required")
+    store = Store(tmp_path / "state")
+    store.put("runtime", "egin", Store(Path(source)).get("runtime", "egin"))
+    monkeypatch.setattr(runtime, "LOCAL_URL", mock_provider.url)
+    mock_provider.replies.extend([("amazonia__ping", {"value": "test"}), "Revised answer"])
+    acknowledgements = []
+
+    def ping(value: str) -> str:
+        return value
+
+    def review(last_id):
+        assert last_id is None
+
+        def acknowledge():
+            saved = store.get("egin_sessions", "steer")
+            assert not saved["inflight"] and saved["last_steering_id"] == "reviewed"
+            acknowledgements.append(saved["pending_message"])
+
+        return "reviewed", "Consider the second fixture", acknowledge
+
+    agent = EginSession(store, "steer", "ollama-local:test", "", [ping],
+                        local_session=True, review_steering=review)
+    result = agent.turn("Check the first fixture", timeout=45, max_steps=3)
+    assert result["text"] == "Revised answer"
+    assert acknowledgements == ["Consider the second fixture"]
+    assert len(mock_provider.requests) == 2
+    assert "Consider the second fixture" in str(mock_provider.requests[1]["messages"])

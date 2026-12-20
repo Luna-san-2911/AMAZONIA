@@ -8,7 +8,77 @@ from __future__ import annotations
 import json
 from .storage import digest
 
-def describe(record: dict) -> str:
+def _campaign_review(payload):
+    rows = []
+    c = payload["contract"]
+    rows += [f"Research objective: {c['objective']}",
+             f"Project / host: {c['project']} / {c['host']}",
+             f"Output workspace: {c['workspace']}",
+             f"Steps: {len(c['steps'])}; maximum parallel: {c['max_parallel']}",
+             f"Approved total CPU minutes: {c['max_cpu_minutes']}",
+             f"Approved total GPU minutes: {c['max_gpu_minutes']}",
+             f"Inputs: {', '.join(c['input_artifacts']) or 'none registered'}",
+             f"Campaign dependencies: {', '.join(c['depends_on']) or 'none'}"]
+    for s in c["steps"]:
+        res = s["resources"]
+        rows.append(f"  • {s['id']} ({s['kind']}): {res['cpus']} CPUs / "
+                    f"{res['memory_mb']} MB / {res['minutes']} min; "
+                    f"max attempts {s['max_attempts']}")
+        if s["kind"] == "code":
+            rows.append(f"    Coding goal: {s['agent_objective'][:250]}")
+        else:
+            rows.append("    Approved command: "
+                        + " ".join(s["argv"])[:250])
+        if s["max_memory_mb"] or s["max_minutes"]:
+            rows.append("    Recovery ceilings: "
+                        + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
+                        + str(s["max_minutes"] or res["minutes"]) + " min")
+        if s.get("preflight_tests"):
+            pre = s["preflight_resources"]
+            rows.append("    Compute preflight: {} CPUs / {} MB / {} min".format(
+                pre["cpus"], pre["memory_mb"], pre["minutes"]))
+            for test in s["preflight_tests"]:
+                rows.append("    Approved preflight argv: " + json.dumps(test))
+        if s.get("software_environment"):
+            rows.append("    Validated software environment: " + s["software_environment"])
+        for rule in s.get("software_recovery", []):
+            rows.append("    Approved dependency recovery: " + json.dumps(rule, sort_keys=True))
+        rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
+    if payload.get("qc_plan"):
+        quality = payload["qc_plan"]
+        rows.append(f"Independent QC evaluator: {quality['validator']}")
+        rows.append(f"QC fingerprint: {quality['validator_sha256']}")
+        for item in quality["criteria"]:
+            rows.append(f"    Required QC: {item['metric']} {item['operator']} {item['threshold']}")
+        rows.append("Scientific acceptance requires a separate reviewer signoff.")
+    else:
+        rows.append("Independent scientific QC must be approved separately before acceptance.")
+    rows.append(f"Exact campaign fingerprint: {payload['fingerprint']}")
+    return rows
+
+
+def _investigation_review(action, payload):
+    rows = []
+    if payload.get("acceptance"):
+        rows += ["WRITABLE isolated candidates. No merge or publication.",
+                 "Shared independent acceptance " + json.dumps(payload["acceptance"], sort_keys=True)]
+    access = "Candidate project" if payload.get("acceptance") else "Read-only project"
+    rows += [f"{access}: {payload['project']}", f"Model: {payload['model']}",
+             f"Concurrent investigations: up to {payload['parallel']}"]
+    if action == "investigate_dossier":
+        rows += [f"Dossier: {payload['dossier_id']}", f"Evidence digest: {payload['evidence_digest']}",
+                 f"Include abstract excerpts: {'yes' if payload['include_abstracts'] else 'no'}"]
+    else:
+        rows.append(f"Revision: {payload['source_revision']}")
+    if "max_worker_seconds" in payload:
+        rows.append(f"Maximum combined worker time {payload['max_worker_seconds']}s")
+    for task in payload["tasks"]:
+        dependencies = ", ".join(task["depends_on"]) or "none"
+        rows.append(f"{task['id']} [{task.get('role', 'read-only')}] ({task['seconds']}s; dependencies {dependencies}) — {task['objective']}")
+    return rows
+
+
+def describe(record: dict, *, brief: bool = False) -> str:
     action = record["action"]
     payload = record["parameters"]
     rows = [f"Proposal {record['id']} · {action.replace('_', ' ')}",
@@ -45,50 +115,7 @@ def describe(record: dict) -> str:
                  "Requires explicit Entire hooks and manual checkpoint upload policy.",
                  "Transcripts may contain sensitive data. No automatic publication."]
     elif action == "submit_campaign":
-        c = payload["contract"]
-        rows += [f"Research objective: {c['objective']}",
-                 f"Project / host: {c['project']} / {c['host']}",
-                 f"Output workspace: {c['workspace']}",
-                 f"Steps: {len(c['steps'])}; maximum parallel: {c['max_parallel']}",
-                 f"Approved total CPU minutes: {c['max_cpu_minutes']}",
-                 f"Approved total GPU minutes: {c['max_gpu_minutes']}",
-                 f"Inputs: {', '.join(c['input_artifacts']) or 'none registered'}",
-                 f"Campaign dependencies: {', '.join(c['depends_on']) or 'none'}"]
-        for s in c["steps"]:
-            res = s["resources"]
-            rows.append(f"  • {s['id']} ({s['kind']}): {res['cpus']} CPUs / "
-                        f"{res['memory_mb']} MB / {res['minutes']} min; "
-                        f"max attempts {s['max_attempts']}")
-            if s["kind"] == "code":
-                rows.append(f"    Coding goal: {s['agent_objective'][:250]}")
-            else:
-                rows.append("    Approved command: "
-                            + " ".join(s["argv"])[:250])
-            if s["max_memory_mb"] or s["max_minutes"]:
-                rows.append("    Recovery ceilings: "
-                            + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
-                            + str(s["max_minutes"] or res["minutes"]) + " min")
-            if s.get("preflight_tests"):
-                pre = s["preflight_resources"]
-                rows.append("    Compute preflight: {} CPUs / {} MB / {} min".format(
-                    pre["cpus"], pre["memory_mb"], pre["minutes"]))
-                for test in s["preflight_tests"]:
-                    rows.append("    Approved preflight argv: " + json.dumps(test))
-            if s.get("software_environment"):
-                rows.append("    Validated software environment: " + s["software_environment"])
-            for rule in s.get("software_recovery", []):
-                rows.append("    Approved dependency recovery: " + json.dumps(rule, sort_keys=True))
-            rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
-        if payload.get("qc_plan"):
-            quality = payload["qc_plan"]
-            rows.append(f"Independent QC evaluator: {quality['validator']}")
-            rows.append(f"QC fingerprint: {quality['validator_sha256']}")
-            for item in quality["criteria"]:
-                rows.append(f"    Required QC: {item['metric']} {item['operator']} {item['threshold']}")
-            rows.append("Scientific acceptance requires a separate reviewer signoff.")
-        else:
-            rows.append("Independent scientific QC must be approved separately before acceptance.")
-        rows.append(f"Exact campaign fingerprint: {payload['fingerprint']}")
+        rows.extend(_campaign_review(payload))
     elif action == "submit_scientific_qc":
         plan = payload["plan"]
         rows += [f"Scientific campaign: {plan['campaign']}",
@@ -132,6 +159,16 @@ def describe(record: dict) -> str:
         for test in recipe["tests"]:
             rows.append("    Smoke test: " + json.dumps(test))
         rows.append("Third-party installation executes code; site policy and trust must be reviewed.")
+    elif action == "browser_check":
+        rows += ["Run project JavaScript in disposable sandboxed Chromium contexts at desktop and mobile sizes.",
+                 "Save local screenshots. Approved files and interaction " + json.dumps(payload, sort_keys=True)]
+    elif action == "visual_review":
+        rows += [f"Artifact: {payload['project']} / {payload['path']} (page {payload['page']})",
+                 f"Destination: {payload['endpoint']} · {payload['model']}",
+                 f"Purpose: {payload['question']}", f"Source SHA-256: {payload['sha256']}",
+                 "One reduced-resolution PNG will be sent to this model endpoint."]
+    elif action in {"investigate_code", "investigate_dossier"}:
+        rows += _investigation_review(action, payload)
     elif action == "code_task":
         rows += [f"Project: {payload['project']}",
                  f"Goal: {payload['objective'][:300]}",
@@ -141,6 +178,20 @@ def describe(record: dict) -> str:
                  "Approved preflight tests: " + json.dumps(payload.get("preflight_tests", []))[:1500],
                  "Max automatic sandbox repairs: {}".format(payload.get("max_preflight_repairs", 1)),
                  "Egin traces stay local; no automatic transcript export."]
+        if payload.get("regression_paths"):
+            rows.append("New regression files authorized for creation " + json.dumps(payload["regression_paths"]))
+        if payload.get("output_checks"):
+            rows.append("Required output checks " + json.dumps(payload["output_checks"], sort_keys=True))
+        if reproduction := payload.get("reproduction_test"):
+            rows.append(f"Regression check {reproduction['test']} must exit {reproduction['exit_code']} "
+                        "before edits and pass in final verification.")
+            if reproduction.get("failure_contains"):
+                rows.append("Required failure signature: " + json.dumps(reproduction["failure_contains"]))
+        if payload.get("preflight_tests") and payload.get("write") and payload.get("max_preflight_repairs", 1):
+            rows.append("The worker may spend one repair round on diagnostic tests. Final verification is reserved.")
+        if payload.get("exploration_seconds"):
+            rows.append(f"Model-selected sandbox commands: up to {payload['exploration_seconds']} seconds, "
+                        "eight calls, and no network. Only independent final checks can verify completion.")
     elif action == "learn_instinct":
         rows += [f"Operation: {payload['operation']}; role: {payload['role']}",
                  f"Scope: {payload['project'] or 'GLOBAL (explicitly generalized feedback)'}",
@@ -177,6 +228,8 @@ def describe(record: dict) -> str:
         for key, value in payload.items():
             text = json.dumps(value, ensure_ascii=False, default=str)
             rows.append(f"{key}: {text[:200]}" + ("…" if len(text) > 200 else ""))
+    if brief:
+        return "\n".join([rows[0], *rows[2:5]])
     return "\n".join(rows) + ("\n\nUse 'details " + record["id"]
                              + "' to inspect the exact immutable parameters.")
 

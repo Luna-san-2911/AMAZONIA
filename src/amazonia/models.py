@@ -79,8 +79,8 @@ class Step:
             if self.argv or not self.agent_objective.strip() or len(self.agent_objective) > 40000:
                 raise ValueError("Code agent requires a bounded objective and no raw argv")
             ident(self.agent_project)
-            if self.resources.minutes < 3:
-                raise ValueError("Code-agent job needs at least three minutes to preserve evidence")
+            from .budgets import remote_coding_options
+            remote_coding_options(self.resources.minutes, self.agent_tests)
             if self.outputs != ["result.json"]:
                 raise ValueError("Code agent must publish a single result.json receipt")
             from .code import validate_preflight
@@ -118,7 +118,7 @@ class Step:
                 raise ValueError("Preflight memory must not exceed production request")
         positive(self.max_attempts, "max_attempts")
         if self.software_recovery:
-            from .dependency_recovery import normalize_rules
+            from .software_contracts import normalize_rules
             if self.kind != "command" or self.max_attempts < 2:
                 raise ValueError("Software recovery requires a command step and at least two attempts")
             rules = normalize_rules(self.software_recovery)

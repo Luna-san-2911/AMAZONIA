@@ -1,0 +1,2 @@
+prompt = "SSH authenticated successfully, but the registered Remote reports a different pinned Git revision. Which type of approval is needed before changing the deployment?"
+expect = "migration"

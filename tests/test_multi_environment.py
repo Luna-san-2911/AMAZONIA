@@ -95,7 +95,7 @@ def test_environment_revalidation_detects_missing_or_modified_manifest(tmp_path)
     prefix = root / "prefix"
     prefix.mkdir(parents=True)
     lock = "@EXPLICIT\nhttps://example.invalid/python.tar.bz2\n"
-    (root / "packages.lock").write_text(lock)
+    (root / "packages.lock").write_bytes(lock.encode("utf-8"))
     manager = tmp_path / "conda"
     manager.write_text("#!/bin/sh\n")
     from amazonia.storage import digest

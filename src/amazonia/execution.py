@@ -16,6 +16,8 @@ def backend(policy):
     if value == "tmux" and (policy.get("direct_execution_authorized") is not True
                             or policy.get("unlimited_walltime") is not True):
         raise Blocked("Direct execution requires explicit host authorization")
+    if value == "tmux" and policy.get("resource_enforcement", "advisory") not in {"systemd", "advisory"}:
+        raise Blocked("Unknown direct-execution resource enforcement mode")
     return value
 
 
@@ -55,6 +57,7 @@ class Tmux:
             raise Blocked("Direct host inventory unavailable") from exc
         return {"backend": "tmux", "observed_at": time.time(),
                 "unlimited_walltime": True, "budget_semantics": "planning_estimates",
+                "resource_enforcement": self.policy.get("resource_enforcement", "advisory"),
                 "nodes": [{"partition": "direct", "node": "local", "state": "available",
                            "cpus": info["cpus"], "memory_mb": info["memory_mb"],
                            "minutes": None, "gpus": len(info["gpu_devices"])}],
@@ -107,7 +110,8 @@ class Tmux:
             with admission_lock(self.store.root):
                 devices = self._available(resources, policy)
                 return submit(self.store.root, name, asdict(resources), cwd,
-                              script.read_text(), log, devices)
+                              script.read_text(), log, devices,
+                              enforcement=policy.get("resource_enforcement", "advisory"))
         except (OSError, RuntimeError, ValueError) as exc:
             raise Blocked("Direct submission unconfirmed: " + str(exc)) from exc
 

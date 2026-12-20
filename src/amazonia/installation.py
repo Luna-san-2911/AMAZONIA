@@ -106,7 +106,12 @@ def install(state, *, repository=None, with_evolution=False):
         Home(Path(state), vault)
         store.put("runtime", "vault", {"path": str(vault)})
         record = store.get("runtime", "installation", {})
+        from .outcomes import record as outcome
         record.update(home_python=sys.executable, vault=str(vault))
+        # Health observations change on every run. Keep the installation identity idempotent.
+        store.put("runtime", "installation_check", outcome("home_installation", [
+            ("pinned runtime installed", True, bool(store.get("runtime", "egin"))),
+            ("dependency check", True, True), ("imports and Home initialization", True, True)]))
         store.put("runtime", "installation", record)
         if with_evolution:
             repo = Path(repository or Path(__file__).resolve().parents[2])

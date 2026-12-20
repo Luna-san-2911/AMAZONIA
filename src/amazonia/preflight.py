@@ -6,7 +6,6 @@ receipt verification. HPC preflight is NOT an OS security sandbox.
 """
 from __future__ import annotations
 
-import os
 import sys
 import time
 from pathlib import Path
@@ -52,9 +51,9 @@ def receipt_matches(campaign, step, rec, preflight, receipt=None):
 
 def run_step_preflight(store: Store, campaign_id: str, step_id: str) -> dict:
     """Execute an immutable set of approved checks in a small compute allocation."""
-    from .campaign import load_contract
+    from .campaign_contracts import load_contract
     from .discovery import compute_only
-    from .remote import config_for
+    from .remote_config import config_for
     from .software import validated_invocation
     from .dependency_recovery import command_for_rule
     compute_only()

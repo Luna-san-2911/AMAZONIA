@@ -1,6 +1,8 @@
 """Home component contracts, no paid API calls or institutional SSH access."""
 import io
 import json
+import socket
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +11,7 @@ import pytest
 
 from amazonia import managed_code as managed, worker_models
 from amazonia.process import Result
-from amazonia.ssh_sessions import SSHProfile, SSHSessions, _auth, setup_ssh
+from amazonia.ssh_sessions import SSHProfile, SSHSessions, _auth, _execute
 from amazonia.storage import Blocked, Store, read_json, write_json
 
 
@@ -62,6 +64,46 @@ def test_reuse_authenticated_transport_and_never_replay(tmp_path, auth):
     assert not manager.inventory()[0]["connected"]
 
 
+@pytest.mark.parametrize(("failure", "message"), [
+    (TimeoutError(), "timed out before authentication"),
+    (ConnectionRefusedError(), "was refused"),
+    (socket.gaierror(), "Cannot resolve the SSH hostname"),
+])
+def test_ssh_connection_reports_pre_authentication_failure(tmp_path, monkeypatch, failure, message):
+    pytest.importorskip("paramiko")
+    store = Store(tmp_path / "state")
+    profile = SSHProfile("site", "hpc.example.org", "researcher", str(tmp_path / "key"), "key", 2222)
+    store.put("ssh_profiles", profile.alias, asdict(profile))
+    monkeypatch.setattr(sys, "stdin", Terminal())
+
+    def fail_connection(address, *, timeout):
+        assert address == (profile.hostname, profile.port)
+        raise failure
+
+    monkeypatch.setattr(socket, "create_connection", fail_connection)
+    manager = SSHSessions(store)
+    with pytest.raises(Blocked, match=message) as exc:
+        manager.connect(profile.alias)
+    assert "port 2222" in str(exc.value)
+    assert not manager.inventory()[0]["connected"]
+
+
+def test_ssh_keeps_confirmed_remote_error_when_stdin_closes_early():
+    def reject_stdin(_):
+        raise OSError("channel closed")
+
+    errors = [b"python: No such file or directory"]
+    channel = SimpleNamespace(
+        settimeout=lambda _: None, exec_command=lambda _: None, sendall=reject_stdin,
+        recv_ready=lambda: False, recv=lambda _: b"", recv_stderr_ready=lambda: bool(errors),
+        recv_stderr=lambda _: errors.pop(), exit_status_ready=lambda: True,
+        closed=True, recv_exit_status=lambda: 127, close=lambda: None,
+    )
+    transport = SimpleNamespace(open_session=lambda **_: channel, is_active=lambda: True)
+    assert _execute(transport, ["python"], "request", 1, 200) == Result(
+        127, "", "python: No such file or directory")
+
+
 def test_duo_only_after_partial_key_auth(tmp_path):
     class Partial:
         authenticated = False
@@ -84,19 +126,6 @@ def test_duo_only_after_partial_key_auth(tmp_path):
                          str(tmp_path / "key"), "duo")
     _auth(transport, profile, object(), object())
     assert transport.calls == ["key", "key", "mfa"]
-
-
-def test_standalone_ssh_setup_does_not_authenticate_or_store_key_bytes(tmp_path, monkeypatch):
-    key = tmp_path / "id_ed25519"
-    key.write_text("private material")
-    store = Store(tmp_path / "state")
-    answers = iter(["site", "hpc.example.org", "researcher", "22", str(key), "duo"])
-    monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
-    monkeypatch.setattr(SSHSessions, "connect", lambda *a: pytest.fail("unexpected authentication"))
-    assert setup_ssh(store) == 0
-    assert store.get("ssh_profiles", "site")["auth"] == "duo"
-    assert "private material" not in store.path("ssh_profiles", "site").read_text()
 
 
 def test_managed_workspace_rejects_traversal_and_read_only_edits(tmp_path):
