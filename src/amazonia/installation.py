@@ -98,6 +98,11 @@ def install(state, *, repository=None, with_evolution=False):
     store = Store(state)
     with store.transaction("home-install"):
         from .egin_install import install_egin
+        from .outcomes import record as outcome
+        # A stopped upgrade must not leave a previous success as the latest observation.
+        store.put("runtime", "installation_check", outcome("home_installation",
+                  [("Home checks completed", True, None)],
+                  next_step="Inspect the installer failure or interruption and rerun amazonia install"))
         install_egin(store)
         _invoke([sys.executable, "-c", "import paramiko, keyring; import amazonia.chat, amazonia.egin_runtime"], timeout=60)
         _invoke([sys.executable, "-m", "pip", "check"], timeout=60)
@@ -106,13 +111,12 @@ def install(state, *, repository=None, with_evolution=False):
         Home(Path(state), vault)
         store.put("runtime", "vault", {"path": str(vault)})
         record = store.get("runtime", "installation", {})
-        from .outcomes import record as outcome
         record.update(home_python=sys.executable, vault=str(vault))
         # Health observations change on every run. Keep the installation identity idempotent.
+        store.put("runtime", "installation", record)
         store.put("runtime", "installation_check", outcome("home_installation", [
             ("pinned runtime installed", True, bool(store.get("runtime", "egin"))),
             ("dependency check", True, True), ("imports and Home initialization", True, True)]))
-        store.put("runtime", "installation", record)
         if with_evolution:
             repo = Path(repository or Path(__file__).resolve().parents[2])
             if not (repo / "pyproject.toml").is_file() or not (repo / "src/amazonia").is_dir():

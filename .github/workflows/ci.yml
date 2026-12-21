@@ -49,7 +49,11 @@ jobs:
           amazonia --help
           python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
   distribution:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -57,18 +61,12 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Build and verify the complete packaged definition
+        shell: bash
         run: |
           python -m pip install build
           python -m build
           python scripts/check_distribution.py dist
-          for package in dist/*; do
-            python -m venv "$RUNNER_TEMP/clean"
-            "$RUNNER_TEMP/clean/bin/python" -m pip install "$package"
-            "$RUNNER_TEMP/clean/bin/python" -m pip check
-            "$RUNNER_TEMP/clean/bin/amazonia" --help
-            "$RUNNER_TEMP/clean/bin/python" -c "from amazonia.skills import skill_catalog, skill_reference; assert skill_catalog(); assert skill_reference('github-development','references/coding.md')"
-            rm -r "$RUNNER_TEMP/clean"
-          done
+          python scripts/check_clean_install.py dist
   integrations:
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
@@ -92,6 +90,7 @@ jobs:
           rustc --version
           echo "version=$(rustc --version | awk '{print $2"-"$3}' | tr -d '()')" >> "$GITHUB_OUTPUT"
       - name: Cache pinned Egin executable and digest receipt
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/cache@v4
         with:
           path: |
@@ -155,6 +154,7 @@ jobs:
           rustc --version
           echo "version=$(rustc --version | awk '{print $2"-"$3}' | tr -d '()')" >> "$GITHUB_OUTPUT"
       - name: Cache pinned Egin executable and digest receipt
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/cache@v4
         with:
           path: |

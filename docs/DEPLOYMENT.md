@@ -184,6 +184,8 @@ must not be automatically retried. This separation preserves bounded spend.
 
 ## Development and GitHub review
 
+See [R12 release checks](R12.md) for interrupted installations, clean package checks, and the optional hosted restart test.
+
 Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux job checks the offline test sandbox and optional ShinkaEvolve install. The Windows job checks the MSVC build and optional managed clients.
 
 Run the equivalent package checks from the checkout:
@@ -192,6 +194,7 @@ Run the equivalent package checks from the checkout:
 python -m pip install -e '.[agents,test]' build
 python -m build
 python scripts/check_distribution.py dist
+python scripts/check_clean_install.py dist
 amazonia install
 AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 ```
