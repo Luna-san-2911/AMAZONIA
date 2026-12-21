@@ -36,6 +36,9 @@ def test_approved_investigators_resume_capacity_and_run_dependencies(tmp_path, m
             assert {"edit_code", "write_code", "run_experiment", "propose"}.isdisjoint(self.tools)
 
         def turn(self, text, *, timeout, max_steps):
+            if text.startswith("Synthesize"):
+                assert '"a": "Find threshold"' in text and '"b": "Check cutoff"' in text
+                text = text.splitlines()[0]
             calls.append(text)
             assert timeout <= 20 and max_steps == 12
             if text == "Synthesize":
