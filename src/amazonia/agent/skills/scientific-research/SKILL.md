@@ -17,3 +17,12 @@ Revisit a method when the organism, ploidy, input type, evidence or review date 
 Before reusing a method, check its applicability, pinned implementation, independent test receipt and review interval. Record evidence gaps and competing interpretations in the project. Request researcher approval for consequential decisions. See `references/review.md` for the independent evidence check.
 
 Use the exact method record and its applicability criteria for reuse. If a new observation conflicts with the dossier, document the discrepancy with both sources and request the missing evidence. Keep the design, current approval, independent QC and the researcher’s eventual acceptance distinct in the report.
+
+For claim-level review, use review_science and retain the review_id with the
+report. Before reuse call read_context with scope dossiers, the same project
+and query review:<review_id>. Find recent IDs with reviews:<dossier_id>. Follow references/claims.md for the format.
+Current means the packet matches and excerpts occur in the cited material.
+Check that each excerpt actually supports the claim. Report uncertainty and
+conflicting sources. For stale or unavailable evidence inspect the dossier
+and obtain a new authorized review. For untraceable output discard the
+unsupported conclusions and inspect the reported error. Never infer QC.
