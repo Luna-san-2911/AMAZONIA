@@ -11,12 +11,40 @@ from uuid import uuid4
 
 from .session_registry import list_sessions
 from .supervision import campaigns, outcomes, session_metrics
-from .storage import Blocked, ident, local_lock
+from .storage import Blocked, digest, ident, local_lock
 from .telemetry import recent_activity
 
 
 def _fields(row, keys):
     return {key: row[key] for key in keys if key in row}
+
+
+def _workspace(batches, proposals):
+    """Match exact approved plans, including queued steps absent from the live record."""
+    plans = {}
+    for proposal in proposals:
+        if proposal["action"] in {"investigate_code", "investigate_dossier"} and proposal.get("started_at"):
+            plans.setdefault(digest(proposal["parameters"]), proposal)
+    views = []
+    for batch in batches:
+        proposal = plans.get(batch.get("binding"))
+        if not proposal:
+            continue
+        plan = proposal["parameters"]
+        steps = []
+        for task in plan["tasks"]:
+            row = batch["tasks"].get(task["id"], {})
+            step = _fields(task, ("id", "role", "depends_on", "seconds"))
+            step.update(status=row.get("status", "queued"), blocked_by=row.get("blocked_by", []),
+                        sources=[_fields(ref, ("line", "sha256")) for ref in row.get("sources", [])[:12]])
+            step.update(_fields(row, ("patch_sha256", "receipt")))
+            steps.append(step)
+        views.append({**_fields(proposal, ("id", "session")),
+                      **_fields(plan, ("project", "parallel", "max_worker_seconds",
+                                       "source_revision", "evidence_digest")),
+                      "status": batch["status"], "observed_at": batch["observed_at"], "steps": steps,
+                      "verification": (proposal.get("verification") or {}).get("status", "unverified")})
+    return views
 
 
 def snapshot(store):
@@ -41,6 +69,7 @@ def snapshot(store):
         "investigations": [{**_fields(row, ("project", "status", "observed_at")),
                             "tasks": {name: task["status"] for name, task in row["tasks"].items()}}
                            for row in batches[:12]],
+        "workspace": _workspace(batches[:12], approvals),
         "activity": activity["events"],
         "audit_warnings": len(activity["warnings"]),
     }

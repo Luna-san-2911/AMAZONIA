@@ -61,7 +61,133 @@ for (const tab of document.querySelectorAll("[data-view]")) {
   });
 }
 
+let plans = [], receipts = [], selectedTask = "", lastData = "";
+function element(tag, text, style) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (style) node.className = style;
+  return node;
+}
+
+function optionsFor(id, entries, describe) {
+  const select = get(id);
+  const previous = select.value;
+  select.replaceChildren(...entries.map(r => new Option(describe(r), r.id)));
+  if (entries.some(r => r.id === previous)) select.value = previous;
+  select.disabled = !entries.length;
+  if (!entries.length) select.add(new Option("No records yet", ""));
+}
+
+function inspectReceipt() {
+  const row = receipts.find(r => r.id === get("receipt").value);
+  const panel = get("proof");
+  panel.replaceChildren();
+  if (!row) return;
+  panel.append(element("strong", label(row.action) + " / " + label(row.verification)),
+    element("p", row.session + " · " + stamp(row.observed_at)),
+    element("code", "/work " + row.id));
+  const artifact = row.artifact;
+  if (artifact) {
+    panel.append(element("p", [artifact.format, artifact.raster_width && artifact.raster_width + " × " + artifact.raster_height,
+      artifact.page && "Page " + artifact.page + " of " + artifact.pages].filter(Boolean).join(" · ")));
+  }
+  for (const item of row.viewports || []) {
+    panel.append(element("p", item.width + " px · " + (item.passed ? "Passed" : "Failed")),
+      element("code", item.sha256 || "No screenshot digest"));
+  }
+  for (const hash of [artifact?.sha256, row.source_revision, row.evidence_digest])
+    if (hash) panel.append(element("code", hash));
+}
+
+function renderPlan() {
+  const plan = plans.find(r => r.id === get("batch").value);
+  const flow = get("flow"), detail = get("inspector"), bar = get("progress");
+  const focus = flow.contains(document.activeElement);
+  flow.replaceChildren();
+  detail.replaceChildren();
+  bar.hidden = !plan;
+  if (!plan) {
+    get("plan-summary").textContent = "Run an approved investigation in chat to see its tasks here.";
+    return;
+  }
+  const steps = plan.steps;
+  bar.max = steps.length;
+  bar.value = steps.filter(s => s.status === "completed").length;
+  get("plan-summary").textContent = [label(plan.status), bar.value + " of " + steps.length + " completed",
+    plan.parallel + " parallel slots", plan.max_worker_seconds && plan.max_worker_seconds + " worker-seconds approved"]
+    .filter(Boolean).join(" · ");
+  const current = steps.find(s => s.id === selectedTask) || steps.find(s => s.status === "running") || steps[0];
+  selectedTask = current.id;
+  function choose(id) {
+    selectedTask = id;
+    renderPlan();
+    flow.querySelector('[aria-pressed="true"]').focus();
+  }
+  const remaining = new Set(steps.map(s => s.id));
+  let level = 1;
+  while (remaining.size) {
+    const ready = steps.filter(s => remaining.has(s.id) && s.depends_on.every(id => !remaining.has(id)));
+    if (!ready.length) break;
+    const group = element("div", "", "stage");
+    group.append(element("small", "STAGE " + level++));
+    for (const task of ready) {
+      remaining.delete(task.id);
+      const button = element("button", "", "task");
+      button.setAttribute("aria-pressed", String(task === current));
+      button.dataset.status = task.status;
+      button.append(element("strong", task.id), element("span", label(task.status)));
+      if (task.depends_on.length) button.append(element("small", "After " + task.depends_on.join(", ")));
+      button.onclick = () => choose(task.id);
+      group.append(button);
+    }
+    flow.append(group);
+  }
+  if (focus) flow.querySelector('[aria-pressed="true"]')?.focus();
+  detail.append(element("small", "TASK DETAILS"), element("h3", current.id),
+    element("p", [label(current.role), label(current.status), current.seconds + " s limit"].join(" · ")));
+  if (current.blocked_by.length) detail.append(element("p", "Blocked by " + current.blocked_by.join(", "), "warning"));
+  for (const id of current.depends_on) {
+    const link = element("button", "← " + id, "dependency");
+    link.onclick = () => choose(id);
+    detail.append(link);
+  }
+  detail.append(element("p", "Recorded " + stamp(plan.observed_at)));
+  if (plan.status === "paused") detail.append(element("code", "/resume-investigation " + plan.id));
+  for (const [title, hash] of [["Patch", current.patch_sha256], ["Test receipt", current.receipt],
+      ...current.sources.map(r => ["Source line " + r.line, r.sha256])]) {
+    if (hash) detail.append(element("small", title), element("code", hash));
+  }
+  const open = element("button", "Inspect evidence →");
+  open.onclick = () => {
+    get("receipt").value = plan.id;
+    inspectReceipt();
+    document.querySelector('[data-view="evidence"]').click();
+    get("receipt").focus();
+  };
+  detail.append(open);
+}
+
+function workspace(state) {
+  const signature = JSON.stringify([state.workspace, state.outcomes]);
+  if (signature === lastData) return;
+  lastData = signature;
+  plans = state.workspace;
+  receipts = state.outcomes.map(row => ({...plans.find(p => p.id === row.id), ...row}));
+  for (const plan of plans) {
+    if (!receipts.some(row => row.id === plan.id)) receipts.push({...plan, action: "investigation"});
+  }
+  const previous = get("batch").value;
+  optionsFor("batch", plans, p => p.project + " · " + p.session + " · " + p.id.slice(-8));
+  if (previous !== get("batch").value) selectedTask = "";
+  optionsFor("receipt", receipts, r => label(r.action) + " · " + r.id.slice(-8));
+  renderPlan();
+  inspectReceipt();
+}
+get("batch").onchange = () => { selectedTask = ""; renderPlan(); };
+get("receipt").onchange = inspectReceipt;
+
 function show(state) {
+  workspace(state);
   rows("models", state.models, r => [r.id + " / " + r.model, [
     r.provider, r.probe ? "Tool check " + label(r.probe) + " " + stamp(r.checked_at) : "Tool check unavailable",
     r.context.utilization_pct != null ? r.context.utilization_pct + "% of estimated input budget" : "",
