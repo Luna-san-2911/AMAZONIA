@@ -173,6 +173,9 @@ def _context_tools(home, session):
                     if project else home.vault.recall_shared(query, limit=4000))
         project = ident(project)
         if scope == "brief":
+            if query.startswith("stage:"):
+                from .project_context import stage_brief
+                return stage_brief(home.store, project, query)
             from .project_memory import brief
             return brief(home.store, project, limit=1200)
         if scope == "dossiers":
