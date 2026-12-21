@@ -145,7 +145,9 @@ def preview_worktree(store: Store, key: str):
         diff = git(root, "diff", "--cached", "--binary")
         if len(diff) > 100_000:
             raise Blocked("Diff too large for safe chat review; inspect manually")
-        result = {"worktree": key, "digest": digest(diff), "diff": diff}
+        from .patch_review import review_questions
+        result = {"worktree": key, "digest": digest(diff), "diff": diff,
+                  "review_prompts": review_questions(diff)}
         try:
             result["verification_status"] = check_worktree_evidence(store, key, root)
         except Blocked:

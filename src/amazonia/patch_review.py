@@ -64,3 +64,50 @@ def require_patch(receipt):
         path = Path(patch["path"])
         if not path.is_file() or checksum(path) != patch["sha256"]:
             raise Blocked("Missing or stale review patch. Reconcile the verified worktree")
+
+
+def review_questions(diff: str) -> dict:
+    """Advisory Python diff cues only. Never evidence of correctness or authorization."""
+    import re
+
+    questions = []
+    old_path = new_path = None
+    active = False
+    for row in diff.split("\n"):
+        if row.startswith("diff --git "):
+            old_path = new_path = None
+            active = False
+        elif row.startswith("@@ "):
+            hunk = re.match(r"@@ -(\d{1,9})(?:,\d+)? \+(\d{1,9})(?:,\d+)? @@", row)
+            active = bool(hunk)
+            if hunk:
+                old, new = map(int, hunk.groups())
+        elif not active:
+            if row.startswith("--- a/"):
+                old_path = row[6:].rstrip("\t")
+            elif row.startswith("+++ b/"):
+                new_path = row[6:].rstrip("\t")
+        elif row.startswith(" "):
+            old += 1
+            new += 1
+        elif row.startswith(("+", "-")):
+            added = row[0] == "+"
+            path, line = (new_path, new) if added else (old_path, old)
+            new += int(added)
+            old += int(not added)
+            if not path or not path.endswith(".py"):
+                continue
+            code = row[1:].strip()
+            if not added and re.match(r"assert\b|self\.assert\w+\(", code):
+                kind, question = "assertion_removed", "Which remaining test catches the original failure?"
+            elif added and re.match(r"except\s*(?:(?:BaseException|Exception)\b(?:\s+as\s+\w+)?\s*)?:", code):
+                kind, question = "broad_exception", "Can unexpected errors still reach the caller?"
+            elif added and re.match(r"(?:if|elif|while|return)\b.*[<>]", code):
+                kind, question = "boundary", "What happens below, at and above the threshold?"
+            else:
+                continue
+            if len(questions) == 12:
+                return {"questions": questions, "truncated": True}
+            questions.append(dict(kind=kind, path=path, line=line,
+                                  side="candidate" if added else "base", question=question))
+    return {"questions": questions, "truncated": False}

@@ -17,7 +17,8 @@ def code_guidance(store, selected, project, objective):
     text = "\n\n".join(skill(name, store) for name in selected)
     if "visualization" in selected:
         text += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
-    snapshot = (guidance(store, "code", project, objective) + "\n\n" + text).strip()
+    procedure = skill_reference("github-development", "references/engineering.md")
+    snapshot = "\n\n".join((guidance(store, "code", project, objective), procedure, text)).strip()
     if len(snapshot) > 16000 or len(snapshot) + len(objective) > 38000:
         raise Blocked("Coding guidance exceeds context budget; select fewer skills")
     return snapshot

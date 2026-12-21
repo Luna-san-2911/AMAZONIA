@@ -26,7 +26,8 @@ def matches_failure(check, spec):
     if check.get("infrastructure_failure") or check.get("exit_code") != spec["exit_code"]:
         return False
     output = check.get("stdout", "") + "\n" + check.get("stderr", "")
-    if re.search(r"(?im)^(?:ModuleNotFoundError:|ImportError:|ERROR collecting |ERROR: file or directory not found|.*command not found$)", output):
+    if re.search(r"(?im)^(?:E[ \t]+)?(?:ModuleNotFoundError:|ImportError:|SyntaxError:|IndentationError:|"
+                 r"ERROR collecting |ERROR: file or directory not found|.*command not found$)", output):
         return False
     if "failure_contains" in spec:
         return spec["failure_contains"] in output
