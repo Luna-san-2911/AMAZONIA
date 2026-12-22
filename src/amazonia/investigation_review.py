@@ -6,6 +6,7 @@ import re
 from .code import check_worktree_evidence
 from .egin_bridge import replay_safe_read
 from .investigation_plan import Candidate
+from .investigation_reports import preview, read_report, save_report
 from .outcomes import code_record
 from .storage import Blocked, checksum, digest
 from .workspace_paths import workspace_path
@@ -26,7 +27,17 @@ def implement(store, contract, task, deps, expires):
     proof = code_record({**contract["acceptance"], "write": True, "objective": task["objective"]}, result)
     if proof["status"] != "verified":
         raise Blocked("No verified reviewable candidate patch. " + proof["next_step"])
-    return {"status": "completed", "findings": result["summary"][:2600],
+    summary = result["summary"]
+    work_id = result["worktree"]["id"]
+    session = store.get("egin_sessions", work_id, {})
+    done = next((event.get("text") for event in reversed(session.get("events", []))
+                 if event.get("type") == "done" and isinstance(event.get("text"), str)), None)
+    if done is not None and done.endswith(summary):
+        summary = done
+    elif len(summary) >= 12000:
+        raise Blocked("Complete candidate summary is unavailable; inspect the worker checkpoint")
+    ref = save_report(store, contract, task, work_id, summary)
+    return {"status": "completed", "findings": preview(summary, 2600), "report": ref,
             "worktree": result["worktree"]["id"], "files": patch["files"],
             "patch_sha256": patch["sha256"], "receipt": digest(checked)}
 
@@ -101,8 +112,16 @@ def summarize(store, contract, records):
     if not candidates or review.get("status") != "completed":
         return summary
     seen = store.get("candidate_reads", review["checkpoint"], {})
+    report_seen = store.get("investigation_report_reads", review["checkpoint"], {})
     try:
         for name, row in candidates.items():
+            ref = row.get("report")
+            if ref:
+                read_report(store, contract, name, ref, 0)
+                if ref["length"] > 2600 and report_seen.get(name) != list(range(ref["pages"])):
+                    raise Blocked("Reviewer has not read the complete candidate report")
+            elif len(row.get("findings", "")) >= 2600:
+                raise Blocked("Legacy candidate report may be incomplete")
             proof = current_patch(store, contract, row)
             patch = Path(proof["patch"]["path"])
             if patch.stat().st_size > 512000:

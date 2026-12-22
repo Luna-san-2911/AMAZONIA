@@ -95,7 +95,8 @@ def test_dossier_workers_use_only_the_approved_packet(tmp_path, monkeypatch):
             self.tools = {fn.__name__: fn for fn in functions}
 
         def turn(self, text, *, timeout, max_steps):
-            assert set(self.tools) == {"read_dossier_evidence", "prerequisite_findings"}
+            assert set(self.tools) == {"read_dossier_evidence", "prerequisite_findings",
+                                       "read_prerequisite_report"}
             source = self.tools["read_dossier_evidence"]()["sources"][0]
             assert source["title"] == "Synthetic source" and "abstract_excerpt" not in source
             return {"text": "Independent validation is still required."}

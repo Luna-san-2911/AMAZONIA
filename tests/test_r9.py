@@ -23,7 +23,7 @@ def batch(tmp_path, tasks, parallel=2):
 def stub(monkeypatch, handler):
     class Session:
         def __init__(self, store, session, model, instructions, functions, **kwargs):
-            self.read = functions[-1]
+            self.read = next(fn for fn in functions if fn.__name__ == "prerequisite_findings")
 
         def turn(self, text, **kwargs):
             return {"text": handler(text.splitlines()[0], self.read())}
@@ -123,7 +123,7 @@ def test_handoff_is_bounded_and_keeps_untrusted_reports_out_of_instructions():
     assert json.loads(text.splitlines()[-1]) == deps
     assert _handoff("inspect", {"a": "\n\nmarker\n"}) == _handoff("inspect", {"a": "marker"})
     large = _handoff("inspect", {"left": "x" * 3201})
-    assert "prerequisite_findings" in large and "xxx" not in large
+    assert "read_prerequisite_report" in large and "xxx" not in large
 
 
 def test_resume_honors_existing_deadline_and_saved_answer(tmp_path, monkeypatch):
