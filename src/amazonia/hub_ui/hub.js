@@ -186,8 +186,72 @@ function workspace(state) {
 get("batch").onchange = () => { selectedTask = ""; renderPlan(); };
 get("receipt").onchange = inspectReceipt;
 
+let projectPlans = [], projectTask = "", lastProjectPlans = "";
+function renderProjectPlan() {
+  const plan = projectPlans.find(row => row.id === get("project-plan").value);
+  const list = get("project-plan-tasks"), detail = get("project-plan-detail");
+  const focus = list.contains(document.activeElement) || detail.contains(document.activeElement);
+  list.replaceChildren();
+  detail.replaceChildren();
+  if (!plan || !plan.tasks.length) {
+    get("project-plan-summary").textContent = plan?.status === "unavailable"
+      ? "Plan unavailable. Check the plan in the terminal."
+      : "No saved plan. Use amazonia project-plan to add one.";
+    return;
+  }
+  const complete = plan.tasks.filter(task => task.status === "complete").length;
+  get("project-plan-summary").textContent = [
+    "Revision " + plan.revision, complete + " of " + plan.tasks.length + " complete",
+    plan.ready.length + " ready"
+  ].join(" ? ");
+  const current = plan.tasks.find(task => task.id === projectTask)
+    || plan.tasks.find(task => task.status === "ready") || plan.tasks[0];
+  projectTask = current.id;
+  function choose(id) {
+    projectTask = id;
+    renderProjectPlan();
+    list.querySelector('[aria-pressed="true"]')?.focus();
+  }
+  for (const task of plan.tasks) {
+    const button = element("button", "", "task");
+    button.append(element("strong", task.id), element("span", label(task.status)));
+    button.setAttribute("aria-pressed", String(task === current));
+    button.dataset.status = task.status;
+    button.onclick = () => choose(task.id);
+    list.append(button);
+  }
+  if (focus) list.querySelector('[aria-pressed="true"]')?.focus();
+  detail.append(element("h3", current.id), element("p", current.objective),
+    element("p", "Evidence: " + label(current.evidence)));
+  if (current.blocked_by.length) {
+    detail.append(element("p", "Blocked by " + current.blocked_by.join(", "), "warning"));
+  }
+  for (const id of current.depends_on) {
+    const link = element("button", "Inspect prerequisite " + id, "dependency");
+    link.onclick = () => choose(id);
+    detail.append(link);
+  }
+  if (current.proposal) {
+    detail.append(element("p", "Open this receipt in the original terminal conversation."),
+      element("code", "/work " + current.proposal));
+  }
+}
+
+function updateProjectPlans(entries) {
+  const signature = JSON.stringify(entries);
+  if (signature === lastProjectPlans) return;
+  lastProjectPlans = signature;
+  projectPlans = entries.map(row => ({...row, id: row.project}));
+  const previous = get("project-plan").value;
+  optionsFor("project-plan", projectPlans, row => row.project);
+  if (previous !== get("project-plan").value) projectTask = "";
+  renderProjectPlan();
+}
+get("project-plan").onchange = () => { projectTask = ""; renderProjectPlan(); };
+
 function show(state) {
   workspace(state);
+  updateProjectPlans(state.project_plans || []);
   rows("models", state.models, r => [r.id + " / " + r.model, [
     r.provider, r.probe ? "Tool check " + label(r.probe) + " " + stamp(r.checked_at) : "Tool check unavailable",
     r.context.utilization_pct != null ? r.context.utilization_pct + "% of estimated input budget" : "",

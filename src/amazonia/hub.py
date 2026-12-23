@@ -7,6 +7,7 @@ from importlib.resources import files
 import json
 from secrets import token_urlsafe
 from time import time
+from types import SimpleNamespace
 from uuid import uuid4
 
 from .session_registry import list_sessions
@@ -47,6 +48,23 @@ def _workspace(batches, proposals):
     return views
 
 
+def _project_plans(store):
+    from .actions import Actions
+    from .project_plan import plan_view
+
+    reader = Actions(SimpleNamespace(store=store))
+    projects = sorted({row["project"] for row in store.items("project_plans")
+                       if isinstance(row, dict) and isinstance(row.get("project"), str)})
+    views = []
+    for project in projects[:25]:
+        try:
+            view = plan_view(reader, project)
+        except (Blocked, KeyError, OSError, TypeError, ValueError):
+            view = {"project": project, "status": "unavailable", "tasks": []}
+        views.append(view)
+    return views
+
+
 def snapshot(store):
     sessions = list_sessions(store)[:30]
     approvals = sorted(store.items("proposals"), key=lambda row: row["created_at"], reverse=True)
@@ -69,6 +87,7 @@ def snapshot(store):
         "investigations": [{**_fields(row, ("project", "status", "observed_at")),
                             "tasks": {name: task["status"] for name, task in row["tasks"].items()}}
                            for row in batches[:12]],
+        "project_plans": _project_plans(store),
         "workspace": _workspace(batches[:12], approvals),
         "activity": activity["events"],
         "audit_warnings": len(activity["warnings"]),
