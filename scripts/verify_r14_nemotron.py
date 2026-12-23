@@ -15,16 +15,20 @@ ROUTE = "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-su
 
 
 def main():
+    collect()
+
+
+def collect(max_cases=4):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prompts", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     raw = args.prompts.read_bytes()
     prompts = json.loads(raw)
-    if (not isinstance(prompts, dict) or not 1 <= len(prompts) <= 4
+    if (not isinstance(prompts, dict) or not 1 <= len(prompts) <= max_cases
             or any(not isinstance(prompt, str) or not 1 <= len(prompt) <= 4000
                    for prompt in prompts.values())):
-        parser.error("Expected one to four bounded benchmark prompts")
+        parser.error(f"Expected one to {max_cases} bounded benchmark prompts")
     module_path = Path(sys.modules[EginSession.__module__].__file__).resolve()
     if not module_path.is_relative_to(Path(__file__).resolve().parents[1]):
         raise RuntimeError("Use the editable environment for this checkout")
