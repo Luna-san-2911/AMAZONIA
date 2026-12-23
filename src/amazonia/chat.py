@@ -194,6 +194,27 @@ def _steering_review(store, session, terminal):
     return review
 
 
+_NAVIGATOR_NEMOTRON_ROUTE = (
+    "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b"
+)
+
+
+def _home_guidance(selection):
+    if selection != _NAVIGATOR_NEMOTRON_ROUTE:
+        return _VERIFICATION_GUIDANCE
+    return REPORTING_GUIDANCE + " " + (
+        'Use exact enum values and separate fields: {"scope":"brief","project":"example","query":"plan"} '
+        "illustrates a plan read. Substitute the actual project. Read the result before answering. "
+        "For scoped archives use read_context notes: history: or history:<digest>:<page>. "
+        "For related notes use rank:<terms> then path:<note>. For browser checks inspect browser_check schema. "
+        "Use the verification skill and observable completion checks. Reconcile uncertain effects before retrying. "
+        "Use inspect_status activity for saved SSH and inspect_status host, key verification, for fresh SSH. "
+        "Use action_history recent or result for approved work. Check current campaign or QC status before claiming success. "
+        "For isolated parallel repository questions inspect investigate_code schema. Report what passed, blockers, "
+        "and actions requiring the operator."
+    )
+
+
 def _prepare_prompt(home, agent, session, user):
     from .project_memory import session_brief, conversation_project
     from .learning import session_guidance
@@ -214,7 +235,7 @@ def _prepare_prompt(home, agent, session, user):
     if learned:
         prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
                    "\n</reviewed-behavior-reference>")
-    prompt += "\n\n<home-verification-guidance>\n" + _VERIFICATION_GUIDANCE
+    prompt += "\n\n<home-verification-guidance>\n" + _home_guidance(agent.selection)
     saved_check = verification_status(home, session)
     if saved_check:
         prompt += "\nThe current session has a saved SSH check. Read inspect_status activity for its evidence."
