@@ -46,6 +46,11 @@ def parse():
     projects = sub.add_parser("projects", help="Inspect authorized project owners; --refresh checks Remotes")
     projects.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     projects.add_argument("--refresh", action="store_true")
+    plan = sub.add_parser("project-plan", help="Read or replace an operator-owned local project plan")
+    plan.add_argument("project")
+    plan.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    plan.add_argument("--apply", type=Path, help="Read the replacement plan from a local JSON file")
+    plan.add_argument("--expect", type=int, help="Required current revision when replacing a plan")
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
@@ -202,6 +207,29 @@ def main():
             home = Home(args.state, vault_path(args.state))
             try:
                 print(json.dumps(supervise(home, args.campaign, args.polls)))
+                return 0
+            finally:
+                home.ssh_sessions.close()
+        if args.command == "project-plan":
+            from .actions import Actions
+            from .home import Home
+            from .installation import vault_path
+            from .project_plan import MAX_PLAN_BYTES, plan_view, save_plan
+            if (args.apply is None) != (args.expect is None):
+                raise ValueError("Use --apply and --expect together")
+            home = Home(args.state, vault_path(args.state))
+            try:
+                actions = Actions(home)
+                if args.apply:
+                    with args.apply.open("rb") as source:
+                        raw = source.read(MAX_PLAN_BYTES + 1)
+                    if len(raw) > MAX_PLAN_BYTES:
+                        raise ValueError("Project plan file exceeds the byte limit")
+                    result = save_plan(actions, args.project, json.loads(raw.decode("utf-8-sig")),
+                                       expected=args.expect)
+                else:
+                    result = plan_view(actions, args.project)
+                print(json.dumps(result, indent=2))
                 return 0
             finally:
                 home.ssh_sessions.close()

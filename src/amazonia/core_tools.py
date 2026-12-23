@@ -181,6 +181,10 @@ def _context_tools(home, session):
                     if project else home.vault.recall_shared(query, limit=4000))
         project = ident(project)
         if scope == "brief":
+            if query == "plan":
+                from .actions import Actions
+                from .project_plan import plan_view
+                return plan_view(Actions(home), project)
             if query.startswith("stage:"):
                 from .project_context import stage_brief
                 return stage_brief(home.store, project, query)

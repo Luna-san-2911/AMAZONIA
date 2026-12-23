@@ -23,3 +23,10 @@ brief stays short. Follow Next verbatim. If a cursor is blocked after history
 changes, restart at page one and deduplicate by source. Empty history is inconclusive.
 Check the ordinary brief and original receipts before drawing conclusions.
 Review unresolved incidents even if a later event says completed.
+
+To continue an operator-owned plan, use read_context with scope brief and
+query plan for the explicit project. Check the revision and ready list.
+Inspect blocked_by before proposing work. A ready task is a planning hint;
+linked proposals still use the usual approval and reconciliation procedure.
+If a plan is missing or stale, ask the operator to inspect it with
+amazonia project-plan PROJECT. Record plan revisions at the local terminal.
