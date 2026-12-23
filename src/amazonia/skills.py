@@ -18,7 +18,11 @@ def code_guidance(store, selected, project, objective):
     if "visualization" in selected:
         text += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
     procedure = skill_reference("github-development", "references/engineering.md")
-    snapshot = "\n\n".join((guidance(store, "code", project, objective), procedure, text)).strip()
+    learned = guidance(store, "code", project, objective)
+    snapshot = "\n\n".join((learned, procedure, text)).strip()
+    if len(snapshot) > 16000 or len(snapshot) + len(objective) > 38000:
+        checklist = skill_reference("github-development", "references/engineering-checklist.md")
+        snapshot = "\n\n".join((learned, checklist, text)).strip()
     if len(snapshot) > 16000 or len(snapshot) + len(objective) > 38000:
         raise Blocked("Coding guidance exceeds context budget; select fewer skills")
     return snapshot

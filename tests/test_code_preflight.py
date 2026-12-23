@@ -302,10 +302,12 @@ def test_approved_native_coding_loop_reproduces_repairs_and_verifies(regression_
                                "objective": "Clamp percentages to the range 0 through 100",
                                "model": "ollama-local:test", "preflight_tests": [argv],
                                "reproduction_test": {"test": 1, "exit_code": 1}}, "fixture")
+    assert "# Bug reproduction" in proposal["parameters"]["guidance_snapshot"]
     assert not calls and not mock_provider.requests
     assert "must exit 1 before edits" in describe(proposal)
 
     result = actions.execute(proposal["id"], "fixture", proposal["fingerprint"])
+    assert "# Bug reproduction" in str(mock_provider.requests[0]["messages"])
     assert [call.code for call in calls] == [1, 1, 0]
     assert "below range must clamp to zero" in str(mock_provider.requests[0]["messages"])
     assert "above range must clamp to 100" in str(mock_provider.requests[4]["messages"])
@@ -548,6 +550,9 @@ def test_r26_plan_tracks_independent_patch_verification(regression_project, monk
         git(repo, "add", "percentage.py")
         git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
             "commit", "-m", "Seed working baseline")
+        baseline = repo.parent / "refactor-baseline"
+        shutil.copytree(repo, baseline, ignore=shutil.ignore_patterns(".git"))
+        assert run_process([sys.executable, *argv[1:]], cwd=baseline, timeout=10).code == 0
     verifier = (repo / "verify.py").read_bytes()
     home.store.put("runtime", "egin", Store(Path(native_state)).get("runtime", "egin"))
     monkeypatch.setattr(egin_runtime, "LOCAL_URL", mock_provider.url)
@@ -568,7 +573,11 @@ def test_r26_plan_tracks_independent_patch_verification(regression_project, monk
         "engineering": {"acceptance": acceptance, "questions": [], "decisions": [],
                         "glossary": {"clamp": "Constrain values to the supported range"}},
     }]}, expected=0)
+    heading = "# Feature acceptance" if kind == "feature" else "# Behavior-preserving refactor"
+    assert "# Requirements clarification" in proposal["parameters"]["guidance_snapshot"]
+    assert heading in proposal["parameters"]["guidance_snapshot"]
     result = actions.execute(proposal["id"], "fixture", proposal["fingerprint"])
+    assert heading in str(mock_provider.requests[0]["messages"])
     assert [call.code for call in calls] == [0]
     assert plan_view(actions, "repo")["tasks"][0]["status"] == "complete"
     worktree = Path(result["worktree"]["path"])
