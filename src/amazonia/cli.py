@@ -80,6 +80,12 @@ def parse():
     continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     continuation.add_argument("--steps", required=True, type=int)
     continuation.add_argument("--seconds", required=True, type=int)
+    queue = sub.add_parser("turn-queue", help="Supervise a bounded local continuation")
+    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel"])
+    queue.add_argument("session")
+    queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    for limit in ("steps", "seconds", "hours"):
+        queue.add_argument("--" + limit, type=int)
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
                                  help="Stable ID for this conversation (default: default)")
@@ -217,6 +223,9 @@ def main():
                 return 0
             finally:
                 home.ssh_sessions.close()
+        if args.command == "turn-queue":
+            from .turn_queue import cli
+            return cli(args)
         if args.command == "resume-turn":
             from .home import Home
             from .installation import vault_path
