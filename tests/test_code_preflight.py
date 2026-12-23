@@ -528,3 +528,53 @@ def test_r16_repair_resumes_only_confirmed_failed_check(tmp_path, monkeypatch, r
         with pytest.raises(Blocked, match="preflight failed" if recovery == "exhausted" else "Reconcile"):
             run(store, tests, max_preflight_repairs=repairs)
         assert [call[0] for call in calls] == ["turn", "test"]
+
+
+@pytest.mark.parametrize("kind", ["feature", "refactor"])
+def test_r26_plan_tracks_independent_patch_verification(regression_project, monkeypatch,
+                                                       mock_provider, kind):
+    from amazonia import egin_runtime
+    from amazonia.actions import Actions
+    from amazonia.project_plan import plan_view, save_plan
+
+    native_state = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not native_state:
+        pytest.skip("Installed Egin required")
+    home, repo, argv, calls = regression_project
+    initial = "return value"
+    if kind == "refactor":
+        initial = "return 0 if value < 0 else 100 if value > 100 else value"
+        (repo / "percentage.py").write_text(f"def clamp(value):\n    {initial}\n", encoding="utf-8")
+        git(repo, "add", "percentage.py")
+        git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-m", "Seed working baseline")
+    verifier = (repo / "verify.py").read_bytes()
+    home.store.put("runtime", "egin", Store(Path(native_state)).get("runtime", "egin"))
+    monkeypatch.setattr(egin_runtime, "LOCAL_URL", mock_provider.url)
+    replacement = "return min(100, max(0, value))"
+    mock_provider.replies.extend([
+        ("amazonia__edit_code", {"path": "percentage.py", "old": initial, "new": replacement}),
+        "Ready for verification.",
+    ])
+    actions = Actions(home)
+    acceptance = "Verify the bounds and interior values with verify.py"
+    proposal = actions.propose("code_task", {
+        "project": "repo", "task_id": kind, "write": True,
+        "objective": acceptance, "model": "ollama-local:test",
+        "preflight_tests": [argv], "verification_paths": ["verify.py"],
+    }, "fixture")
+    save_plan(actions, "repo", {"tasks": [{
+        "id": kind, "objective": kind, "proposal": proposal["id"],
+        "engineering": {"acceptance": acceptance, "questions": [], "decisions": [],
+                        "glossary": {"clamp": "Constrain values to the supported range"}},
+    }]}, expected=0)
+    result = actions.execute(proposal["id"], "fixture", proposal["fingerprint"])
+    assert [call.code for call in calls] == [0]
+    assert plan_view(actions, "repo")["tasks"][0]["status"] == "complete"
+    worktree = Path(result["worktree"]["path"])
+    assert (worktree / "verify.py").read_bytes() == verifier
+    assert f"+    {replacement}" in git(worktree, "diff")
+    assert not git(repo, "status", "--porcelain")
+    with (worktree / "percentage.py").open("a", encoding="utf-8") as source:
+        source.write("\n# Changed since verification\n")
+    assert plan_view(actions, "repo")["tasks"][0]["status"] == "unverified"

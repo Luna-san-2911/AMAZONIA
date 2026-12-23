@@ -85,3 +85,28 @@ def test_plan_rejects_cross_project_proposal(tmp_path):
         save_plan(actions, "maple", {"tasks": [
             {"id": "a", "objective": "Register", "proposal": registration["id"]},
         ]}, expected=0)
+
+
+def test_engineering_plan_scopes_requirements_to_approved_check(tmp_path, monkeypatch):
+    home, actions, _ = project(tmp_path)
+    home.store.put("projects", "cedar", {"id": "cedar"})
+    proposal = {"id": "coding", "session": "owner", "action": "code_task",
+                "status": "pending", "fingerprint": "fixture",
+                "parameters": {"project": "cedar", "write": True,
+                               "objective": "Make verify.py pass",
+                               "preflight_tests": [["python", "verify.py"]],
+                               "verification_paths": ["verify.py"]}}
+    home.store.put("proposals", "coding", proposal)
+    monkeypatch.setattr(actions, "get", lambda *_: proposal)
+    engineering = {"acceptance": "Make verify.py pass", "questions": ["Which edge case?"],
+                   "glossary": {"clamp": "Constrain a value to a closed interval"},
+                   "decisions": ["Keep the existing API"], "failing_example": "clamp(-5) returns -5"}
+    task = {"id": "repair", "objective": "Repair bounds", "proposal": "coding",
+            "engineering": engineering}
+    save_plan(actions, "cedar", {"tasks": [task]}, expected=0)
+    row, = plan_view(actions, "cedar")["tasks"]
+    assert row["engineering"] == engineering and row["status"] == "pending"
+    engineering["acceptance"] = "A different check passes"
+    with pytest.raises(Blocked, match="new coding proposal"):
+        save_plan(actions, "cedar", {"tasks": [task]}, expected=1)
+    assert plan_view(actions, "cedar")["revision"] == 1
