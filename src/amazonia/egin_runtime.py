@@ -31,6 +31,13 @@ PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb34507224
 MAX_TRACE = 16_000_000
 
 
+def _turn_guidance(selection, steps):
+    if parse_model(selection)[1] != "nemotron-3-super-120b-a12b":
+        return ""
+    text = AGENT.joinpath("bounded_turn.md").read_text(encoding="utf-8").strip()
+    return text if steps <= 3 else text.splitlines()[0]
+
+
 def model_settings(selection):
     """Return non-secret settings and a separate process-only credential map."""
     provider, model = parse_model(selection)
@@ -270,6 +277,9 @@ class EginSession:
                     state.setdefault("context_project", getattr(self, "legacy_focus", ""))
                     switch_scope(self.store, self.session, state, getattr(self, "context_project", ""))
                     raw = getattr(self, "user_request", None)
+                    if guidance := _turn_guidance(self.selection, max_steps):
+                        raw = raw if raw and message.startswith(raw) else message
+                        message += "\n\n" + guidance
                     if raw and message.startswith(raw):
                         state.setdefault("user_inputs", {})[digest(message)] = raw
                 state.update(status="running", remaining=max_steps, expires=time.time() + timeout,
