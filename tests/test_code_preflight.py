@@ -578,3 +578,16 @@ def test_r26_plan_tracks_independent_patch_verification(regression_project, monk
     with (worktree / "percentage.py").open("a", encoding="utf-8") as source:
         source.write("\n# Changed since verification\n")
     assert plan_view(actions, "repo")["tasks"][0]["status"] == "unverified"
+
+    from amazonia.project_handoff import handoff, task_diff
+
+    exported = handoff(Actions(home), "repo")
+    assert "Plan revision 1" in exported and "Evidence unverified" in exported
+    assert proposal["id"] in exported and "Recorded result SHA-256" in exported
+    assert str(worktree) not in exported and replacement not in exported
+    evidence = task_diff(home.store, "repo", kind, 1)
+    assert evidence["evidence"] == "unverified" and replacement in evidence["diff"]
+    with pytest.raises(Blocked, match="Plan changed"):
+        task_diff(home.store, "repo", kind, 2)
+    with pytest.raises(Blocked, match="No completed coding candidate"):
+        task_diff(home.store, "other", kind, 0)

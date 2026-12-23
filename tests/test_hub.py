@@ -108,3 +108,55 @@ def test_local_hub_loads_real_state_in_headless_browser(tmp_path, width, height)
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.mark.parametrize("width", [1280, 430])
+def test_project_task_candidate_diff_in_browser(tmp_path, width):
+    from amazonia.git_worktrees import git
+    from amazonia.project_plan import save_plan
+    from amazonia.storage import digest
+
+    browser_exe = os.environ.get("AMAZONIA_BROWSER_TEST_EXE")
+    if not browser_exe:
+        pytest.skip("Set AMAZONIA_BROWSER_TEST_EXE to an installed Chromium browser")
+    playwright = pytest.importorskip("playwright.sync_api")
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init")
+    source = repo / "compute.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    git(repo, "add", "compute.py")
+    git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "-m", "Fixture")
+    source.write_text("value = 2\n", encoding="utf-8")
+    home.store.put("projects", "sample", {"id": "sample"})
+    home.store.put("worktrees", "candidate", {"project": "sample", "path": str(repo)})
+    body = {"session": "fixture", "action": "code_task", "parameters": {"project": "sample"}}
+    home.store.put("proposals", "coding", {**body, "id": "coding", "fingerprint": digest(body),
+                                           "status": "completed", "created_at": 1,
+                                           "result": {"worktree": {"id": "candidate"}}})
+    save_plan(Actions(home), "sample", {"tasks": [
+        {"id": "review", "objective": "Review the change", "proposal": "coding"},
+    ]}, expected=0)
+    server, url = create_server(home.store)
+    worker = Thread(target=server.serve_forever)
+    worker.start()
+    try:
+        with playwright.sync_playwright() as runtime:
+            browser = runtime.chromium.launch(executable_path=browser_exe)
+            page = browser.new_page(viewport={"width": width, "height": 900})
+            page.goto(url)
+            page.get_by_role("button", name="Project plans").click()
+            page.get_by_role("button", name="Inspect candidate diff").click()
+            preview = page.locator("#project-plan-detail pre")
+            playwright.expect(preview).to_contain_text("+value = 2")
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+            assert page.request.get(url.split("/#")[0] + "/api/task-diff/sample/review/1").status == 401
+            browser.close()
+        assert not git(repo, "diff", "--cached")
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=5)
+        home.ssh_sessions.close()

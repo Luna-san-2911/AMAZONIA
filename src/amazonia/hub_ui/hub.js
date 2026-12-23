@@ -231,6 +231,25 @@ function renderProjectPlan() {
     link.onclick = () => choose(id);
     detail.append(link);
   }
+  if (current.proposal && ["verified", "unverified"].includes(current.evidence)) {
+    const button = element("button", "Inspect candidate diff", "dependency");
+    const preview = element("div", "");
+    button.onclick = async () => {
+      button.disabled = true;
+      preview.textContent = "Loading candidate diff";
+      try {
+        const route = [plan.project, current.id, plan.revision].map(encodeURIComponent).join("/");
+        const evidence = await request("/api/task-diff/" + route);
+        preview.replaceChildren(element("p", "Evidence: " + label(evidence.evidence)),
+          element("p", evidence.note), element("pre", evidence.diff || "No tracked changes."));
+      } catch {
+        preview.textContent = "Candidate unavailable. Inspect the receipt in the terminal.";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    detail.append(button, preview);
+  }
   if (current.proposal) {
     detail.append(element("p", "Open this receipt in the original terminal conversation."),
       element("code", "/work " + current.proposal));

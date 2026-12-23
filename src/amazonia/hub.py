@@ -177,6 +177,14 @@ def create_server(store, port=0, token=None):
                         self._json(200, snapshot(store))
                     except (Blocked, OSError, ValueError, KeyError):
                         self._json(503, {"error": "Home state is temporarily unavailable"})
+            elif self.path.startswith("/api/task-diff/"):
+                if self._authorized():
+                    from .project_handoff import task_diff
+                    try:
+                        project, task, revision = self.path.removeprefix("/api/task-diff/").split("/")
+                        self._json(200, task_diff(store, project, task, int(revision)))
+                    except (Blocked, KeyError, OSError, TypeError, ValueError):
+                        self._json(404, {"error": "Candidate unavailable. Refresh or inspect it in the terminal."})
             else:
                 self._json(404, {"error": "Unknown Hub resource"})
 

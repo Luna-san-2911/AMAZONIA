@@ -51,6 +51,8 @@ def parse():
     plan.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     plan.add_argument("--apply", type=Path, help="Read the replacement plan from a local JSON file")
     plan.add_argument("--expect", type=int, help="Required current revision when replacing a plan")
+    plan.add_argument("--handoff", action="store_true", help="Print a scoped text handoff")
+    plan.add_argument("--include-notes", action="store_true", help="Include reviewed decision and question text")
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
@@ -233,9 +235,15 @@ def main():
             from .project_plan import MAX_PLAN_BYTES, plan_view, save_plan
             if (args.apply is None) != (args.expect is None):
                 raise ValueError("Use --apply and --expect together")
+            if (args.handoff and args.apply) or (args.include_notes and not args.handoff):
+                raise ValueError("Use --handoff independently of --apply and --include-notes only with --handoff")
             home = Home(args.state, vault_path(args.state))
             try:
                 actions = Actions(home)
+                if args.handoff:
+                    from .project_handoff import handoff
+                    print(handoff(actions, args.project, include_notes=args.include_notes), end="")
+                    return 0
                 if args.apply:
                     with args.apply.open("rb") as source:
                         raw = source.read(MAX_PLAN_BYTES + 1)
