@@ -191,6 +191,12 @@ def _context_tools(home, session):
             from .project_memory import brief
             return brief(home.store, project, limit=1200)
         if scope == "dossiers":
+            if query.startswith("compare:"):
+                from .claim_reviews import compare
+                ids = query[len("compare:"):].split("/")
+                if len(ids) != 2:
+                    raise ValueError("Use compare:<left-review-id>/<right-review-id>")
+                return compare(home.store, project, *ids)
             if query.startswith("reviews:"):
                 from .claim_reviews import recent
                 return recent(home.store, project, query[8:])

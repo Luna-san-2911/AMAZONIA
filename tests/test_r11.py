@@ -113,3 +113,52 @@ def test_method_revision_rechecked(case, monkeypatch):
     assert result["trace_status"] == "current"
     method["revision"] = "r2"
     assert lookup(store, "demo", result["review_id"])["trace_status"] == "stale"
+
+
+def test_r19_comparison_distinguishes_source_coverage_from_shared_excerpts(case):
+    from types import SimpleNamespace
+
+    from amazonia.core_tools import _context_tools
+
+    store, packet, _ = case
+    def review(session, statement, refs):
+        claim = {"kind": "observation", "statement": statement,
+                 "uncertainty": "Bounded excerpt", "citations": refs}
+        return record(store, packet, {}, session, "q", json.dumps({"claims": [claim]}))["review_id"]
+
+    left = review("left", "First interpretation", [{"source": 1, "quote": "Annual"},
+                                                  {"source": 2, "quote": "temperature"}])
+    right = review("right", "Second interpretation", [{"source": 2, "quote": "Daily"}])
+    third = review("third", "Third interpretation", [{"source": 2, "quote": "Daily"}])
+    read = _context_tools(SimpleNamespace(store=store), "synthesis")[0]
+    view = read("dossiers", "demo", f"compare:{left}/{right}")
+    assert view["status"] == "comparable" and not view["scientifically_validated"]
+    assert view["source_coverage"] == {"both": [2], "left_only": [1], "right_only": []}
+    assert view["shared_quote_pairs"] == []
+    overlap = read("dossiers", "demo", f"compare:{right}/{third}")
+    assert overlap["shared_quote_pairs"] == [
+        {"left_claim": 1, "right_claim": 1, "exact_quotes_in_common": 1}]
+    assert overlap["left_claims"][0]["statement"] != overlap["right_claims"][0]["statement"]
+    with pytest.raises(Blocked, match="Unknown or changed"):
+        read("dossiers", "other", f"compare:{left}/{right}")
+    with pytest.raises(ValueError, match="different review IDs"):
+        read("dossiers", "demo", f"compare:{left}/{left}")
+
+
+def test_r19_withholds_claims_for_stale_and_different_packets(case):
+    from amazonia.claim_reviews import compare
+
+    store, _, row = case
+    left = save(case)["review_id"]
+    packet = review_material(store, "demo", "source", include_abstracts=True)
+    right = record(store, packet, {"include_abstracts": True}, "second", "q",
+                   json.dumps({"claims": [row]}))["review_id"]
+    mismatch = compare(store, "demo", left, right)
+    assert mismatch["status"] == "different_packets" and "left_claims" not in mismatch
+    dossier = store.get("research_dossiers", "source")
+    dossier["records"][0]["abstract"] = "New calibration information"
+    store.put("research_dossiers", "source", dossier)
+    stale = compare(store, "demo", left, right)
+    assert stale["status"] == "evidence_not_current"
+    assert stale["trace_statuses"] == ["current", "stale"]
+    assert "left_claims" not in stale and "right_claims" not in stale

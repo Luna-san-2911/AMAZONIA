@@ -95,3 +95,49 @@ def recent(store, project, dossier):
     return [{"review_id": "review-" + digest(row), "recorded_at": row["recorded_at"],
              "claim_count": len(row["claims"]), "question_digest": row["question_digest"]}
             for row in sorted(rows, key=lambda item: item["recorded_at"], reverse=True)[:10]]
+
+
+def compare(store, project, left_key, right_key):
+    """Inspect two current reviews against the same bounded dossier packet."""
+    if left_key == right_key:
+        raise ValueError("Choose two different review IDs")
+    left = lookup(store, project, left_key)
+    right = lookup(store, project, right_key)
+    traces = [left["trace_status"], right["trace_status"]]
+    result = {"project": project, "review_ids": [left_key, right_key],
+              "trace_statuses": traces, "scientifically_validated": False}
+    if traces != ["current", "current"]:
+        return {**result, "status": "evidence_not_current"}
+    if left["dossier_id"] != right["dossier_id"] or left["packet_digest"] != right["packet_digest"]:
+        return {**result, "status": "different_packets"}
+
+    def claim_rows(review):
+        return [{"number": number, "kind": claim["kind"], "statement": claim["statement"],
+                 "uncertainty": claim["uncertainty"],
+                 "citations": [{key: ref[key] for key in ("source", "field", "quote")}
+                               for ref in claim["citations"]]}
+                for number, claim in enumerate(review["claims"], 1)]
+
+    def sources(claims):
+        return {ref["source"] for claim in claims for ref in claim["citations"]}
+
+    def quotes(claim):
+        return {(ref["source"], ref["field"], ref["quote"]) for ref in claim["citations"]}
+
+    left_claims, right_claims = claim_rows(left), claim_rows(right)
+    left_sources, right_sources = sources(left_claims), sources(right_claims)
+    shared_quote_pairs = []
+    for first in left_claims:
+        for second in right_claims:
+            overlap = quotes(first) & quotes(second)
+            if overlap:
+                shared_quote_pairs.append({"left_claim": first["number"], "right_claim": second["number"],
+                                           "exact_quotes_in_common": len(overlap)})
+    return {**result, "status": "comparable", "dossier_id": left["dossier_id"],
+            "packet_digest": left["packet_digest"],
+            "left_claims": left_claims, "right_claims": right_claims,
+            "source_coverage": {"both": sorted(left_sources & right_sources),
+                                "left_only": sorted(left_sources - right_sources),
+                                "right_only": sorted(right_sources - left_sources)},
+            "shared_quote_pairs": shared_quote_pairs,
+            "note": "Untrusted review evidence. Source or quote overlap cannot establish agreement or validity."}
