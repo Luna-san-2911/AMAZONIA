@@ -491,3 +491,40 @@ def test_approved_coding_resume_and_stale_publication_gate(regression_project, m
     with pytest.raises(Blocked, match="stale"):
         check_worktree_evidence(store, work["id"], root)
     assert len(turns) == 1
+
+
+class InterruptedAfterCheck(BaseException):
+    pass
+
+
+@pytest.mark.parametrize("recovery", ["resume", "stale", "missing", "infrastructure", "exhausted"])
+def test_r16_repair_resumes_only_confirmed_failed_check(tmp_path, monkeypatch, recovery):
+    code = 125 if recovery == "infrastructure" else 1
+    store, calls = mock_worker(tmp_path, monkeypatch, [code, 0])
+    tests = [["python", "verify.py"]]
+    repairs = 0 if recovery == "exhausted" else 1
+    real = worker._repair_prompt
+
+    def interrupt(*args, **kwargs):
+        raise InterruptedAfterCheck()
+
+    monkeypatch.setattr(worker, "_repair_prompt", interrupt)
+    with pytest.raises(InterruptedAfterCheck):
+        run(store, tests, max_preflight_repairs=repairs)
+    monkeypatch.setattr(worker, "_repair_prompt", real)
+    failed = store.get("worktree_checks", "w-test")
+    if recovery == "stale":
+        (tmp_path / "work" / "unreviewed.py").write_text("# changed after verification")
+    elif recovery == "missing":
+        Path(failed["evidence"]).unlink()
+    if recovery == "resume":
+        result = run(store, tests, max_preflight_repairs=repairs)
+        assert result["preflight"]["passed"]
+        assert result["preflight"]["repair_round"] == 1
+        assert result["preflight"]["attempt"] != failed["attempt"]
+        assert [call[0] for call in calls] == ["turn", "test", "turn", "test"]
+        assert "independently run approved tests failed" in calls[2][1]
+    else:
+        with pytest.raises(Blocked, match="preflight failed" if recovery == "exhausted" else "Reconcile"):
+            run(store, tests, max_preflight_repairs=repairs)
+        assert [call[0] for call in calls] == ["turn", "test"]
