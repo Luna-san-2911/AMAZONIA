@@ -34,7 +34,7 @@ def validate(public, submission, sample_name):
             raise ValueError("Submission row identifiers changed")
 
 
-def pilot(root, competition, name, docker):
+def pilot(root, competition, name, docker, *, session_factory=None, route=None, retain_attempts=False, baseline=None):
     root = b2["outside"](root)
     data = root / "data"
     public = data / competition / "prepared/public"
@@ -51,12 +51,13 @@ def pilot(root, competition, name, docker):
         raise ValueError("MLE-bench revision changed")
     comp = Registry(data).get_competition(competition)
     sample_name = comp.sample_submission.name
-    binary, binary_sha = verified_binary(Store(Path.home() / ".amazonia"))
+    binary, binary_sha = (verified_binary(Store(Path.home() / ".amazonia"))
+                          if session_factory is None else (None, None))
     run = root / "runs" / ident(name)
     if run.exists():
         raise ValueError("Pilot name already exists; reconcile the prior attempt")
-    config = {"competition": competition, "baseline": b2["BASE"], "mlebench": b2["MLE"],
-              "route": b2["ROUTE"], "image": b2["IMAGE"], "binary_sha256": binary_sha,
+    config = {"competition": competition, "baseline": baseline or b2["BASE"], "mlebench": b2["MLE"],
+              "route": route or b2["ROUTE"], "image": b2["IMAGE"], "binary_sha256": binary_sha,
               "model_steps": 6, "worker_attempts": 3, "wall_seconds": 900,
               "worker_seconds": 120, "cpu": 2, "memory_gib": 2, "network": "none",
               "public_hashes": public_hashes, "private_hashes": private_hashes}
@@ -66,7 +67,9 @@ def pilot(root, competition, name, docker):
         output.mkdir()
         write_json(run / "checkpoint.json", {"status": "running", "config": config})
         store = Store(run / "state")
-        store.put("runtime", "egin", {"path": str(binary), "sha256": binary_sha, "revision": EGIN_REVISION})
+        if binary is not None:
+            store.put("runtime", "egin", {"path": str(binary), "sha256": binary_sha,
+                                           "revision": EGIN_REVISION})
         attempts = []
 
         @replay_safe_read
@@ -99,6 +102,13 @@ def pilot(root, competition, name, docker):
             result.update(seconds=round(monotonic() - started, 3),
                           solution_sha256=checksum(run / "solution.py"),
                           submission_exists=(output / "submission.csv").is_file())
+            submission = output / "submission.csv"
+            if retain_attempts and submission.is_file() and not submission.is_symlink():
+                if submission.stat().st_size <= 20_000_000:
+                    from shutil import copyfile
+                    snapshot = run / f"attempt-{len(attempts) + 1}.csv"
+                    copyfile(submission, snapshot)
+                    result["submission_sha256"] = checksum(snapshot)
             attempts.append(result)
             write_json(run / "attempts.json", attempts)
             return result
@@ -110,13 +120,17 @@ def pilot(root, competition, name, docker):
                         "The container has no network, reads /public and writes /output/submission.csv. "
                         "Do not use hidden answers, external data or packages. At most three executions. "
                         "Report what you did concisely.")
-        agent = EginSession(store, "pilot", b2["ROUTE"], instructions,
-                            [read_public, write_solution, run_solution])
+        functions = [read_public, write_solution, run_solution]
+        if retain_attempts:
+            instructions = instructions.removeprefix("You are AMAZONIA's Egin. ")
+        agent = (session_factory(store, instructions, functions) if session_factory else
+                 EginSession(store, "pilot", route or b2["ROUTE"], instructions, functions))
         started = monotonic()
         try:
             reply = agent.turn("Solve " + competition + " and produce submission.csv.",
                                timeout=900, max_steps=6)
-            status, summary = "model_completed", reply["text"][-2000:]
+            status = "model_completed" if reply.get("completed", True) else "model_stopped"
+            summary = reply["text"][-2000:]
         except (Blocked, OSError, ValueError) as exc:
             status, summary = "model_stopped", type(exc).__name__ + ": " + str(exc)
         if (run / "solution.py").is_file() and not attempts:
@@ -135,10 +149,14 @@ def pilot(root, competition, name, docker):
         if manifest(public) != public_hashes or manifest(private) != private_hashes:
             raise RuntimeError("Prepared competition data changed during the pilot")
         state = store.get("egin_sessions", "pilot", {})
+        safe_submission = (not submission.is_symlink() and submission.is_file()
+                           and submission.stat().st_size <= 20_000_000)
+        if retain_attempts and submission.exists() and not safe_submission:
+            raise ValueError("Unsafe submission left by the worker")
         result = {"status": status, "summary": summary, "config": config,
                   "wall_seconds": round(monotonic()-started, 3), "attempts": attempts,
-                  "model_stats": state.get("stats", {}), "model_status": state.get("status"),
-                  "report": report, "submission_sha256": checksum(submission) if submission.is_file() else None}
+                  "model_stats": state.get("stats", getattr(agent, "stats", {})), "model_status": state.get("status"),
+                  "report": report, "submission_sha256": checksum(submission) if safe_submission else None}
         write_json(run / "result.json", result)
         write_json(run / "checkpoint.json", {"status": "completed" if report and report.get("valid_submission") else "stopped",
                                                  "config": config, "result_sha256": checksum(run / "result.json")})
