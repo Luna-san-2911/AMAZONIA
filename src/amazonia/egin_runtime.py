@@ -24,7 +24,7 @@ from .skill_assets import AGENT
 from .process import ProcessTimeout, run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .egin_bridge import Capabilities, bridge, notify_progress
-from .storage import Blocked, Store, checksum, digest, ident, local_lock
+from .storage import Blocked, Store, checksum, digest, ident
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
 PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
@@ -188,8 +188,7 @@ class EginSession:
                                                  "finished_at": time.time()})
         return finish
 
-    def turn(self, message, *, timeout=600, max_steps=30, renew_exhausted=False,
-             progress=None, steering_id=None, resume_slice=False):
+    def _validate_turn(self, message, timeout, max_steps, steering_id, resume_slice):
         if type(timeout) is not int or not 1 <= timeout <= 3600:
             raise ValueError("Invalid Egin turn timeout")
         if type(max_steps) is not int or not 1 <= max_steps <= 60:
@@ -202,6 +201,10 @@ class EginSession:
         if resume_slice and (message is not None or not self.home_chat or not self.local_session
                              or self.review_steering is not None):
             raise ValueError("A continuation slice requires a saved Home turn without interactive steering")
+
+    def turn(self, message, *, timeout=600, max_steps=30, renew_exhausted=False,
+             progress=None, steering_id=None, resume_slice=False):
+        self._validate_turn(message, timeout, max_steps, steering_id, resume_slice)
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
         step_id = marked_step = None
@@ -224,13 +227,7 @@ class EginSession:
         window = limits(self.store, self.selection, settings, caps.specs)
         identity = [EGIN_REVISION, binary_sha, self.selection, settings]
         binding = digest([*identity, self.instructions, caps.specs])
-        lock_name = "egin-" + digest(self.session)[:32]
-        ownership = (local_lock(self.store.root / "local_egin_locks" / (lock_name + ".lock"),
-                                "This local Egin checkpoint is already in use") if self.local_session
-                     else self.store.transaction(lock_name))
-        with ownership:
-            if self.local_session and (self.store.root / "locks" / lock_name).exists():
-                raise Blocked("Legacy Egin lock is unresolved; reconcile before reopening the checkpoint")
+        with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
             if state is None:
                 state = {"binding": binding, "id": uuid.uuid4().hex, "status": "idle",

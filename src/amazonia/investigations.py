@@ -238,45 +238,7 @@ def run_investigation(store, contract):
             except (Blocked, OSError, ValueError) as exc:
                 return {"status": "failed", "reason": str(exc)[:320], "checkpoint": task_id}
 
-        # Validate legacy contracts before dispatch. Only the coordinator writes
-        # task state. A capacity miss waits for explicit resume, never a busy loop.
-        list(_layers(contract["tasks"]))
-        remaining = {t["id"]: t for t in contract["tasks"]
-                     if records.get(t["id"], {}).get("status") not in terminal_states}
-        futures = {}
-        with ThreadPoolExecutor(max_workers=contract["parallel"]) as pool:
-            while remaining or futures:
-                progressed = False
-                for name, task in list(remaining.items()):
-                    deps = {key: records.get(key, {}).get("status") for key in task["depends_on"]}
-                    review = name == "candidate-review" and "acceptance" in contract
-                    failed = [key for key, status in deps.items()
-                              if status in terminal_states and status != "completed"]
-                    settled = all(status in terminal_states for status in deps.values())
-                    if cancelled(store, batch):
-                        records[name] = {"status": "cancelled"}
-                    elif failed and (not review or (settled and "completed" not in deps.values())):
-                        records[name] = {"status": "prerequisite_failed", "blocked_by": failed}
-                    elif not settled or len(futures) >= contract["parallel"]:
-                        continue
-                    else:
-                        records[name] = {"status": "running"}
-                        save("running")
-                        futures[pool.submit(investigate, task)] = name
-                    del remaining[name]
-                    progressed = True
-                if progressed:
-                    save("running")
-                    continue
-                if not futures:
-                    break
-                done, _ = wait(futures, return_when=FIRST_COMPLETED)
-                for future in done:
-                    records[futures.pop(future)] = future.result()
-                    save("running")
-        for name, task in remaining.items():
-            records[name] = {"status": "waiting_for_dependencies", "blocked_by": [
-                key for key in task["depends_on"] if records.get(key, {}).get("status") not in terminal_states]}
+        _schedule_tasks(store, contract, records, terminal_states, save, investigate)
         pending = len(records) != len(contract["tasks"]) or any(
             row["status"] not in terminal_states for row in records.values())
         if work_id and (git(root, "rev-parse", "HEAD") != contract["source_revision"]
@@ -295,3 +257,46 @@ def run_investigation(store, contract):
             result["synthesis"].pop("selected_worktree", None)
         save(result["status"], result)
         return result
+
+
+def _schedule_tasks(store, contract, records, terminal_states, save, investigate):
+    batch = contract["batch_id"]
+    # Validate legacy contracts before dispatch. Only the coordinator writes
+    # task state. A capacity miss waits for explicit resume, never a busy loop.
+    list(_layers(contract["tasks"]))
+    remaining = {t["id"]: t for t in contract["tasks"]
+                 if records.get(t["id"], {}).get("status") not in terminal_states}
+    futures = {}
+    with ThreadPoolExecutor(max_workers=contract["parallel"]) as pool:
+        while remaining or futures:
+            progressed = False
+            for name, task in list(remaining.items()):
+                deps = {key: records.get(key, {}).get("status") for key in task["depends_on"]}
+                review = name == "candidate-review" and "acceptance" in contract
+                failed = [key for key, status in deps.items()
+                          if status in terminal_states and status != "completed"]
+                settled = all(status in terminal_states for status in deps.values())
+                if cancelled(store, batch):
+                    records[name] = {"status": "cancelled"}
+                elif failed and (not review or (settled and "completed" not in deps.values())):
+                    records[name] = {"status": "prerequisite_failed", "blocked_by": failed}
+                elif not settled or len(futures) >= contract["parallel"]:
+                    continue
+                else:
+                    records[name] = {"status": "running"}
+                    save("running")
+                    futures[pool.submit(investigate, task)] = name
+                del remaining[name]
+                progressed = True
+            if progressed:
+                save("running")
+                continue
+            if not futures:
+                break
+            done, _ = wait(futures, return_when=FIRST_COMPLETED)
+            for future in done:
+                records[futures.pop(future)] = future.result()
+                save("running")
+    for name, task in remaining.items():
+        records[name] = {"status": "waiting_for_dependencies", "blocked_by": [
+            key for key in task["depends_on"] if records.get(key, {}).get("status") not in terminal_states]}
