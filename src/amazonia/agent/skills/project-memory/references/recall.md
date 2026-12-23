@@ -18,7 +18,8 @@ for dossiers and decisions, coding for edits and tests, execution for campaign
 and remote observations, verification for tests and execution evidence, or
 reporting for decisions, research, tests and campaigns. Append an exact scope
 after a slash to isolate a run. For example, the execution stage and scope
-campaign:trial produce the single query string stage:execution/campaign:trial. Follow Next verbatim. If history changes,
-restart at page one and deduplicate by source. Empty history is inconclusive.
+campaign:trial produce the single query string stage:execution/campaign:trial. The stage view searches up to 128 retained observations while the ordinary
+brief stays short. Follow Next verbatim. If a cursor is blocked after history
+changes, restart at page one and deduplicate by source. Empty history is inconclusive.
 Check the ordinary brief and original receipts before drawing conclusions.
 Review unresolved incidents even if a later event says completed.

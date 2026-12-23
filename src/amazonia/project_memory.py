@@ -17,6 +17,7 @@ from .project_context import (_projects, _mentioned_projects, BRIEF_CHARS, REMOT
                               session_brief, acknowledge_session_brief)
 
 RECENT_LIMIT = 12
+HISTORY_LIMIT = 128
 INCIDENT_LIMIT = 24
 LESSON_LIMIT = 8
 # All event strings originate in AMAZONIA, never arbitrary tool output.
@@ -214,7 +215,9 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
                                 "recent": [], "incidents": {}, "lessons": []}
             # Never copy arbitrary stdout, freeform error text, or biological data.
             item = {**event, "observed_at": time.time()}
-            record["recent"] = (record["recent"] + [item])[-RECENT_LIMIT:]
+            history = record.get("history", record["recent"])
+            record["history"] = (history + [item])[-HISTORY_LIMIT:]
+            record["recent"] = record["history"][-RECENT_LIMIT:]
             if outcome in {"registered", "submitted", "accepted", "verified", "completed"}:
                 record["status"] = outcome
             incidents = record["incidents"]
