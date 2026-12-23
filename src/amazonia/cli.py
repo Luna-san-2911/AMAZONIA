@@ -73,6 +73,11 @@ def parse():
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--plain", action="store_true", help="Disable colors and live cursor updates")
+    continuation = sub.add_parser("resume-turn", help="Continue a saved Home turn for one bounded slice")
+    continuation.add_argument("session")
+    continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    continuation.add_argument("--steps", required=True, type=int)
+    continuation.add_argument("--seconds", required=True, type=int)
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
                                  help="Stable ID for this conversation (default: default)")
@@ -207,6 +212,17 @@ def main():
             home = Home(args.state, vault_path(args.state))
             try:
                 print(json.dumps(supervise(home, args.campaign, args.polls)))
+                return 0
+            finally:
+                home.ssh_sessions.close()
+        if args.command == "resume-turn":
+            from .home import Home
+            from .installation import vault_path
+            from .turn_continuation import resume
+            home = Home(args.state, vault_path(args.state))
+            try:
+                result = resume(home, args.session, steps=args.steps, seconds=args.seconds)
+                print(json.dumps(result, ensure_ascii=True))
                 return 0
             finally:
                 home.ssh_sessions.close()

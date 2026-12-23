@@ -74,12 +74,13 @@ def _valid(schema, value):
 
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
-    def __init__(self, functions, *, progress=None, before_unsafe=None):
+    def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
         self.functions = {}
         self.specs = []
         self.progress = progress
         self.task = None
         self.before_unsafe = before_unsafe
+        self.allowed_calls = allowed_calls
         self.receipt = None
         for fn in functions:
             name = ident(fn.__name__)
@@ -127,7 +128,10 @@ class Capabilities:
                 raise ToolError("NO_PROGRESS", "The same call failed twice. Inspect the evidence or change the arguments.",
                                 suggested_tools=tuple(n for n in ("action_schema", "search_code", "inspect_status")
                                                       if n in self.functions))
-            if not getattr(fn, "replay_safe_read", False):
+            replay_safe = getattr(fn, "replay_safe_read", False)
+            if self.allowed_calls is not None and (name not in self.allowed_calls or not replay_safe):
+                raise Blocked("This tool requires the interactive terminal")
+            if not replay_safe:
                 self._unsafe_calls += 1
                 if self.before_unsafe is not None:
                     self.before_unsafe()

@@ -87,6 +87,10 @@ def _agent_folder(directory, settings, instructions):
         AGENT.joinpath("connections", "amazonia.toml").read_bytes())
 
 
+class TurnBudgetExhausted(Blocked):
+    """A committed running turn has exhausted its bounded step or time budget."""
+
+
 class _StoppedStep(Blocked):
     """Egin returned from its subprocess without a successful checkpoint."""
 
@@ -178,7 +182,7 @@ class EginSession:
         return finish
 
     def turn(self, message, *, timeout=600, max_steps=30, renew_exhausted=False,
-             progress=None, steering_id=None):
+             progress=None, steering_id=None, resume_slice=False):
         if type(timeout) is not int or not 1 <= timeout <= 3600:
             raise ValueError("Invalid Egin turn timeout")
         if type(max_steps) is not int or not 1 <= max_steps <= 60:
@@ -188,6 +192,9 @@ class EginSession:
             raise ValueError("Invalid Egin turn message")
         if steering_id is not None and (message is None or not self.local_session):
             raise ValueError("A Hub message must start an owned local model turn")
+        if resume_slice and (message is not None or not self.home_chat or not self.local_session
+                             or self.review_steering is not None):
+            raise ValueError("A continuation slice requires a saved Home turn without interactive steering")
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
         step_id = marked_step = None
@@ -203,7 +210,9 @@ class EginSession:
                 marked_step = step_id
 
         caps = Capabilities(self.functions, progress=progress,
-                            before_unsafe=record_dispatch if self.local_session else None)
+                            before_unsafe=record_dispatch if self.local_session else None,
+                            allowed_calls={"action_history", "action_schema", "skill_library"}
+                            if resume_slice else None)
         caps.receipt = self._tool_receipt
         window = limits(self.store, self.selection, settings, caps.specs)
         identity = [EGIN_REVISION, binary_sha, self.selection, settings]
@@ -225,6 +234,8 @@ class EginSession:
                     raise Blocked("Egin session binding changed; reconcile with the pinned version "
                                   "or start a new session")
             if state.get("inflight"):
+                if resume_slice:
+                    raise Blocked("In-flight checkpoint requires interactive reconciliation")
                 interrupted = state.get("local_inflight_step")
                 recorded = self.store.get("egin_effect_intents", self.session, {})
                 if (not self.local_session or not isinstance(interrupted, str) or len(interrupted) != 32
@@ -240,7 +251,15 @@ class EginSession:
             if message is None:
                 if state["status"] != "running":
                     raise Blocked("No checkpointed Egin turn to resume")
-                if self.home_chat and renew_exhausted and (
+                if resume_slice:
+                    now = time.time()
+                    remaining = state["remaining"]
+                    expires = state["expires"]
+                    if remaining == 0 or expires - now < 1:
+                        remaining, expires = max_steps, now + timeout
+                    state.update(remaining=min(remaining, max_steps), expires=min(expires, now + timeout))
+                    self.store.put("egin_sessions", self.session, state)
+                elif self.home_chat and renew_exhausted and (
                         state["remaining"] == 0 or state["expires"] - time.time() < 1):
                     state.update(remaining=max_steps, expires=time.time() + timeout)
                     self.store.put("egin_sessions", self.session, state)
@@ -338,7 +357,7 @@ class EginSession:
                     if state["status"] != "running":
                         raise Blocked("Egin did not complete: " + state["status"])
             suffix = ". Type /resume to grant another bounded continuation" if self.home_chat else ""
-            raise Blocked("Egin turn budget exhausted; checkpoint preserved" + suffix)
+            raise TurnBudgetExhausted("Egin turn budget exhausted; checkpoint preserved" + suffix)
 
 
     def _reply(self, state, answer, baseline_stats, model_calls):
