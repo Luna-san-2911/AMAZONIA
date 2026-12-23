@@ -187,6 +187,52 @@ get("batch").onchange = () => { selectedTask = ""; renderPlan(); };
 get("receipt").onchange = inspectReceipt;
 
 let projectPlans = [], projectTask = "", lastProjectPlans = "";
+function artifactButton(plan, task, index, panel) {
+  const button = element("button", "Inspect artifact " + (index + 1), "dependency");
+  const route = "/api/task-artifact/" +
+    [plan.project, task.id, plan.revision, index].map(encodeURIComponent).join("/");
+  button.onclick = async () => {
+    button.disabled = true;
+    panel.textContent = "Loading checked artifact";
+    try {
+      const evidence = await request(route);
+      const note = element("input", "");
+      note.maxLength = 600;
+      const field = element("label", "Review note (optional)");
+      field.append(note);
+      const status = element("p", evidence.review
+        ? "Review " + evidence.review.status + " (" + label(evidence.review.finding) + ")" : "");
+      status.setAttribute("role", "status");
+      const save = async finding => {
+        flagged.disabled = reviewed.disabled = true;
+        try {
+          await request(route, {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({binding: evidence.binding, finding, note: note.value})});
+          status.textContent = "Finding saved for the handoff.";
+        } catch {
+          status.textContent = "Review could not be saved. Reopen current evidence.";
+        } finally {
+          flagged.disabled = reviewed.disabled = false;
+        }
+      };
+      const flagged = element("button", "Flag for follow-up", "dependency");
+      const reviewed = element("button", "Record reviewed", "dependency");
+      flagged.onclick = () => save("needs_followup");
+      reviewed.onclick = () => save("reviewed");
+      if (evidence.review?.status === "current" && evidence.review.sha256 === evidence.sha256) {
+        note.value = evidence.review.note;
+      }
+      panel.replaceChildren(element("p", evidence.path), element("pre", evidence.text),
+        element("p", "SHA-256 " + evidence.sha256), field, flagged, reviewed, status);
+    } catch {
+      panel.textContent = "Artifact unavailable. Refresh the plan and verify the evidence.";
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
+}
+
 function renderProjectPlan() {
   const plan = projectPlans.find(row => row.id === get("project-plan").value);
   const list = get("project-plan-tasks"), detail = get("project-plan-detail");
@@ -249,6 +295,13 @@ function renderProjectPlan() {
       }
     };
     detail.append(button, preview);
+  }
+  if (current.artifact_count) {
+    const panel = element("div", "");
+    for (let i = 0; i < current.artifact_count; i++) {
+      detail.append(artifactButton(plan, current, i, panel));
+    }
+    detail.append(panel);
   }
   if (current.proposal) {
     detail.append(element("p", "Open this receipt in the original terminal conversation."),

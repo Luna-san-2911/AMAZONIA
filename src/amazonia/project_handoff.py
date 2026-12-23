@@ -5,21 +5,13 @@ from types import SimpleNamespace
 from .actions import Actions
 from .code import _check_review_paths
 from .git_worktrees import git, work_lock
-from .project_plan import _linked, plan_view
+from .project_plan import linked_receipt, plan_view
 from .storage import Blocked, digest, ident
 
 
-def _receipt(actions, project, task):
-    key = task["proposal"]
-    if not key:
-        return None
-    try:
-        return _linked(actions, project, key)
-    except (Blocked, KeyError, OSError, ValueError):
-        return None
-
-
 def handoff(actions, project, *, include_notes=False):
+    from .artifact_review import review_summary
+
     view = plan_view(actions, project)
     lines = [f"Project {view['project']}", f"Plan revision {view['revision']}"]
     for task in view["tasks"]:
@@ -29,12 +21,20 @@ def handoff(actions, project, *, include_notes=False):
         lines.append(f"Evidence {task['evidence']}")
         if task["proposal"]:
             lines.append(f"Proposal {task['proposal']}")
-        row = _receipt(actions, project, task)
+        row = linked_receipt(actions, project, task)
         if row:
             source = row.get("verification", {}).get("result_sha256")
             if isinstance(source, str) and len(source) == 64 and all(
                     c in "0123456789abcdef" for c in source):
                 lines.append(f"Recorded result SHA-256 {source}")
+        review = review_summary(actions.store, view, task, row)
+        if review:
+            lines.append(f"Artifact review {review['status']} ({review['finding']})")
+            lines.append(f"Reviewed plan revision {review['revision']}")
+            lines.append(f"Reviewed proposal {review['proposal']}")
+            lines.append(f"Reviewed artifact SHA-256 {review['sha256']}")
+            if include_notes and review["note"]:
+                lines.append(f"Review note {review['note']}")
         notes = task.get("engineering", {})
         for key, label in (("decisions", "Decisions"), ("questions", "Open questions")):
             entries = notes.get(key, [])
@@ -57,7 +57,7 @@ def task_diff(store, project, task_id, revision):
     if view["revision"] != revision:
         raise Blocked("Plan changed. Refresh before opening evidence.")
     task = next((task for task in view["tasks"] if task["id"] == task_id), None)
-    row = _receipt(actions, project, task) if task else None
+    row = linked_receipt(actions, project, task) if task else None
     if not row or row["action"] != "code_task" or row["status"] != "completed":
         raise Blocked("No completed coding candidate for this task.")
     plan = store.get("project_plans", project)

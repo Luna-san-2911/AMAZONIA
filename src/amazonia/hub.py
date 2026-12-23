@@ -50,7 +50,8 @@ def _workspace(batches, proposals):
 
 def _project_plans(store):
     from .actions import Actions
-    from .project_plan import plan_view
+    from .project_plan import linked_receipt, plan_view
+    from .artifact_review import artifact_sources
 
     reader = Actions(SimpleNamespace(store=store))
     projects = sorted({row["project"] for row in store.items("project_plans")
@@ -59,6 +60,10 @@ def _project_plans(store):
     for project in projects[:25]:
         try:
             view = plan_view(reader, project)
+            for task in view["tasks"]:
+                sources = (artifact_sources(linked_receipt(reader, project, task))
+                           if task["evidence"] == "verified" else [])
+                task["artifact_count"] = len(sources)
         except (Blocked, KeyError, OSError, TypeError, ValueError):
             view = {"project": project, "status": "unavailable", "tasks": []}
         views.append(view)
@@ -165,6 +170,15 @@ def create_server(store, port=0, token=None):
                 return False
             return True
 
+        def _artifact(self, body=None):
+            from .artifact_review import artifact_review
+            try:
+                project, task, revision, number = self.path.removeprefix("/api/task-artifact/").split("/")
+                result = artifact_review(store, project, task, int(revision), int(number), finding=body)
+                self._json(200, result)
+            except (Blocked, KeyError, OSError, TypeError, ValueError):
+                self._json(409, {"error": "Artifact or review unavailable. Refresh and inspect current evidence."})
+
         def do_GET(self):
             if not self._local():
                 return
@@ -177,6 +191,9 @@ def create_server(store, port=0, token=None):
                         self._json(200, snapshot(store))
                     except (Blocked, OSError, ValueError, KeyError):
                         self._json(503, {"error": "Home state is temporarily unavailable"})
+            elif self.path.startswith("/api/task-artifact/"):
+                if self._authorized():
+                    self._artifact()
             elif self.path.startswith("/api/task-diff/"):
                 if self._authorized():
                     from .project_handoff import task_diff
@@ -193,6 +210,19 @@ def create_server(store, port=0, token=None):
                 return
             if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
                 self._json(403, {"error": "Steering requests must originate in this Hub"})
+                return
+            if self.path.startswith("/api/task-artifact/"):
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 1 <= size <= 4000:
+                        raise ValueError("Invalid review size")
+                    body = json.loads(self.rfile.read(size))
+                    if not isinstance(body, dict):
+                        raise ValueError("Expected a review object")
+                except (ValueError, OSError):
+                    self._json(400, {"error": "Invalid artifact review"})
+                else:
+                    self._artifact(body)
                 return
             if self.path != "/api/steer":
                 self._json(404, {"error": "Unknown Hub action"})

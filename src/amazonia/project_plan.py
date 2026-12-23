@@ -93,6 +93,16 @@ def _linked(actions, project, proposal):
     return actions.get(proposal, row["session"])
 
 
+def linked_receipt(actions, project, task):
+    key = task["proposal"]
+    if not key:
+        return None
+    try:
+        return _linked(actions, project, key)
+    except (Blocked, KeyError, OSError, ValueError):
+        return None
+
+
 def save_plan(actions, project, raw, *, expected):
     """Replace one project plan only at its expected revision."""
     project = ident(project)
