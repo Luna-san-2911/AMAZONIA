@@ -62,3 +62,27 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
   (`~/AMAZONIA-bench/run-b5.ps1 -Plan b5-base`, log `~/AMAZONIA-bench/b5-base.log`). It stops at
   the first failed run for reconciliation. Docker Desktop had stopped once and was restarted.
 - Open: results pending. Owner should keep the PC awake (not authorized to change power settings).
+
+## P1.1 Stage A replay and fault-injection corpus
+
+- New package `tests/r38/` (errors, faults, context, actions, continuation, native) and an
+  extended `mock_provider` in `tests/conftest.py` (int statuses, stalls, raw-string arguments,
+  call lists; existing call ids unchanged).
+- 50 `xfail(strict=True)` targets naming P1.2, P1.4a/b/c, P1.5, P1.6, P1.7; every one fails on its
+  target assertion with `--runxfail` (not in setup). 24 plain guards hold today: third-party
+  exception redaction (including Blocked stderr with host/path and a body TypeError with a
+  secret), transport errors not retryable, NO_PROGRESS, the 64-call cap with parallel calls,
+  reconcile-after-effect on real post-effect raise sites, binding pin of the Home tool specs
+  (`fc5ab395...`) and instructions (`e0a6212c...`), slice and queue refusals, payload within budget,
+  model cannot declare a covered route. 6 native guards (loopback mock only): 429 retry without
+  duplicate dispatch, 5xx and stall leave safe checkpoints, truncated arguments recover,
+  `<function=...>` markup never executes, effect intent recorded before an unsafe dispatch.
+- Recorded-failure replays come from the Home checkpoints and bench worker shapes, host and path
+  data stripped. One recorded case (`scope:"intent"`) was prompt-induced, not a Nemotron error,
+  and is labelled so.
+- Gates: full suite 620 passed, 63 skipped, 50 xfailed; architecture check, ruff clean.
+- Reviewer: CHANGES REQUIRED twice (3 high, 7 med, then 2 med), then all addressed.
+- Open: on pinned Egin, `<function=...>` markup in a reply ends the turn and shows raw markup to
+  the user (candidate for P3.3/P3.4). Run concurrent pytest sessions with separate `--basetemp`
+  folders (they wipe each other's).
+- Incident: a T3 server restart left `tests/conftest.py` full of null bytes; restored from HEAD.

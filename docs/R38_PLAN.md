@@ -74,11 +74,14 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 1. Binding-safe reliability (ships without stranding chats)
 
-- [~] P1.1 Stage A corpus `tests/test_r38_replay.py`, on the loopback mock and fixtures.
+- [x] P1.1 Stage A corpus, package `tests/r38/`, on the loopback mock and fixtures.
   - Replay the recorded failing argument sets, with host names stripped.
   - Inject: malformed and partial tool calls, parallel calls, the 64-call cap, timeouts,
     429 and 5xx responses, SSH drop, precondition failure, binding change mid-task.
-  - Every case must fail red on `main`.
+  - Target cases are `xfail(strict=True)` naming their task; each must fail on its target
+    assertion on `main` and its marker is removed when the task lands. Plain tests are
+    guards for safety behaviour that already holds (redaction, reconcile-after-effect,
+    binding pin of Home tool specs and instructions, slice/queue refusals).
 - [ ] P1.2 Structured tool errors.
   - `core_tools.py` raises `ToolError` with the field, the allowed values and a
     "did you mean".
