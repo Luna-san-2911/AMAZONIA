@@ -30,9 +30,14 @@ Evidence base: the R38 review (two critique rounds). Key facts:
 5. No research data, credentials or machine-specific files in Git. Benchmark state stays
    in `~/AMAZONIA-bench`.
 6. Gates for every task:
-   - `python -m pytest -q`
+   - `python -m pytest -q -p no:cacheprovider --basetemp C:/Users/lunar/.r38pt` (the default
+     temp dir is not writable here and long temp paths break git worktree tests on Windows;
+     baseline on `main`: 567 passed, 57 skipped)
    - `python scripts/architecture_check.py --check`
-   - `ruff check src tests scripts`
+   - CI's ruff gate: `ruff check src/amazonia --select E4,E7,E9,F821,F822,F823`
+     (full `ruff check src tests scripts` has 127 baseline findings on `main`; touched
+     files must not add new ones)
+   - `python -m compileall -q src/amazonia`
    - native Egin tests when `AMAZONIA_EGIN_TEST_STATE` is set
    - CI green on Windows and Linux before merge
 7. Every task gets an independent reviewer pass before it is marked done. The reviewer
@@ -44,7 +49,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 ## Phase 0. Baseline
 
 - [x] P0.1 Branch `r38/reliability` from `main`. Commit this plan.
-- [ ] P0.2 Run every gate on unchanged `main`. Record results in `docs/R38_PROGRESS.md`.
+- [x] P0.2 Run every gate on unchanged `main`. Record results in `docs/R38_PROGRESS.md`.
 - [ ] P0.3 Write `scripts/r38_metrics.py`, a read-only script over checkpoints. It reports:
   - the generic-error rate
   - errors per tool
