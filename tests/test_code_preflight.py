@@ -35,7 +35,7 @@ def mock_worker(tmp_path, monkeypatch, codes, *, use_diagnostic=False):
             assert set(tools) == {"list_code", "read_code", "write_code", "list_code_page", "read_code_range",
                                   "search_code", "inspect_git", "inspect_artifact", "edit_code", "move_code", "remove_code",
                                   "repository_context", "apply_patch", "rollback_change"}
-        def turn(self, prompt, *, timeout):
+        def turn(self, prompt, *, timeout, max_steps=30):
             calls.append(("turn", prompt, timeout))
             if use_diagnostic:
                 assert self.check is not None

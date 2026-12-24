@@ -1,0 +1,76 @@
+"""Operator-installed workspace autonomy for the offline coding worker.
+
+The language model never grants itself autonomy. Only the trusted terminal
+installs or removes this record. When present, the coding worker may run more
+and longer model-selected experiments in the disposable, network-off Docker
+copy, spend more repair rounds, and stops early when it stalls. Cluster
+submissions, research data, paid model calls and publication keep their own
+approval paths and are unaffected.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass
+
+from .storage import Blocked, Store, digest
+
+
+@dataclass(frozen=True)
+class WorkspaceLimits:
+    experiments: int
+    experiment_seconds: int
+    exploration_max: int
+    repairs_max: int
+    stall_detection: bool
+
+
+SUPERVISED = WorkspaceLimits(experiments=8, experiment_seconds=40, exploration_max=300,
+                             repairs_max=3, stall_detection=False)
+AUTONOMOUS = WorkspaceLimits(experiments=32, experiment_seconds=120, exploration_max=1200,
+                             repairs_max=6, stall_detection=True)
+
+
+def workspace_grant(store: Store) -> dict | None:
+    record = store.get("autonomy", "workspace")
+    if record is None or record == {"mode": "supervised"}:
+        return None
+    if (not isinstance(record, dict) or record.get("mode") != "workspace"
+            or record.get("limits") != asdict(AUTONOMOUS)
+            or record.get("digest") != digest([record.get("mode"), record.get("limits"),
+                                               record.get("granted_at")])):
+        raise Blocked("Workspace autonomy record is invalid; reinstall it from the terminal")
+    return record
+
+
+def workspace_limits(store: Store) -> tuple[WorkspaceLimits, str | None]:
+    grant = workspace_grant(store)
+    return (AUTONOMOUS, grant["digest"]) if grant else (SUPERVISED, None)
+
+
+def set_workspace(store: Store, enabled: bool) -> dict:
+    """Terminal-only: install or remove the workspace autonomy grant."""
+    if type(enabled) is not bool:
+        raise ValueError("enabled must be a boolean")
+    if not enabled:
+        store.put("autonomy", "workspace", {"mode": "supervised"})
+        return {"mode": "supervised", "limits": asdict(SUPERVISED)}
+    granted = time.time()
+    limits = asdict(AUTONOMOUS)
+    record = {"mode": "workspace", "limits": limits, "granted_at": granted,
+              "digest": digest(["workspace", limits, granted]),
+              "scope": "offline Docker workspace experiments and repairs only"}
+    store.put("autonomy", "workspace", record)
+    return record
+
+
+def status(store: Store) -> dict:
+    limits, grant = workspace_limits(store)
+    return {"mode": "workspace" if grant else "supervised", "grant": grant, "limits": asdict(limits),
+            "unchanged": ["cluster submissions", "research data access", "paid model calls",
+                          "publication"]}
+
+
+def failure_fingerprint(receipt: dict) -> str:
+    """Identify a failing independent check by its observable output only."""
+    return digest([[c.get("argv"), c.get("exit_code"), c.get("error"), c.get("stdout"), c.get("stderr")]
+                   for c in receipt.get("checks", [])] + [receipt.get("artifacts")])

@@ -22,6 +22,9 @@ def worker_turn(store, key, cursor, agent, prompt, timeout):
             return {"text": done[-1]["text"], "stats": state["stats"], "turn_events": events}
         prompt = None
     agent.worker_turn_id = cursor["turn_id"]
+    steps = getattr(agent, "autonomous_steps", None)
+    if steps:
+        return agent.turn(prompt, timeout=timeout, max_steps=steps)
     return agent.turn(prompt, timeout=timeout)
 
 

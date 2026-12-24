@@ -27,7 +27,9 @@ class CodingBudget:
 
 def coding_budget(*, write=False, timeout=600, preflight_tests=None, preflight_timeout=180,
                   max_preflight_repairs=1, verification_paths=None, exploration_seconds=0,
-                  reproduction_test=None):
+                  reproduction_test=None, limits=None):
+    from .autonomy import SUPERVISED
+    limits = limits or SUPERVISED
     if type(write) is not bool or type(timeout) is not int or not 1 <= timeout <= 3600:
         raise ValueError("Approved coding task must have a boolean write flag and bounded walltime")
     tests = validate_preflight(preflight_tests)
@@ -37,8 +39,9 @@ def coding_budget(*, write=False, timeout=600, preflight_tests=None, preflight_t
     if type(preflight_timeout) is not int or not 1 <= preflight_timeout <= 1200:
         raise ValueError("Invalid bounded preflight timeout")
     repairs = max_preflight_repairs
-    if type(repairs) is not int or not 0 <= repairs <= 3:
-        raise ValueError("At most three preflight repairs are allowed")
+    if type(repairs) is not int or not 0 <= repairs <= limits.repairs_max:
+        raise ValueError("At most three preflight repairs are allowed" if limits.repairs_max == 3
+                         else f"At most {limits.repairs_max} preflight repairs are allowed")
     reproduction = validate_reproduction(reproduction_test, tests, write, preflight_timeout, repairs)
     budget = CodingBudget(timeout, tests, paths, preflight_timeout, repairs, exploration_seconds, reproduction)
     available = timeout - budget.reserve(0, 0)
@@ -46,7 +49,7 @@ def coding_budget(*, write=False, timeout=600, preflight_tests=None, preflight_t
         raise ValueError("Reserve sufficient coding, repair and preflight time")
     if tests and preflight_timeout < 2 * budget.rounds:
         raise ValueError("Reserve at least two seconds per test round")
-    validate_exploration(exploration_seconds, available)
+    validate_exploration(exploration_seconds, available, limits.exploration_max)
     return budget
 
 

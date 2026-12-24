@@ -80,6 +80,9 @@ def parse():
     continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     continuation.add_argument("--steps", required=True, type=int)
     continuation.add_argument("--seconds", required=True, type=int)
+    autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy")
+    autonomy.add_argument("operation", choices=["show", "grant", "revoke"])
+    autonomy.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     queue = sub.add_parser("turn-queue", help="Supervise a bounded local continuation")
     queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
     queue.add_argument("session")
@@ -223,6 +226,13 @@ def main():
                 return 0
             finally:
                 home.ssh_sessions.close()
+        if args.command == "autonomy":
+            from . import autonomy as workspace
+            store = Store(args.state)
+            if args.operation != "show":
+                workspace.set_workspace(store, args.operation == "grant")
+            print(json.dumps(workspace.status(store), indent=2))
+            return 0
         if args.command == "turn-queue":
             from .turn_queue import cli
             return cli(args)

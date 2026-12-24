@@ -37,6 +37,8 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
     per_round = budget.test_seconds / test_rounds
     cursor.setdefault("experiments", 0)
     cursor.setdefault("exploration_left", exploration)
+    caps = cursor.get("limits") or {"experiments": 8, "experiment_seconds": 40}
+    experiments_max, experiment_seconds = caps["experiments"], caps["experiment_seconds"]
 
     process = Diagnostic()
 
@@ -49,8 +51,9 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
         if not argv or process.running is not None:
             raise ValueError("Provide one diagnostic command per turn")
         command = validate_preflight([argv])[0]
-        seconds = min(cursor["exploration_left"], 90, int(cursor["coding_deadline"] - time.monotonic()) - 5)
-        if seconds < 1 or cursor["experiments"] >= 8:
+        seconds = min(cursor["exploration_left"], max(90, experiment_seconds),
+                      int(cursor["coding_deadline"] - time.monotonic()) - 5)
+        if seconds < 1 or cursor["experiments"] >= experiments_max:
             return {"status": "exploration_budget_exhausted"}
         cursor["experiments"] += 1
         cursor["exploration_left"] -= seconds
@@ -65,8 +68,9 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
         if not argv:
             raise ValueError("Provide a nonempty command argv")
         command = validate_preflight([argv])[0]
-        left = min(cursor["exploration_left"], 40, int(cursor["coding_deadline"] - time.monotonic()) - 5)
-        if left < 1 or cursor["experiments"] >= 8:
+        left = min(cursor["exploration_left"], experiment_seconds,
+                   int(cursor["coding_deadline"] - time.monotonic()) - 5)
+        if left < 1 or cursor["experiments"] >= experiments_max:
             return {"status": "exploration_budget_exhausted"}
         cursor["experiments"] += 1
         store.put("worker_runs", work["id"], {**cursor, "exploration_left": cursor["exploration_left"] - left})
@@ -114,6 +118,11 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
         capabilities.extend([run_experiment, diagnostic_process])
         instructions += (" Use run_experiment for model-selected commands when useful. Commands run on a "
                          "disposable offline copy and their results are diagnostic evidence only.")
+        if cursor.get("autonomy"):
+            instructions += (" Workspace autonomy is granted: try hypotheses freely with run_experiment, "
+                             "reproduce the failure before editing, then rerun it after each edit. Finish "
+                             "only when your own experiment shows the fix works, or report what still fails. "
+                             "Read files with read_code_range, not with shell commands, to save steps.")
     if tests and write and repairs:
         capabilities.append(check_approved_tests)
         instructions += (" You may spend one of the approved check rounds on early diagnostic feedback "
@@ -122,6 +131,8 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
         instructions += " Required new regression files and output checks: " + json.dumps(
             [cursor["regressions"], cursor["outputs"]])
     agent = EginSession(store, work["id"], selection, instructions, capabilities)
+    if cursor.get("autonomy"):
+        agent.autonomous_steps = 60
     if cursor.get("batch"):
         agent.cancelled = lambda: cancelled(store, cursor["batch"])
     agent.diagnostic = process
@@ -261,6 +272,18 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
                                     outputs=cursor.get("outputs", []))
         if receipt["passed"]:
             return _complete(store, work, cursor, receipt, started)
+        if cursor.get("autonomy"):
+            from .autonomy import failure_fingerprint
+            failure = failure_fingerprint(receipt)
+            if failure == cursor.get("last_failure"):
+                advance(cursor["task"], "blocked", evidence=receipt["evidence"])
+                cursor.update(status="stalled")
+                store.put("worker_runs", work["id"], cursor)
+                report_event(store, "task_transition", work["id"], status="stalled",
+                             metrics={"round": index, "remaining": budget.rounds - cursor["used"]})
+                raise Blocked("Stalled: the independent check failed identically twice; evidence at "
+                              + str(receipt["evidence"]))
+            cursor["last_failure"] = failure
         prompt = _repair_prompt(store, work, cursor, budget, receipt, index)
         agent = _agent(store, root, work, evidence, selection, write, budget, protected, baseline, cursor, endpoint)
     raise Blocked("Sandbox preflight failed after bounded repair attempts; evidence preserved")
@@ -276,10 +299,12 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
     if (not isinstance(objective, str) or not objective.strip() or len(objective) > 40000
             or type(write) is not bool or type(timeout) is not int or not 1 <= timeout <= 3600):
         raise ValueError("Invalid bounded coding task")
+    from .autonomy import workspace_limits
+    limits, autonomy = workspace_limits(store)
     budget = coding_budget(write=write, timeout=timeout, preflight_tests=preflight_tests,
                            preflight_timeout=preflight_timeout, max_preflight_repairs=max_preflight_repairs,
                            verification_paths=verification_paths, exploration_seconds=exploration_seconds,
-                           reproduction_test=reproduction_test)
+                           reproduction_test=reproduction_test, limits=limits)
     tests, paths, repairs = budget.tests, budget.paths, budget.repairs
     exploration, reproduction = budget.exploration, budget.reproduction
     regressions, outputs = requirements(write, tests, regression_paths, output_checks)
@@ -300,6 +325,9 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
         fields.append({"reproduction_test": reproduction})
     if regressions or outputs:
         fields.append({"regression_paths": regressions, "output_checks": outputs})
+    if autonomy:
+        # Supervised contracts keep their previous digests unchanged.
+        fields.append({"workspace_autonomy": autonomy})
     owner = project
     if _candidate is not None:
         if not isinstance(_candidate, Candidate) or not task_id.startswith("candidate-"):
@@ -340,6 +368,8 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                                "regressions": regressions, "outputs": outputs,
                                "used": 0, "index": 0, "expires": time.time() + timeout - (time.monotonic() - started),
                                "baseline": verification_digest(root, protected) if protected else None,
+                               **({"autonomy": autonomy, "limits": {"experiments": limits.experiments,
+                                   "experiment_seconds": limits.experiment_seconds}} if autonomy else {}),
                                "task": task_state(objective, constraints={"contract": contract, "rounds": budget.rounds},
                                                   criteria=["approved_tests"] if tests else ["verification"])}
             if _candidate:
@@ -362,7 +392,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                         and check.get("passed")):
                     # The next resume verifies the full receipt before finalization.
                     raise
-                if record["status"] not in {"completed", "ready_to_verify", "model_turn"}:
+                if record["status"] not in {"completed", "ready_to_verify", "model_turn", "stalled"}:
                     record.update(status="unresolved", task=cursor["task"])
                     advance(record["task"], "blocked")
                     if cursor.get("reproduction"):

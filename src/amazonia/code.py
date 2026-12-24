@@ -41,10 +41,10 @@ def validate_reproduction(reproduction, tests, write, test_seconds, repairs):
     return reproduction
 
 
-def validate_exploration(seconds, available):
+def validate_exploration(seconds, available, maximum=300):
     """Validate the preapproved budget for model-directed sandbox diagnostics."""
-    if type(seconds) is not int or not 0 <= seconds <= 300:
-        raise ValueError("Exploratory sandbox budget must be 0–300 seconds")
+    if type(seconds) is not int or not 0 <= seconds <= maximum:
+        raise ValueError(f"Exploratory sandbox budget must be 0–{maximum} seconds")
     if seconds and seconds > available - 20:
         raise ValueError("Leave at least 20 seconds for reasoning after reserving exploratory commands")
     return seconds

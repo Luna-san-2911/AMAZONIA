@@ -28,6 +28,8 @@ from .storage import Blocked, Store, checksum, digest, ident
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
 PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
+# R36 Home prompt, before R37 added verify-before-reply guidance.
+R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
 MAX_TRACE = 16_000_000
 
 
@@ -149,8 +151,10 @@ def _upgrade_home_prompt(state, identity, specs, instructions, binding):
         return False
     prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
     old = prompt.replace("\r\n", "\n") + "\n"
-    if (not separator or hashlib.sha256(old.encode()).hexdigest() != PR33_HOME_PROMPT_SHA256
-            or digest([*identity, old, specs]) != state.get("binding")):
+    known = {PR33_HOME_PROMPT_SHA256, R36_HOME_PROMPT_SHA256}
+    if (not separator or hashlib.sha256(old.encode()).hexdigest() not in known
+            or state.get("binding") not in (digest([*identity, old, specs]),
+                                            digest([*identity, old.rstrip("\n"), specs]))):
         return False
     state["previous_definition"] = {"binding": state["binding"], "system_message": first}
     state["messages"][0] = {**first, "content": instructions + separator + environment}
