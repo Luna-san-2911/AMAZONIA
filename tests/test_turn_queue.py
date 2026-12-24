@@ -43,7 +43,7 @@ def test_day_simulation_with_restarts_and_cancel(tmp_path, monkeypatch):
         assert result["seconds_left"] == 870 - hour * 30
         home.ssh_sessions.close()
     clock[0] = 1000 + 24 * 3600
-    assert turn_queue.operate(home, "queue", "tick")["reason"] == "cumulative_limit_reached"
+    assert turn_queue.schedule(home, "queue", polls=2, interval=1)["reason"] == "cumulative_limit_reached"
     assert len(calls) == 24
 
 
@@ -67,7 +67,7 @@ def stop(*args, **kwargs):
     os._exit(47)
 
 turn_queue.resume = stop
-turn_queue.operate(Home(Path(sys.argv[1]), Path(sys.argv[2])), "queue", "tick")
+turn_queue.schedule(Home(Path(sys.argv[1]), Path(sys.argv[2])), "queue", polls=1, interval=1)
 """, str(home.store.root), str(home.vault.root)], timeout=15)
     assert child.returncode == 47
     assert op("tick")["reason"] == "interrupted_slice_requires_reconciliation"
@@ -89,6 +89,7 @@ def test_native_loopback_queue_soak(tmp_path, monkeypatch, mock_provider):
     monkeypatch.setattr(egin_runtime, "LOCAL_URL", mock_provider.url)
     root, vault = tmp_path / "state", tmp_path / "vault"
     home = Home(root, vault)
+    home.store.put("runtime", "vault", {"path": str(vault)})
     home.store.put("runtime", "egin", Store(Path(state)).get("runtime", "egin"))
     model = "ollama-local:test"
     actions = Actions(home)
@@ -102,11 +103,49 @@ def test_native_loopback_queue_soak(tmp_path, monkeypatch, mock_provider):
         with pytest.raises(egin_runtime.TurnBudgetExhausted):
             agent.turn("Inspect " + json.dumps(arguments), max_steps=1, timeout=30)
     turn_queue.operate(home, "queue", "enqueue", steps=4, seconds=120, hours=1)
-    for _ in range(4):
-        time.sleep(1)
-        home.ssh_sessions.close()
-        home = Home(root, vault)
-        row = turn_queue.operate(home, "queue", "tick")
-    assert row["status"] == "completed" and row["steps_left"] == 0
+    child_source = """
+import sys
+from amazonia import egin_runtime
+from amazonia.cli import main
+
+egin_runtime.LOCAL_URL = sys.argv.pop(1)
+sys.argv[0] = "amazonia"
+raise SystemExit(main())
+"""
+    for left in (2, 0):
+        child = subprocess.run([sys.executable, "-c", child_source, mock_provider.url,
+                                "turn-queue", "schedule", "queue", "--state", str(root),
+                                "--polls", "2", "--interval", "1"],
+                               capture_output=True, text=True, timeout=75)
+        assert child.returncode == 0, child.stderr
+        result = json.loads(child.stdout)
+        assert result["queue"]["steps_left"] == left
+        assert result["reason"] == ("poll_limit_reached" if left else "turn_completed")
     assert len(mock_provider.requests) == 5
     assert actions.get(proposal["id"], "queue")["status"] == "rejected"
+
+def test_scheduler_honors_cancellation_between_polls(tmp_path, monkeypatch):
+    from amazonia.storage import local_lock
+
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    seed(home)
+    turn_queue.operate(home, "queue", "enqueue", steps=3, seconds=90, hours=1)
+    calls = []
+
+    def resume(home, session, **kwargs):
+        calls.append(kwargs)
+        return {"status": "paused", "checkpoint": turn_queue._checkpoint(home.store, session)}
+
+    def cancel(_):
+        with pytest.raises(Blocked, match="scheduler already active"):
+            turn_queue.schedule(home, "queue", polls=1, interval=1)
+        turn_queue.operate(home, "queue", "cancel")
+
+    lock = home.store.root / "queue_locks/queue.lock"
+    with local_lock(lock, "busy"), pytest.raises(Blocked, match="Queue owner is busy"):
+        turn_queue.schedule(home, "queue", polls=1, interval=1)
+    monkeypatch.setattr(turn_queue, "resume", resume)
+    monkeypatch.setattr(turn_queue.time, "sleep", cancel)
+    row = turn_queue.schedule(home, "queue", polls=3, interval=1)
+    assert row["reason"] == "operator_cancelled"
+    assert row["queue"]["steps_left"] == 2 and len(calls) == 1

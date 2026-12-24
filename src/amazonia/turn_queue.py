@@ -1,4 +1,4 @@
-"""Persistent operator-driven queue for zero-cost local continuation slices."""
+"""Persistent local queue for zero-cost local continuation slices."""
 import time
 from urllib.parse import urlsplit
 
@@ -94,6 +94,23 @@ def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
         return save("queued", "slice_paused_at_safe_boundary")
 
 
+def schedule(home, session, *, polls, interval):
+    """Drive a previously enqueued session for a finite number of polls."""
+    session = ident(session)
+    if (type(polls) is not int or not 1 <= polls <= 120
+            or type(interval) is not int or not 1 <= interval <= 60):
+        raise ValueError("Use 1-120 polls and a 1-60 second interval")
+    lock = home.store.root / "queue_scheduler_locks" / (session + ".lock")
+    with local_lock(lock, "Queue scheduler already active"):
+        for count in range(1, polls + 1):
+            row = operate(home, session, "tick")
+            if row["status"] != "queued":
+                return {"reason": row["reason"], "polls": count, "queue": row}
+            if count < polls:
+                time.sleep(interval)
+        return {"reason": "poll_limit_reached", "polls": polls, "queue": row}
+
+
 def cli(args):
     import json
 
@@ -102,8 +119,15 @@ def cli(args):
 
     home = Home(args.state, vault_path(args.state))
     try:
-        result = operate(home, args.session, args.operation, steps=args.steps,
-                         seconds=args.seconds, hours=args.hours)
+        if args.operation == "schedule":
+            if any(value is not None for value in (args.steps, args.seconds, args.hours)):
+                raise ValueError("Schedule uses the existing queue budget")
+            result = schedule(home, args.session, polls=args.polls, interval=args.interval)
+        else:
+            if args.polls is not None or args.interval is not None:
+                raise ValueError("Poll count and interval apply only to schedule")
+            result = operate(home, args.session, args.operation, steps=args.steps,
+                             seconds=args.seconds, hours=args.hours)
         print(json.dumps(result, ensure_ascii=True))
         return 0
     finally:

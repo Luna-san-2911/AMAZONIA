@@ -81,10 +81,10 @@ def parse():
     continuation.add_argument("--steps", required=True, type=int)
     continuation.add_argument("--seconds", required=True, type=int)
     queue = sub.add_parser("turn-queue", help="Supervise a bounded local continuation")
-    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel"])
+    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
     queue.add_argument("session")
     queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    for limit in ("steps", "seconds", "hours"):
+    for limit in ("steps", "seconds", "hours", "polls", "interval"):
         queue.add_argument("--" + limit, type=int)
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
