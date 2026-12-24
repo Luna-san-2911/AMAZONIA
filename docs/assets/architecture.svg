@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" width="760" height="230" role="img" aria-labelledby="t" font-family="Arial, Helvetica, sans-serif">
+  <title id="t">AMAZONIA: you ask and approve; the harness runs your LLM with tools and memory; code runs in an offline sandbox; approved jobs run on HPC</title>
+  <!-- Logo family: gallito orange #DE4C14, soil brown #7A3519, vine green #4C8C35, gold #B38529, black outlines -->
+  <defs>
+    <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L8 4 L0 8z" fill="#444"/></marker>
+  </defs>
+  <rect width="760" height="230" fill="#fff"/>
+
+  <rect x="16" y="80" width="120" height="70" rx="8" fill="#DE4C14" fill-opacity=".10" stroke="#000" stroke-width="1.5"/>
+  <text x="76" y="111" text-anchor="middle" font-size="16" font-weight="700" fill="#B83A0C">You</text>
+  <text x="76" y="132" text-anchor="middle" font-size="12" fill="#333">ask · approve</text>
+
+  <rect x="200" y="50" width="250" height="130" rx="10" fill="#7A3519" stroke="#000" stroke-width="2"/>
+  <text x="325" y="88" text-anchor="middle" font-size="17" font-weight="700" fill="#fff">AMAZONIA harness</text>
+  <text x="325" y="116" text-anchor="middle" font-size="13" fill="#fff">your LLM (BYOK)</text>
+  <text x="325" y="138" text-anchor="middle" font-size="13" fill="#F3E3D6">tools · skills · memory</text>
+  <text x="325" y="160" text-anchor="middle" font-size="13" fill="#F3E3D6">plan → act → verify</text>
+
+  <rect x="520" y="22" width="224" height="76" rx="8" fill="#4C8C35" fill-opacity=".12" stroke="#000" stroke-width="1.5"/>
+  <text x="632" y="54" text-anchor="middle" font-size="15" font-weight="700" fill="#2E6B2F">Offline sandbox</text>
+  <text x="632" y="76" text-anchor="middle" font-size="12" fill="#333">code · test · self-check</text>
+
+  <rect x="520" y="132" width="224" height="76" rx="8" fill="#B38529" fill-opacity=".14" stroke="#000" stroke-width="1.5"/>
+  <text x="632" y="164" text-anchor="middle" font-size="15" font-weight="700" fill="#7A5A12">HPC cluster</text>
+  <text x="632" y="186" text-anchor="middle" font-size="12" fill="#333">approved jobs only</text>
+
+  <g stroke="#444" stroke-width="1.5" fill="none">
+    <path d="M136 115 L198 115" marker-start="url(#a)" marker-end="url(#a)"/>
+    <path d="M450 92 L518 62" marker-end="url(#a)"/>
+    <path d="M450 140 L518 170" marker-end="url(#a)"/>
+  </g>
+</svg>
