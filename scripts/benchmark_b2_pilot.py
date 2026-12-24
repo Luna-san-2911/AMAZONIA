@@ -12,6 +12,24 @@ from amazonia.storage import Blocked, Store, checksum, ident, local_lock, write_
 b2 = runpy.run_path(str(Path(__file__).with_name("benchmark_b2.py")))
 COMPETITIONS = ("spooky-author-identification", "leaf-classification",
                 "random-acts-of-pizza", "nomad2018-predict-transparent-conductors")
+MAX_STEPS = 6
+MAX_EXECUTIONS = 3
+WALL_SECONDS = 900
+
+
+def limits():
+    return {"model_steps": MAX_STEPS, "worker_attempts": MAX_EXECUTIONS, "wall_seconds": WALL_SECONDS}
+
+
+def task_instructions():
+    executions = {3: "three"}.get(MAX_EXECUTIONS, str(MAX_EXECUTIONS))
+    return ("You are AMAZONIA's Egin. Solve this one MLE-bench competition "
+            "using only public inputs. Inspect the description, train and test files and sample "
+            "submission with read_public. Create a Python 3 solution using pandas, numpy and "
+            "scikit-learn with write_solution, then call run_solution with an empty object {}. "
+            "The container has no network, reads /public and writes /output/submission.csv. "
+            f"Do not use hidden answers, external data or packages. At most {executions} executions. "
+            "Report what you did concisely.")
 
 
 def manifest(directory):
@@ -58,7 +76,7 @@ def pilot(root, competition, name, docker, *, session_factory=None, route=None, 
         raise ValueError("Pilot name already exists; reconcile the prior attempt")
     config = {"competition": competition, "baseline": baseline or b2["BASE"], "mlebench": b2["MLE"],
               "route": route or b2["ROUTE"], "image": b2["IMAGE"], "binary_sha256": binary_sha,
-              "model_steps": 6, "worker_attempts": 3, "wall_seconds": 900,
+              **limits(),
               "worker_seconds": 120, "cpu": 2, "memory_gib": 2, "network": "none",
               "public_hashes": public_hashes, "private_hashes": private_hashes}
     with local_lock(root / "locks" / (name + ".lock"), "Pilot already active"):
@@ -91,7 +109,7 @@ def pilot(root, competition, name, docker, *, session_factory=None, route=None, 
 
         def run_solution() -> dict:
             """Run the saved solution once in the offline, resource-limited container."""
-            if len(attempts) >= 3 or not (run / "solution.py").is_file():
+            if len(attempts) >= MAX_EXECUTIONS or not (run / "solution.py").is_file():
                 raise ValueError("No candidate or execution budget exhausted")
             if (output / "submission.csv").exists():
                 (output / "submission.csv").unlink()
@@ -113,13 +131,7 @@ def pilot(root, competition, name, docker, *, session_factory=None, route=None, 
             write_json(run / "attempts.json", attempts)
             return result
 
-        instructions = ("You are AMAZONIA's Egin. Solve this one MLE-bench competition "
-                        "using only public inputs. Inspect the description, train and test files and sample "
-                        "submission with read_public. Create a Python 3 solution using pandas, numpy and "
-                        "scikit-learn with write_solution, then call run_solution with an empty object {}. "
-                        "The container has no network, reads /public and writes /output/submission.csv. "
-                        "Do not use hidden answers, external data or packages. At most three executions. "
-                        "Report what you did concisely.")
+        instructions = task_instructions()
         functions = [read_public, write_solution, run_solution]
         if retain_attempts:
             instructions = instructions.removeprefix("You are AMAZONIA's Egin. ")
@@ -128,12 +140,13 @@ def pilot(root, competition, name, docker, *, session_factory=None, route=None, 
         started = monotonic()
         try:
             reply = agent.turn("Solve " + competition + " and produce submission.csv.",
-                               timeout=900, max_steps=6)
+                               timeout=WALL_SECONDS, max_steps=MAX_STEPS)
             status = "model_completed" if reply.get("completed", True) else "model_stopped"
             summary = reply["text"][-2000:]
         except (Blocked, OSError, ValueError) as exc:
             status, summary = "model_stopped", type(exc).__name__ + ": " + str(exc)
-        if (run / "solution.py").is_file() and not attempts:
+        evaluator_execution = (run / "solution.py").is_file() and not attempts
+        if evaluator_execution:
             run_solution()
         submission = output / "submission.csv"
         report = None
@@ -156,7 +169,8 @@ def pilot(root, competition, name, docker, *, session_factory=None, route=None, 
         result = {"status": status, "summary": summary, "config": config,
                   "wall_seconds": round(monotonic()-started, 3), "attempts": attempts,
                   "model_stats": state.get("stats", getattr(agent, "stats", {})), "model_status": state.get("status"),
-                  "report": report, "submission_sha256": checksum(submission) if safe_submission else None}
+                  "report": report, "evaluator_execution": evaluator_execution,
+                  "submission_sha256": checksum(submission) if safe_submission else None}
         write_json(run / "result.json", result)
         write_json(run / "checkpoint.json", {"status": "completed" if report and report.get("valid_submission") else "stopped",
                                                  "config": config, "result_sha256": checksum(run / "result.json")})

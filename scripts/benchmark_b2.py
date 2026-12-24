@@ -17,9 +17,27 @@ BASE = "00d482f05e3257458f44c4b7b6b6e5e231cb0b30"
 MLE = "3f3a50b15ed3a7362562dd3153bae373dde8f4d5"
 COMPETITION = "spaceship-titanic"
 MAX_STEPS = 6
+MAX_EXECUTIONS = 3
 WALL_SECONDS = 900
 WORKER_SECONDS = 120
 PUBLIC = {"description.md", "train.csv", "test.csv", "sample_submission.csv"}
+
+
+def limits():
+    # B2-B4 receipts had no execution field; record it only when it differs from three.
+    attempts = {} if MAX_EXECUTIONS == 3 else {"worker_attempts": MAX_EXECUTIONS}
+    return {"model_steps": MAX_STEPS, **attempts, "wall_seconds": WALL_SECONDS,
+            "worker_seconds": WORKER_SECONDS, "cpu": 2, "memory_gib": 2, "network": "none"}
+
+
+def task_instructions():
+    return ("You are AMAZONIA's Egin for one MLE-bench competition. "
+            "Use only the four public files through read_public. "
+            "Write a CPU Python solution with write_solution, then call run_solution. "
+            "The container has pandas and scikit-learn, reads /public and writes "
+            "/output/submission.csv. Use the exact sample submission schema and test ID order. "
+            f"You have at most {MAX_EXECUTIONS} executions. Hidden answers and the score are unavailable. "
+            "Do not install packages or use any network. Report what you did concisely.")
 
 
 def outside(path):
@@ -104,9 +122,7 @@ def pilot(root, name, docker):
     if run.exists():
         raise ValueError("Pilot name already exists. Reconcile any interrupted run before using a new name")
     config = {"baseline": BASE, "mlebench": MLE, "route": ROUTE, "image": IMAGE,
-              "binary_sha256": binary_sha, "limits": {"model_steps": MAX_STEPS,
-              "wall_seconds": WALL_SECONDS, "worker_seconds": WORKER_SECONDS,
-              "cpu": 2, "memory_gib": 2, "network": "none"},
+              "binary_sha256": binary_sha, "limits": limits(),
               "public": manifest, "private_sha256": checksum(private)}
     with local_lock(root / "locks" / (name + ".lock"), "Pilot already active"):
         run.mkdir(parents=True)
@@ -139,7 +155,7 @@ def pilot(root, name, docker):
 
         def run_solution() -> dict:
             """Execute the saved solution in the pinned offline Docker image for at most 120 seconds."""
-            if len(attempts) >= 3 or not (run / "solution.py").is_file():
+            if len(attempts) >= MAX_EXECUTIONS or not (run / "solution.py").is_file():
                 raise ValueError("No solution or execution budget exhausted")
             for child in output.iterdir():
                 if child.is_file():
@@ -154,14 +170,7 @@ def pilot(root, name, docker):
             write_json(run / "attempts.json", attempts)
             return result
 
-        instructions = ("You are AMAZONIA's Egin for one MLE-bench competition. "
-                        "Use only the four public files through read_public. "
-                        "Write a CPU Python solution with write_solution, then call run_solution. "
-                        "The container has pandas and scikit-learn, reads /public and writes "
-                        "/output/submission.csv. Use the exact sample submission schema and test ID order. "
-                        "You have at most 3 executions. Hidden answers and the score are unavailable. "
-                        "Do not install packages or use any network. Report what you did concisely.")
-        agent = EginSession(store, "pilot", ROUTE, instructions,
+        agent = EginSession(store, "pilot", ROUTE, task_instructions(),
                             [read_public, write_solution, run_solution])
         started = monotonic()
         try:
@@ -174,7 +183,8 @@ def pilot(root, name, docker):
             status = "model_stopped"
             summary = type(exc).__name__ + ": " + str(exc)
         session = store.get("egin_sessions", "pilot", {})
-        if (run / "solution.py").is_file() and not attempts:
+        evaluator_execution = (run / "solution.py").is_file() and not attempts
+        if evaluator_execution:
             # The evaluator executes a final saved candidate when Egin used all
             # model steps before it could call the execution tool.
             run_solution()
@@ -192,6 +202,7 @@ def pilot(root, name, docker):
                   "wall_seconds": round(monotonic() - started, 3),
                   "attempts": attempts, "model_stats": session.get("stats", {}),
                   "model_status": session.get("status"), "report": report,
+                  "evaluator_execution": evaluator_execution,
                   "submission_sha256": checksum(submission) if submission.is_file() else None}
         write_json(run / "result.json", result)
         write_json(state, {"status": "completed" if report and report.get("valid_submission") else "stopped",
@@ -234,7 +245,7 @@ def finalize_existing(root, name, docker):
                 report = {"error": type(exc).__name__ + ": " + str(exc)}
         if public_manifest(public) != config["public"] or checksum(private) != config["private_sha256"]:
             raise RuntimeError("Competition inputs changed during final execution")
-        result = {**previous, "attempts": [attempt], "report": report,
+        result = {**previous, "attempts": [attempt], "report": report, "evaluator_execution": True,
                   "submission_sha256": checksum(submission) if submission.is_file() else None}
         write_json(run / "result.json", result)
         write_json(run / "checkpoint.json", {"status": "completed" if report and report.get("valid_submission") else "stopped",
