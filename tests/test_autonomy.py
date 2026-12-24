@@ -103,6 +103,14 @@ def test_r36_home_chat_migrates_to_r37_prompt(newline):
     assert state["messages"][0]["content"] == "R37 prompt\n\n# Environment\nWorkspace"
     assert state["messages"][1:] == original["messages"][1:]
     assert not runtime._upgrade_home_prompt(deepcopy(original), identity, specs, "R37 prompt", "next")
+    paused = deepcopy({**original, "status": "running"})
+    inflight = deepcopy({**original, "status": "running", "inflight": True})
+    runtime.R36_HOME_PROMPT_SHA256 = hashlib.sha256((r36 + "\n").encode()).hexdigest()
+    try:
+        assert runtime._upgrade_home_prompt(paused, identity, specs, "R37 prompt", "next")
+        assert not runtime._upgrade_home_prompt(inflight, identity, specs, "R37 prompt", "next")
+    finally:
+        runtime.R36_HOME_PROMPT_SHA256 = saved
 
 
 def test_shipped_prompt_requires_verification_and_honesty():

@@ -143,15 +143,19 @@ def _usage_deltas(previous, current):
 
 
 def _upgrade_home_prompt(state, identity, specs, instructions, binding):
-    """Migrate a settled PR #33 chat only when its entire old binding verifies."""
-    if state.get("status") != "done" or state.get("inflight") or not state.get("messages"):
+    """Migrate a known prior Home prompt only when its entire old binding verifies.
+
+    PR #33 chats must be settled. R36 chats may also be paused between steps,
+    because R37 only adds guidance; an in-flight step is never migrated.
+    """
+    if state.get("status") not in ("done", "running") or state.get("inflight") or not state.get("messages"):
         return False
     first = state["messages"][0]
     if first.get("role") != "system" or not isinstance(first.get("content"), str):
         return False
     prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
     old = prompt.replace("\r\n", "\n") + "\n"
-    known = {PR33_HOME_PROMPT_SHA256, R36_HOME_PROMPT_SHA256}
+    known = {R36_HOME_PROMPT_SHA256} | ({PR33_HOME_PROMPT_SHA256} if state["status"] == "done" else set())
     if (not separator or hashlib.sha256(old.encode()).hexdigest() not in known
             or state.get("binding") not in (digest([*identity, old, specs]),
                                             digest([*identity, old.rstrip("\n"), specs]))):
