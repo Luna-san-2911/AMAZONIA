@@ -136,3 +136,22 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
   and takes 11 keyword arguments; revisit if P1.3/P1.4 grow it. `bootstrap_package.py` and
   `scripts/check_distribution.py` required-file lists do not name the two new egin modules
   (wheel still ships them; check compares every file).
+
+## P0.4 B5 baseline relaunched as b5-base2
+
+- `b5-base` stopped after 25 of 30 runs: `b5-base-full-leaf-s3` produced a submission that
+  mlebench graded invalid ("rows should sum to one"); `grade_csv` returns `score=None` and the
+  pilot crashed on `float(None)`. Retrying only that run would bias the baseline toward valid
+  samples, and the plan freezes the script digests, so the fix (bfe30db) cannot join it.
+- Fix: `official_report` in `benchmark_b2.py` (used by both runners) records an invalid
+  submission as `score=None, valid_submission=False`. Tests: invalid report kept; pilot no longer
+  calls `float(official.score)`.
+- Second finding: every group showed `mixed: first_message`. Egin's system prompt embeds the
+  per-step temp workspace (`amazonia-egin-<random>\workspace`), so the digest differed per run.
+  The digest now normalizes that name. The same fact matters for the harness: the system prompt
+  changes on every step, so no provider prefix cache can hit (baseline cached tokens: 0).
+  Carried to P1.3 (measure) and P3.3/P3.4 (stable workspace path).
+- `b5-base2` frozen at 799b3e7 with the same limits, tasks and samples (scripts at bfe30db);
+  launched 2026-12-24 via `run-b5.ps1 -Plan b5-base2`. The partial `b5-base` stays on disk as a
+  pilot and is not mixed into comparisons. Partial b5-base (25 runs, valid/runs full vs minimal):
+  spaceship 1/3 vs 3/3, spooky 2/3 vs 3/3, leaf 2/3 vs 1/2, pizza 0/2 vs 0/2, nomad 1/2 vs 1/2.
