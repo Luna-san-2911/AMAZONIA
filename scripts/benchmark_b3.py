@@ -357,6 +357,13 @@ def _select_source(args, root, plan):
     return commit, extract_commit(args.repo, commit, root)
 
 
+def first_message_digest(first):
+    """Digest of the first message with Egin's per-step temp workspace name normalized."""
+    if first is None:
+        return None
+    return _sha256(re.sub(r"amazonia-egin-[A-Za-z0-9_]+", "amazonia-egin-*", first).encode("utf-8"))
+
+
 def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
     root = args.root.expanduser().resolve()
     plan = load_plan(root, args.plan) if getattr(args, "plan", None) else None
@@ -438,7 +445,7 @@ def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
     record = {**receipt(info, result), "started_at": started, "finished_at": time.time(),
               "session_identity_checked": bool(checked),
               "session_instructions_sha256": checked[0] if checked else None,
-              "first_message_sha256": _sha256(first.encode("utf-8")) if first is not None else None,
+              "first_message_sha256": first_message_digest(first),
               "first_message_matches_identity": (first.replace("\r\n", "\n").startswith(identity)
                                                  if first is not None else None)}
     (run / "b3.json").write_text(json.dumps(record, indent=2), encoding="utf-8")

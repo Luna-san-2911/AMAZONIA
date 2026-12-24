@@ -155,8 +155,7 @@ def pilot(root, competition, name, docker, *, session_factory=None, route=None, 
                 validate(public, submission, sample_name)
                 from mlebench.grade import grade_csv
                 official = grade_csv(submission, comp)
-                report = {"score": float(official.score), "valid_submission": bool(official.valid_submission),
-                          "above_median": bool(official.above_median), "bronze_medal": bool(official.bronze_medal)}
+                report = b2["official_report"](official)
             except (ValueError, KeyError) as exc:
                 report = {"error": type(exc).__name__ + ": " + str(exc)}
         if manifest(public) != public_hashes or manifest(private) != private_hashes:

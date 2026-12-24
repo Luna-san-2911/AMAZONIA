@@ -69,8 +69,13 @@ def validate_submission(public, submission):
 def grade(data, submission):
     from mlebench.grade import grade_csv
     from mlebench.registry import Registry
-    report = grade_csv(submission, Registry(data).get_competition(COMPETITION))
-    return {"score": float(report.score), "valid_submission": bool(report.valid_submission),
+    return official_report(grade_csv(submission, Registry(data).get_competition(COMPETITION)))
+
+
+def official_report(report):
+    """mlebench gives an invalid submission score None; keep it as a recorded outcome."""
+    score = None if report.score is None else float(report.score)
+    return {"score": score, "valid_submission": bool(report.valid_submission),
             "above_median": bool(report.above_median), "bronze_medal": bool(report.bronze_medal)}
 
 

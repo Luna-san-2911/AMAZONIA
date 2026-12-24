@@ -662,3 +662,26 @@ def test_summarize_flags_early_stops_and_unverified_identity(tmp_path):
     printed = b3["render"]([group])
     assert "1 no_model_call" in printed and "1 stopped_early" in printed
     assert "2 identity unverified" in printed
+
+
+def test_an_invalid_graded_submission_is_reported_not_raised():
+    """mlebench grades an invalid submission with score None; the run must record it, not crash."""
+    spaceship = runpy.run_path(str(SCRIPTS / "benchmark_b2.py"))
+    invalid = types.SimpleNamespace(score=None, valid_submission=False, above_median=False,
+                                    bronze_medal=False)
+    assert spaceship["official_report"](invalid) == {"score": None, "valid_submission": False,
+                                                     "above_median": False, "bronze_medal": False}
+    graded = types.SimpleNamespace(score=0.5, valid_submission=True, above_median=1, bronze_medal=0)
+    assert spaceship["official_report"](graded) == {"score": 0.5, "valid_submission": True,
+                                                    "above_median": True, "bronze_medal": False}
+    pilot = (SCRIPTS / "benchmark_b2_pilot.py").read_text(encoding="utf-8")
+    assert "float(official.score)" not in pilot and 'b2["official_report"](official)' in pilot
+
+
+def test_first_message_digest_ignores_the_per_step_egin_workspace():
+    """Egin names a new temp workspace each step; it must not make runs of one arm look mixed."""
+    line = "Task\nWorking directory: \\\\?\\C:\\Temp\\amazonia-egin-{}\\workspace. Commands run there.\n"
+    digest = b3["first_message_digest"]
+    assert digest(line.format("wrsvfxev")) == digest(line.format("x0fxrsg3"))
+    assert digest(line.format("wrsvfxev")) != digest(line.format("wrsvfxev").replace("Task", "Other"))
+    assert digest(None) is None
