@@ -83,7 +83,8 @@ class Actions:
         requirements(parameters.get("write"), parameters.get("preflight_tests"),
                      parameters.get("regression_paths"), parameters.get("output_checks"))
         from .budgets import coding_budget
-        coding_budget(**{name: parameters[name] for name in (
+        from .autonomy import workspace_limits
+        coding_budget(limits=workspace_limits(self.store)[0], **{name: parameters[name] for name in (
             "write", "timeout", "preflight_tests", "verification_paths", "preflight_timeout",
             "max_preflight_repairs", "reproduction_test", "exploration_seconds") if name in parameters})
         return parameters

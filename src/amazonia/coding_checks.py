@@ -26,7 +26,8 @@ def matches_failure(check, spec):
     if check.get("infrastructure_failure") or check.get("exit_code") != spec["exit_code"]:
         return False
     output = check.get("stdout", "") + "\n" + check.get("stderr", "")
-    if re.search(r"(?im)^(?:ModuleNotFoundError:|ImportError:|ERROR collecting |ERROR: file or directory not found|.*command not found$)", output):
+    if re.search(r"(?im)^(?:E[ \t]+)?(?:ModuleNotFoundError:|ImportError:|SyntaxError:|IndentationError:|"
+                 r"ERROR collecting |ERROR: file or directory not found|.*command not found$)", output):
         return False
     if "failure_contains" in spec:
         return spec["failure_contains"] in output
@@ -48,9 +49,11 @@ def test_round(approved_test, store, root, tests, deadline):
             checks.append({"argv": argv, "passed": False, "error": str(exc)[:1000],
                            "infrastructure_failure": True})
             break
-        checks.append({"argv": argv, "passed": result.code == 0,
-                       "exit_code": result.code, "stdout": result.stdout[-3000:],
-                       "stderr": result.stderr[-3000:]})
+        check = {"argv": argv, "passed": result.code == 0, "exit_code": result.code,
+                 "stdout": result.stdout[-3000:], "stderr": result.stderr[-3000:]}
+        if result.code < 0 or result.code >= 125:
+            check["infrastructure_failure"] = True
+        checks.append(check)
         if result.code:
             break
     return checks

@@ -24,11 +24,19 @@ from .skill_assets import AGENT
 from .process import ProcessTimeout, run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .egin_bridge import Capabilities, bridge, notify_progress
-from .storage import Blocked, Store, checksum, digest, ident, local_lock
+from .storage import Blocked, Store, checksum, digest, ident
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
 PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
+R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
 MAX_TRACE = 16_000_000
+
+
+def _turn_guidance(selection, steps):
+    if parse_model(selection)[1] != "nemotron-3-super-120b-a12b":
+        return ""
+    text = AGENT.joinpath("bounded_turn.md").read_text(encoding="utf-8").strip()
+    return text if steps <= 3 else text.splitlines()[0]
 
 
 def model_settings(selection):
@@ -87,6 +95,10 @@ def _agent_folder(directory, settings, instructions):
         AGENT.joinpath("connections", "amazonia.toml").read_bytes())
 
 
+class TurnBudgetExhausted(Blocked):
+    """A committed running turn has exhausted its bounded step or time budget."""
+
+
 class _StoppedStep(Blocked):
     """Egin returned from its subprocess without a successful checkpoint."""
 
@@ -130,16 +142,18 @@ def _usage_deltas(previous, current):
 
 
 def _upgrade_home_prompt(state, identity, specs, instructions, binding):
-    """Migrate a settled PR #33 chat only when its entire old binding verifies."""
-    if state.get("status") != "done" or state.get("inflight") or not state.get("messages"):
+    """Migrate a verified prior Home prompt: settled PR #33, or settled/paused R36; never in-flight."""
+    if state.get("status") not in ("done", "running") or state.get("inflight") or not state.get("messages"):
         return False
     first = state["messages"][0]
     if first.get("role") != "system" or not isinstance(first.get("content"), str):
         return False
     prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
     old = prompt.replace("\r\n", "\n") + "\n"
-    if (not separator or hashlib.sha256(old.encode()).hexdigest() != PR33_HOME_PROMPT_SHA256
-            or digest([*identity, old, specs]) != state.get("binding")):
+    known = {R36_HOME_PROMPT_SHA256} | ({PR33_HOME_PROMPT_SHA256} if state["status"] == "done" else set())
+    if (not separator or hashlib.sha256(old.encode()).hexdigest() not in known
+            or state.get("binding") not in (digest([*identity, old, specs]),
+                                            digest([*identity, old.rstrip("\n"), specs]))):
         return False
     state["previous_definition"] = {"binding": state["binding"], "system_message": first}
     state["messages"][0] = {**first, "content": instructions + separator + environment}
@@ -177,8 +191,7 @@ class EginSession:
                                                  "finished_at": time.time()})
         return finish
 
-    def turn(self, message, *, timeout=600, max_steps=30, renew_exhausted=False,
-             progress=None, steering_id=None):
+    def _validate_turn(self, message, timeout, max_steps, steering_id, resume_slice):
         if type(timeout) is not int or not 1 <= timeout <= 3600:
             raise ValueError("Invalid Egin turn timeout")
         if type(max_steps) is not int or not 1 <= max_steps <= 60:
@@ -188,6 +201,13 @@ class EginSession:
             raise ValueError("Invalid Egin turn message")
         if steering_id is not None and (message is None or not self.local_session):
             raise ValueError("A Hub message must start an owned local model turn")
+        if resume_slice and (message is not None or not self.home_chat or not self.local_session
+                             or self.review_steering is not None):
+            raise ValueError("A continuation slice requires a saved Home turn without interactive steering")
+
+    def turn(self, message, *, timeout=600, max_steps=30, renew_exhausted=False,
+             progress=None, steering_id=None, resume_slice=False):
+        self._validate_turn(message, timeout, max_steps, steering_id, resume_slice)
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
         step_id = marked_step = None
@@ -203,18 +223,14 @@ class EginSession:
                 marked_step = step_id
 
         caps = Capabilities(self.functions, progress=progress,
-                            before_unsafe=record_dispatch if self.local_session else None)
+                            before_unsafe=record_dispatch if self.local_session else None,
+                            allowed_calls={"action_history", "action_schema", "skill_library"}
+                            if resume_slice else None)
         caps.receipt = self._tool_receipt
         window = limits(self.store, self.selection, settings, caps.specs)
         identity = [EGIN_REVISION, binary_sha, self.selection, settings]
         binding = digest([*identity, self.instructions, caps.specs])
-        lock_name = "egin-" + digest(self.session)[:32]
-        ownership = (local_lock(self.store.root / "local_egin_locks" / (lock_name + ".lock"),
-                                "This local Egin checkpoint is already in use") if self.local_session
-                     else self.store.transaction(lock_name))
-        with ownership:
-            if self.local_session and (self.store.root / "locks" / lock_name).exists():
-                raise Blocked("Legacy Egin lock is unresolved; reconcile before reopening the checkpoint")
+        with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
             if state is None:
                 state = {"binding": binding, "id": uuid.uuid4().hex, "status": "idle",
@@ -225,6 +241,8 @@ class EginSession:
                     raise Blocked("Egin session binding changed; reconcile with the pinned version "
                                   "or start a new session")
             if state.get("inflight"):
+                if resume_slice:
+                    raise Blocked("In-flight checkpoint requires interactive reconciliation")
                 interrupted = state.get("local_inflight_step")
                 recorded = self.store.get("egin_effect_intents", self.session, {})
                 if (not self.local_session or not isinstance(interrupted, str) or len(interrupted) != 32
@@ -240,7 +258,15 @@ class EginSession:
             if message is None:
                 if state["status"] != "running":
                     raise Blocked("No checkpointed Egin turn to resume")
-                if self.home_chat and renew_exhausted and (
+                if resume_slice:
+                    now = time.time()
+                    remaining = state["remaining"]
+                    expires = state["expires"]
+                    if remaining == 0 or expires - now < 1:
+                        remaining, expires = max_steps, now + timeout
+                    state.update(remaining=min(remaining, max_steps), expires=min(expires, now + timeout))
+                    self.store.put("egin_sessions", self.session, state)
+                elif self.home_chat and renew_exhausted and (
                         state["remaining"] == 0 or state["expires"] - time.time() < 1):
                     state.update(remaining=max_steps, expires=time.time() + timeout)
                     self.store.put("egin_sessions", self.session, state)
@@ -251,6 +277,9 @@ class EginSession:
                     state.setdefault("context_project", getattr(self, "legacy_focus", ""))
                     switch_scope(self.store, self.session, state, getattr(self, "context_project", ""))
                     raw = getattr(self, "user_request", None)
+                    if guidance := _turn_guidance(self.selection, max_steps):
+                        raw = raw if raw and message.startswith(raw) else message
+                        message += "\n\n" + guidance
                     if raw and message.startswith(raw):
                         state.setdefault("user_inputs", {})[digest(message)] = raw
                 state.update(status="running", remaining=max_steps, expires=time.time() + timeout,
@@ -338,7 +367,7 @@ class EginSession:
                     if state["status"] != "running":
                         raise Blocked("Egin did not complete: " + state["status"])
             suffix = ". Type /resume to grant another bounded continuation" if self.home_chat else ""
-            raise Blocked("Egin turn budget exhausted; checkpoint preserved" + suffix)
+            raise TurnBudgetExhausted("Egin turn budget exhausted; checkpoint preserved" + suffix)
 
 
     def _reply(self, state, answer, baseline_stats, model_calls):

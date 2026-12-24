@@ -35,7 +35,7 @@ def mock_worker(tmp_path, monkeypatch, codes, *, use_diagnostic=False):
             assert set(tools) == {"list_code", "read_code", "write_code", "list_code_page", "read_code_range",
                                   "search_code", "inspect_git", "inspect_artifact", "edit_code", "move_code", "remove_code",
                                   "repository_context", "apply_patch", "rollback_change"}
-        def turn(self, prompt, *, timeout):
+        def turn(self, prompt, *, timeout, max_steps=30):
             calls.append(("turn", prompt, timeout))
             if use_diagnostic:
                 assert self.check is not None
@@ -302,10 +302,12 @@ def test_approved_native_coding_loop_reproduces_repairs_and_verifies(regression_
                                "objective": "Clamp percentages to the range 0 through 100",
                                "model": "ollama-local:test", "preflight_tests": [argv],
                                "reproduction_test": {"test": 1, "exit_code": 1}}, "fixture")
+    assert "# Bug reproduction" in proposal["parameters"]["guidance_snapshot"]
     assert not calls and not mock_provider.requests
     assert "must exit 1 before edits" in describe(proposal)
 
     result = actions.execute(proposal["id"], "fixture", proposal["fingerprint"])
+    assert "# Bug reproduction" in str(mock_provider.requests[0]["messages"])
     assert [call.code for call in calls] == [1, 1, 0]
     assert "below range must clamp to zero" in str(mock_provider.requests[0]["messages"])
     assert "above range must clamp to 100" in str(mock_provider.requests[4]["messages"])
@@ -491,3 +493,110 @@ def test_approved_coding_resume_and_stale_publication_gate(regression_project, m
     with pytest.raises(Blocked, match="stale"):
         check_worktree_evidence(store, work["id"], root)
     assert len(turns) == 1
+
+
+class InterruptedAfterCheck(BaseException):
+    pass
+
+
+@pytest.mark.parametrize("recovery", ["resume", "stale", "missing", "infrastructure", "exhausted"])
+def test_r16_repair_resumes_only_confirmed_failed_check(tmp_path, monkeypatch, recovery):
+    code = 125 if recovery == "infrastructure" else 1
+    store, calls = mock_worker(tmp_path, monkeypatch, [code, 0])
+    tests = [["python", "verify.py"]]
+    repairs = 0 if recovery == "exhausted" else 1
+    real = worker._repair_prompt
+
+    def interrupt(*args, **kwargs):
+        raise InterruptedAfterCheck()
+
+    monkeypatch.setattr(worker, "_repair_prompt", interrupt)
+    with pytest.raises(InterruptedAfterCheck):
+        run(store, tests, max_preflight_repairs=repairs)
+    monkeypatch.setattr(worker, "_repair_prompt", real)
+    failed = store.get("worktree_checks", "w-test")
+    if recovery == "stale":
+        (tmp_path / "work" / "unreviewed.py").write_text("# changed after verification")
+    elif recovery == "missing":
+        Path(failed["evidence"]).unlink()
+    if recovery == "resume":
+        result = run(store, tests, max_preflight_repairs=repairs)
+        assert result["preflight"]["passed"]
+        assert result["preflight"]["repair_round"] == 1
+        assert result["preflight"]["attempt"] != failed["attempt"]
+        assert [call[0] for call in calls] == ["turn", "test", "turn", "test"]
+        assert "independently run approved tests failed" in calls[2][1]
+    else:
+        with pytest.raises(Blocked, match="preflight failed" if recovery == "exhausted" else "Reconcile"):
+            run(store, tests, max_preflight_repairs=repairs)
+        assert [call[0] for call in calls] == ["turn", "test"]
+
+
+@pytest.mark.parametrize("kind", ["feature", "refactor"])
+def test_r26_plan_tracks_independent_patch_verification(regression_project, monkeypatch,
+                                                       mock_provider, kind):
+    from amazonia import egin_runtime
+    from amazonia.actions import Actions
+    from amazonia.project_plan import plan_view, save_plan
+
+    native_state = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not native_state:
+        pytest.skip("Installed Egin required")
+    home, repo, argv, calls = regression_project
+    initial = "return value"
+    if kind == "refactor":
+        initial = "return 0 if value < 0 else 100 if value > 100 else value"
+        (repo / "percentage.py").write_text(f"def clamp(value):\n    {initial}\n", encoding="utf-8")
+        git(repo, "add", "percentage.py")
+        git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-m", "Seed working baseline")
+        baseline = repo.parent / "refactor-baseline"
+        shutil.copytree(repo, baseline, ignore=shutil.ignore_patterns(".git"))
+        assert run_process([sys.executable, *argv[1:]], cwd=baseline, timeout=10).code == 0
+    verifier = (repo / "verify.py").read_bytes()
+    home.store.put("runtime", "egin", Store(Path(native_state)).get("runtime", "egin"))
+    monkeypatch.setattr(egin_runtime, "LOCAL_URL", mock_provider.url)
+    replacement = "return min(100, max(0, value))"
+    mock_provider.replies.extend([
+        ("amazonia__edit_code", {"path": "percentage.py", "old": initial, "new": replacement}),
+        "Ready for verification.",
+    ])
+    actions = Actions(home)
+    acceptance = "Verify the bounds and interior values with verify.py"
+    proposal = actions.propose("code_task", {
+        "project": "repo", "task_id": kind, "write": True,
+        "objective": acceptance, "model": "ollama-local:test",
+        "preflight_tests": [argv], "verification_paths": ["verify.py"],
+    }, "fixture")
+    save_plan(actions, "repo", {"tasks": [{
+        "id": kind, "objective": kind, "proposal": proposal["id"],
+        "engineering": {"acceptance": acceptance, "questions": [], "decisions": [],
+                        "glossary": {"clamp": "Constrain values to the supported range"}},
+    }]}, expected=0)
+    heading = "# Feature acceptance" if kind == "feature" else "# Behavior-preserving refactor"
+    assert "# Requirements clarification" in proposal["parameters"]["guidance_snapshot"]
+    assert heading in proposal["parameters"]["guidance_snapshot"]
+    result = actions.execute(proposal["id"], "fixture", proposal["fingerprint"])
+    assert heading in str(mock_provider.requests[0]["messages"])
+    assert [call.code for call in calls] == [0]
+    assert plan_view(actions, "repo")["tasks"][0]["status"] == "complete"
+    worktree = Path(result["worktree"]["path"])
+    assert (worktree / "verify.py").read_bytes() == verifier
+    assert f"+    {replacement}" in git(worktree, "diff")
+    assert not git(repo, "status", "--porcelain")
+    with (worktree / "percentage.py").open("a", encoding="utf-8") as source:
+        source.write("\n# Changed since verification\n")
+    assert plan_view(actions, "repo")["tasks"][0]["status"] == "unverified"
+
+    from amazonia.project_handoff import handoff, task_diff
+
+    exported = handoff(Actions(home), "repo")
+    assert "Plan revision 1" in exported and "Evidence unverified" in exported
+    assert proposal["id"] in exported and "Recorded result SHA-256" in exported
+    assert str(worktree) not in exported and replacement not in exported
+    evidence = task_diff(home.store, "repo", kind, 1)
+    assert evidence["evidence"] == "unverified" and replacement in evidence["diff"]
+    with pytest.raises(Blocked, match="Plan changed"):
+        task_diff(home.store, "repo", kind, 2)
+    with pytest.raises(Blocked, match="No completed coding candidate"):
+        task_diff(home.store, "other", kind, 0)

@@ -34,7 +34,10 @@ def test_code_worktree_isolated_and_reviewable(tmp_path):
     assert first == prepare_worktree(store, "example", "plot-001")
     work = Path(first["path"])
     (work / "plot.R").write_text("plot(1:2)\n")
+    (work / "limit.py").write_text("def fits(n):\n    return n < 8\n")
     preview = preview_worktree(store, first["id"])
+    cue, = preview["review_prompts"]["questions"]
+    assert (cue["path"], cue["line"], cue["kind"]) == ("limit.py", 2, "boundary")
     assert "plot.R" in preview["diff"]
     assert digest(preview["diff"]) == preview["digest"]
     assert not (root / "plot.R").exists()

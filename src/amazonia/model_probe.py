@@ -24,8 +24,10 @@ def probe(store, selection, *, allow_external=False):
     reads = []
 
     @replay_safe_read
-    def read_marker() -> str:
+    def read_marker(check: str) -> str:
         """Return the synthetic marker used for this connectivity check."""
+        if check != "connectivity":
+            raise ValueError("Expected connectivity check")
         reads.append(True)
         return nonce
 
@@ -35,7 +37,7 @@ def probe(store, selection, *, allow_external=False):
         isolated.put("runtime", "egin", store.get("runtime", "egin", {}))
         agent = EginSession(isolated, "probe", selection, "Use only the synthetic marker tool.", [read_marker])
         try:
-            reply = agent.turn("Call read_marker once. Return only the exact marker it supplies.",
+            reply = agent.turn("Call read_marker once with check set to connectivity. Return only the exact marker it supplies.",
                                max_steps=2, timeout=90)
             status = "verified" if len(reads) == 1 and reply["text"].strip() == nonce else "tool_check_failed"
         except (OSError, Blocked, ValueError):

@@ -128,6 +128,15 @@ def mock_provider():
                 finish = "tool_calls"
             else:
                 delta, finish = {"role": "assistant", "content": reply}, "stop"
+            if request.get("stream") is False:
+                data = json.dumps({"choices": [{"message": delta, "finish_reason": finish}],
+                                   "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             chunks = [{"id": "mock", "object": "chat.completion.chunk", "created": 1,
                        "model": "fixture", "choices": [{"index": 0, "delta": part, "finish_reason": stop}]}
                       for part, stop in ((delta, None), ({}, finish))]

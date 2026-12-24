@@ -503,3 +503,55 @@ def test_reviewed_steering_enters_next_native_step_once(tmp_path, monkeypatch, m
     assert acknowledgements == ["Consider the second fixture"]
     assert len(mock_provider.requests) == 2
     assert "Consider the second fixture" in str(mock_provider.requests[1]["messages"])
+
+
+def test_r21_slice_caps_an_active_checkpoint_and_does_not_replay(tmp_path, binary):
+    store = Store(tmp_path / "state")
+    requests = []
+
+    def ping() -> str:
+        return "pong"
+
+    def runner(*args, **kwargs):
+        requests.append(json.loads(kwargs["data"]))
+        result = {"status": "running", "messages": [{"role": "user", "content": "original"}],
+                  "stats": {}, "events": []}
+        return Result(0, json.dumps({"result": result}), "")
+
+    session = EginSession(store, "home", "ollama-local:fixture", "", [ping],
+                          runner=runner, local_session=True)
+    with pytest.raises(Blocked, match="budget exhausted"):
+        session.turn("original", max_steps=1)
+    state = store.get("egin_sessions", "home")
+    state["remaining"] = 5
+    store.put("egin_sessions", "home", state)
+    with pytest.raises(Blocked, match="budget exhausted"):
+        session.turn(None, max_steps=1, timeout=30, resume_slice=True)
+    assert len(requests) == 2 and "message" not in requests[1]
+    state = store.get("egin_sessions", "home")
+    assert state["remaining"] == 0 and state["status"] == "running"
+    store.put("egin_sessions", "home", {**state, "inflight": True})
+    with pytest.raises(Blocked, match="interactive reconciliation"):
+        session.turn(None, max_steps=1, timeout=30, resume_slice=True)
+    assert len(requests) == 2
+
+
+def test_r21_restricted_capabilities_do_not_dispatch_unlisted_tools():
+    from amazonia.egin_bridge import Capabilities, replay_safe_read
+
+    calls = []
+
+    @replay_safe_read
+    def action_schema() -> str:
+        return "schema"
+
+    def propose() -> str:
+        calls.append("proposed")
+        return "pending"
+
+    capabilities = Capabilities([action_schema, propose], allowed_calls={"action_schema"})
+    assert capabilities.specs == Capabilities([action_schema, propose]).specs
+    with pytest.raises(Blocked, match="interactive terminal"):
+        capabilities.invoke("propose", {})
+    assert capabilities.invoke("action_schema", {}) == "schema"
+    assert calls == [] and capabilities.dispatch_counts[1] == 0

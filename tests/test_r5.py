@@ -57,7 +57,7 @@ def test_probe_requires_consent_and_exact_tool_result(home, monkeypatch):
     assert snapshot(home.store)["models"][0]["probe"] == "tool_check_failed"
     def successful(self, question, **kwargs):
         assert self.store.root != home.store.root and not self.store.items("interactive_sessions")
-        return {"text": self.functions[0]()}
+        return {"text": self.functions[0]("connectivity")}
     monkeypatch.setattr("amazonia.model_probe.EginSession.turn", successful)
     assert probe(home.store, "ollama-local:demo")["status"] == "verified"
     assert snapshot(home.store)["models"][0]["probe"] == "verified"

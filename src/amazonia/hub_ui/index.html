@@ -19,10 +19,33 @@
     </div>
     <nav aria-label="Workspace">
       <button data-view="overview" aria-pressed="true">Overview</button>
+      <button data-view="project-plans" aria-pressed="false">Project plans</button>
+      <button data-view="plan" aria-pressed="false">Workspace</button>
       <button data-view="runs" aria-pressed="false">Runs</button>
       <button data-view="evidence" aria-pressed="false">Evidence</button>
     </nav>
     <div class="grid" id="workspace">
+      <section data-panel="project-plans" hidden class="wide">
+        <div class="plan-head">
+          <div><h2>Project plans</h2><p id="project-plan-summary"></p></div>
+          <label>Project<select id="project-plan"></select></label>
+        </div>
+        <div class="board">
+          <div id="project-plan-tasks" aria-label="Plan tasks"></div>
+          <div id="project-plan-detail" aria-label="Project task details"></div>
+        </div>
+      </section>
+      <section data-panel="plan" hidden class="wide">
+        <div class="plan-head">
+          <div><h2>Investigation workspace</h2><p id="plan-summary"></p></div>
+          <label>Investigation<select id="batch"></select></label>
+        </div>
+        <progress id="progress" aria-label="Completed tasks" hidden></progress>
+        <div class="board">
+          <div id="flow" aria-label="Task dependencies"></div>
+          <div id="inspector" aria-label="Selected task"></div>
+        </div>
+      </section>
       <div class="stack" data-panel="overview">
         <section aria-labelledby="activity-title">
           <h2 id="activity-title">Activity</h2>
@@ -58,6 +81,8 @@
       <section data-panel="evidence" hidden class="wide">
         <h2>Recorded outcomes</h2>
         <p>Use /work with the proposal ID in the terminal to recheck current evidence.</p>
+        <label>Inspect a receipt<select id="receipt"></select></label>
+        <div id="proof"></div>
         <ul id="outcomes" class="rows"></ul>
       </section>
       <section data-panel="runs" hidden aria-labelledby="project-title">

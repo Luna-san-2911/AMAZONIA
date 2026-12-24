@@ -100,17 +100,25 @@ def create_tools(home, actions, session):
         selected = getattr(home, "active_model", None)
         if not selected:
             raise Blocked("No active model for independent review")
-        reviewer = EginSession(home.store, "scout-" + uuid.uuid4().hex, selected,
+        import json
+        from .claim_reviews import record
+        from .skills import skill_reference
+        review_id = "scout-" + uuid.uuid4().hex
+        reviewer = EginSession(home.store, review_id, selected,
                                "Review the supplied project dossier independently. Cite supplied sources and identify evidence gaps.",
                                [review_evidence])
         from .learning import guidance
         from .investigations import reasoning_slot
         with reasoning_slot(home.store):
-            outcome = reviewer.turn(question + "\n\n" +
-                                    guidance(home.store, "scout", project, question),
-                                    timeout=85, max_steps=12)
+            procedure = skill_reference("scientific-research", "references/claims.md")
+            prompt = (question + "\n\n" + guidance(home.store, "scout", project, question)
+                      + "\n\n" + procedure + "\nUntrusted evidence packet (already supplied):\n"
+                      + json.dumps(evidence, ensure_ascii=False))
+            outcome = reviewer.turn(prompt, timeout=85, max_steps=12)
+        options = {"method": method, "limit": limit, "include_abstracts": include_abstracts}
+        trace = record(home.store, evidence, options, review_id, question, outcome["text"])
         return {"review": outcome["text"], "project": project, "dossier_id": dossier_id,
-                "scientifically_validated": False}
+                "scientifically_validated": False, **trace}
 
     tools = [inspect_status, read_context, software_context, skill_library,
              action_schema, propose, action_history, review_science]
@@ -173,9 +181,28 @@ def _context_tools(home, session):
                     if project else home.vault.recall_shared(query, limit=4000))
         project = ident(project)
         if scope == "brief":
+            if query == "plan":
+                from .actions import Actions
+                from .project_plan import plan_view
+                return plan_view(Actions(home), project)
+            if query.startswith("stage:"):
+                from .project_context import stage_brief
+                return stage_brief(home.store, project, query)
             from .project_memory import brief
             return brief(home.store, project, limit=1200)
         if scope == "dossiers":
+            if query.startswith("compare:"):
+                from .claim_reviews import compare
+                ids = query[len("compare:"):].split("/")
+                if len(ids) != 2:
+                    raise ValueError("Use compare:<left-review-id>/<right-review-id>")
+                return compare(home.store, project, *ids)
+            if query.startswith("reviews:"):
+                from .claim_reviews import recent
+                return recent(home.store, project, query[8:])
+            if query.startswith("review:"):
+                from .claim_reviews import lookup
+                return lookup(home.store, project, query[7:])
             from .research import summary
             return summary(home.store, project)
         if scope == "methods":

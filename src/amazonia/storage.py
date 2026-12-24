@@ -165,3 +165,14 @@ class Store:
     def transaction(self, name: str = "registry", *, wait: float = 0):
         with lock(self.root / "locks" / ident(name), wait=wait):
             yield
+
+    @contextlib.contextmanager
+    def checkpoint_ownership(self, session, local_session):
+        lock_name = "egin-" + digest(session)[:32]
+        ownership = (local_lock(self.root / "local_egin_locks" / (lock_name + ".lock"),
+                                "This local Egin checkpoint is already in use") if local_session
+                     else self.transaction(lock_name))
+        with ownership:
+            if local_session and (self.root / "locks" / lock_name).exists():
+                raise Blocked("Legacy Egin lock is unresolved; reconcile before reopening the checkpoint")
+            yield

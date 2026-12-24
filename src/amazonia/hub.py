@@ -7,16 +7,67 @@ from importlib.resources import files
 import json
 from secrets import token_urlsafe
 from time import time
+from types import SimpleNamespace
 from uuid import uuid4
 
 from .session_registry import list_sessions
 from .supervision import campaigns, outcomes, session_metrics
-from .storage import Blocked, ident, local_lock
+from .storage import Blocked, digest, ident, local_lock
 from .telemetry import recent_activity
 
 
 def _fields(row, keys):
     return {key: row[key] for key in keys if key in row}
+
+
+def _workspace(batches, proposals):
+    """Match exact approved plans, including queued steps absent from the live record."""
+    plans = {}
+    for proposal in proposals:
+        if proposal["action"] in {"investigate_code", "investigate_dossier"} and proposal.get("started_at"):
+            plans.setdefault(digest(proposal["parameters"]), proposal)
+    views = []
+    for batch in batches:
+        proposal = plans.get(batch.get("binding"))
+        if not proposal:
+            continue
+        plan = proposal["parameters"]
+        steps = []
+        for task in plan["tasks"]:
+            row = batch["tasks"].get(task["id"], {})
+            step = _fields(task, ("id", "role", "depends_on", "seconds"))
+            step.update(status=row.get("status", "queued"), blocked_by=row.get("blocked_by", []),
+                        sources=[_fields(ref, ("line", "sha256")) for ref in row.get("sources", [])[:12]])
+            step.update(_fields(row, ("patch_sha256", "receipt")))
+            steps.append(step)
+        views.append({**_fields(proposal, ("id", "session")),
+                      **_fields(plan, ("project", "parallel", "max_worker_seconds",
+                                       "source_revision", "evidence_digest")),
+                      "status": batch["status"], "observed_at": batch["observed_at"], "steps": steps,
+                      "verification": (proposal.get("verification") or {}).get("status", "unverified")})
+    return views
+
+
+def _project_plans(store):
+    from .actions import Actions
+    from .project_plan import linked_receipt, plan_view
+    from .artifact_review import artifact_sources
+
+    reader = Actions(SimpleNamespace(store=store))
+    projects = sorted({row["project"] for row in store.items("project_plans")
+                       if isinstance(row, dict) and isinstance(row.get("project"), str)})
+    views = []
+    for project in projects[:25]:
+        try:
+            view = plan_view(reader, project)
+            for task in view["tasks"]:
+                sources = (artifact_sources(linked_receipt(reader, project, task))
+                           if task["evidence"] == "verified" else [])
+                task["artifact_count"] = len(sources)
+        except (Blocked, KeyError, OSError, TypeError, ValueError):
+            view = {"project": project, "status": "unavailable", "tasks": []}
+        views.append(view)
+    return views
 
 
 def snapshot(store):
@@ -41,6 +92,8 @@ def snapshot(store):
         "investigations": [{**_fields(row, ("project", "status", "observed_at")),
                             "tasks": {name: task["status"] for name, task in row["tasks"].items()}}
                            for row in batches[:12]],
+        "project_plans": _project_plans(store),
+        "workspace": _workspace(batches[:12], approvals),
         "activity": activity["events"],
         "audit_warnings": len(activity["warnings"]),
     }
@@ -117,6 +170,15 @@ def create_server(store, port=0, token=None):
                 return False
             return True
 
+        def _artifact(self, body=None):
+            from .artifact_review import artifact_review
+            try:
+                project, task, revision, number = self.path.removeprefix("/api/task-artifact/").split("/")
+                result = artifact_review(store, project, task, int(revision), int(number), finding=body)
+                self._json(200, result)
+            except (Blocked, KeyError, OSError, TypeError, ValueError):
+                self._json(409, {"error": "Artifact or review unavailable. Refresh and inspect current evidence."})
+
         def do_GET(self):
             if not self._local():
                 return
@@ -129,6 +191,17 @@ def create_server(store, port=0, token=None):
                         self._json(200, snapshot(store))
                     except (Blocked, OSError, ValueError, KeyError):
                         self._json(503, {"error": "Home state is temporarily unavailable"})
+            elif self.path.startswith("/api/task-artifact/"):
+                if self._authorized():
+                    self._artifact()
+            elif self.path.startswith("/api/task-diff/"):
+                if self._authorized():
+                    from .project_handoff import task_diff
+                    try:
+                        project, task, revision = self.path.removeprefix("/api/task-diff/").split("/")
+                        self._json(200, task_diff(store, project, task, int(revision)))
+                    except (Blocked, KeyError, OSError, TypeError, ValueError):
+                        self._json(404, {"error": "Candidate unavailable. Refresh or inspect it in the terminal."})
             else:
                 self._json(404, {"error": "Unknown Hub resource"})
 
@@ -137,6 +210,19 @@ def create_server(store, port=0, token=None):
                 return
             if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
                 self._json(403, {"error": "Steering requests must originate in this Hub"})
+                return
+            if self.path.startswith("/api/task-artifact/"):
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 1 <= size <= 4000:
+                        raise ValueError("Invalid review size")
+                    body = json.loads(self.rfile.read(size))
+                    if not isinstance(body, dict):
+                        raise ValueError("Expected a review object")
+                except (ValueError, OSError):
+                    self._json(400, {"error": "Invalid artifact review"})
+                else:
+                    self._artifact(body)
                 return
             if self.path != "/api/steer":
                 self._json(404, {"error": "Unknown Hub action"})

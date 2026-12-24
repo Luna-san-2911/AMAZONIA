@@ -58,3 +58,28 @@ aside, .stack { display:grid; gap:14px; min-width:0; }
 section > p { font-size:.9rem; margin-bottom:12px; }
 #connection[data-online=false] { color:#a33b21; }
 @media(max-width:700px) { aside { grid-row:auto; } nav button { padding:7px 9px; } }
+nav { flex-wrap:wrap; max-width:100%; }
+.plan-head, .board { display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); gap:20px; }
+.plan-head h2 { font-size:1.3rem; margin:0; }
+.plan-head label, .stage small, #inspector small { font-size:.8rem; color:#506457; }
+.plan-head select { display:block; margin-top:4px; }
+progress { width:100%; height:10px; accent-color:#257454; margin:18px 0; }
+#flow, #inspector, #proof, #project-plan-detail, .task, .dependency { overflow-wrap:anywhere; min-width:0; }
+.stage { border-left:2px solid #c9dad0; padding:0 0 16px 15px; display:grid; gap:7px; }
+.stage > small, #inspector > small { letter-spacing:.09em; font-weight:650; }
+#project-plan-tasks { display:grid; gap:8px; align-content:start; }
+.task { background:#fff; color:#183f2b; border:1px solid #cfddd4; width:100%; text-align:left; }
+.task span { display:inline-block; border-radius:12px; padding:2px 9px; font-size:.82rem; margin-left:9px; background:#eef0ed; }
+.task[data-status=complete] span, .task[data-status=completed] span { background:#d7f1dd; }
+.task[data-status=running] span { background:#d6ecff; }
+.task[data-status*=failed] span, .warning { color:#903319; background:#fff0de; }
+.task[aria-pressed=true] { border-color:#23543d; box-shadow:inset 3px 0 #23543d; background:#f4f9f4; }
+.task small, code { display:block; font-weight:400; }
+#inspector:not(:empty), #proof:not(:empty), #project-plan-detail:not(:empty) { padding:18px; background:#f3f7f3; border-radius:10px; align-self:start; }
+#inspector h3, #project-plan-detail h3 { margin:4px 0; }
+#inspector p, #proof p, #project-plan-detail p, code { margin:8px 0; }
+#inspector button, #project-plan-detail button { max-width:100%; margin:6px 5px 0 0; }
+.dependency { color:#23543d; background:#dfece3; }
+#proof { margin:12px 0; }
+@media(max-width:700px) { .plan-head, .board { grid-template-columns:minmax(0,1fr); gap:12px; } }
+#project-plan-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow: auto; }

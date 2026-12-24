@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-labelledby="t">
+  <title id="t">AMAZONIA: an Andean cock-of-the-rock perched on vines above the wordmark</title>
+  <!-- Colors: Peru Colors "Gallito de las Rocas" (#DE4C14, #171D27), "green" vines (Shipibo-Konibo green family) and soil-brown wordmark, "Cantuta" accent -->
+  <defs>
+    <g id="leaf"><path d="M0 0 C6 -8 18 -8 24 0 C18 8 6 8 0 0Z"/><path d="M2 0 H21" stroke="#EAF5DA" stroke-width="0.8" fill="none" opacity=".6"/></g>
+  </defs>
+
+  <!-- vines behind the wordmark -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M60 268 C110 200 150 300 205 236 S300 190 330 250 S430 300 470 225 S560 200 590 262" stroke="#2E6B2F" stroke-width="5"/>
+    <path d="M70 215 C130 260 170 190 230 222 S330 280 380 215 S500 190 575 230" stroke="#4C8C35" stroke-width="3.5"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="320" y="262" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700"
+        font-size="76" letter-spacing="6" fill="#7A3519" stroke="#000" stroke-width="2.2" paint-order="stroke" stroke-linejoin="round">AMAZONIA</text>
+
+  <!-- vines in front, weaving through letters -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M95 236 C120 250 140 205 175 228" stroke="#4C8C35" stroke-width="3.5"/>
+    <path d="M300 250 C320 266 345 242 360 238" stroke="#2E6B2F" stroke-width="5"/>
+    <path d="M470 222 C490 205 520 245 548 228" stroke="#7CA82E" stroke-width="3"/>
+    <!-- tendrils -->
+    <path d="M205 236 c-6 -14 8 -22 14 -14 c4 6 -4 10 -7 5" stroke="#4C8C35" stroke-width="2"/>
+    <path d="M470 225 c4 -16 20 -14 18 -4 c-1 6 -9 5 -8 0" stroke="#2E6B2F" stroke-width="2"/>
+    <path d="M590 262 c10 -6 14 -22 2 -24 c-7 -1 -8 8 -2 9" stroke="#2E6B2F" stroke-width="2"/>
+  </g>
+
+  <!-- leaves -->
+  <g fill="#4C8C35">
+    <use href="#leaf" transform="translate(60 268) rotate(-130)"/>
+    <use href="#leaf" transform="translate(150 246) rotate(40)"/>
+    <use href="#leaf" transform="translate(262 205) rotate(-60)" fill="#7CA82E"/>
+    <use href="#leaf" transform="translate(395 262) rotate(30)"/>
+    <use href="#leaf" transform="translate(522 206) rotate(-45)" fill="#7CA82E"/>
+    <use href="#leaf" transform="translate(575 230) rotate(-20)"/>
+  </g>
+  <g fill="#2E6B2F">
+    <use href="#leaf" transform="translate(110 222) rotate(-150)"/>
+    <use href="#leaf" transform="translate(338 244) rotate(150)"/>
+    <use href="#leaf" transform="translate(452 214) rotate(-120)"/>
+  </g>
+  <!-- cantuta flowers -->
+  <g fill="#BE2D73">
+    <path d="M232 222 l-5 -12 l5 3 l5 -3 z"/>
+    <path d="M548 228 l-5 -12 l5 3 l5 -3 z"/>
+  </g>
+
+  <!-- perch branch on the wordmark -->
+  <path d="M390 170 C430 160 490 162 535 172" fill="none" stroke="#2E6B2F" stroke-width="6" stroke-linecap="round"/>
+  <path d="M535 172 c12 4 18 18 10 30" fill="none" stroke="#2E6B2F" stroke-width="3" stroke-linecap="round"/>
+  <use href="#leaf" fill="#7CA82E" transform="translate(402 167) rotate(-150)"/>
+  <use href="#leaf" fill="#4C8C35" transform="translate(525 170) rotate(-20)"/>
+
+  <!-- gallito de las rocas (Rupicola peruvianus), facing left -->
+  <g transform="translate(140 0)">
+    <path d="M340 128 L372 176 L356 180 L330 140Z" fill="#171D27"/>
+    <path d="M312 150 l-4 16 M326 150 l2 16" stroke="#B38529" stroke-width="3.5" stroke-linecap="round"/>
+    <ellipse cx="320" cy="118" rx="30" ry="38" transform="rotate(-18 320 118)" fill="#DE4C14"/>
+    <path d="M326 92 C352 98 362 130 352 156 C340 150 330 132 326 92Z" fill="#171D27"/>
+    <path d="M334 118 C342 126 346 138 346 150 C340 144 336 132 334 118Z" fill="#8A8D93"/>
+    <!-- head -->
+    <circle cx="306" cy="76" r="19" fill="#DE4C14"/>
+    <!-- short pale bill, set below the crest -->
+    <path d="M292 80 L274 86 L292 90Z" fill="#E9C46A" stroke="#B5873A" stroke-width="0.8" stroke-linejoin="round"/>
+    <!-- laterally flattened fan crest from crown to bill base -->
+    <path d="M289 83 C280 70 284 52 298 46 C311 41 323 48 324 60 C318 57 310 58 304 63 C297 68 293 75 291 84Z" fill="#E8642A"/>
+    <path d="M289 83 C282 70 286 55 298 49" fill="none" stroke="#B83A0C" stroke-width="1.3"/>
+    <!-- eye -->
+    <circle cx="300" cy="77" r="3.6" fill="#F2C14E"/>
+    <circle cx="299.6" cy="77" r="1.7" fill="#171D27"/>
+  </g>
+</svg>

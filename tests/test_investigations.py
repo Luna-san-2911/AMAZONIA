@@ -36,6 +36,9 @@ def test_approved_investigators_resume_capacity_and_run_dependencies(tmp_path, m
             assert {"edit_code", "write_code", "run_experiment", "propose"}.isdisjoint(self.tools)
 
         def turn(self, text, *, timeout, max_steps):
+            if text.startswith("Synthesize"):
+                assert '"a": "Find threshold"' in text and '"b": "Check cutoff"' in text
+                text = text.splitlines()[0]
             calls.append(text)
             assert timeout <= 20 and max_steps == 12
             if text == "Synthesize":
@@ -92,7 +95,8 @@ def test_dossier_workers_use_only_the_approved_packet(tmp_path, monkeypatch):
             self.tools = {fn.__name__: fn for fn in functions}
 
         def turn(self, text, *, timeout, max_steps):
-            assert set(self.tools) == {"read_dossier_evidence", "prerequisite_findings"}
+            assert set(self.tools) == {"read_dossier_evidence", "prerequisite_findings",
+                                       "read_prerequisite_report"}
             source = self.tools["read_dossier_evidence"]()["sources"][0]
             assert source["title"] == "Synthetic source" and "abstract_excerpt" not in source
             return {"text": "Independent validation is still required."}

@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 
-from .coding_checks import require_current
+from .coding_checks import require_current, snapshot
 from .storage import Blocked, read_json
 
 
@@ -22,18 +22,42 @@ def worker_turn(store, key, cursor, agent, prompt, timeout):
             return {"text": done[-1]["text"], "stats": state["stats"], "turn_events": events}
         prompt = None
     agent.worker_turn_id = cursor["turn_id"]
+    steps = getattr(agent, "autonomous_steps", None)
+    if steps:
+        return agent.turn(prompt, timeout=timeout, max_steps=steps)
     return agent.turn(prompt, timeout=timeout)
 
 
 def confirmed_check(store, work, cursor, budget, git):
     receipt = store.get("worktree_checks", work["id"], {})
+    checks = receipt.get("checks", [])
+    commands = [check.get("argv") for check in checks]
+    passed = receipt.get("passed")
+    complete = commands == budget.tests and all(check.get("passed") is True for check in checks)
+    ordinary_failure = (
+        bool(checks) and commands == budget.tests[:len(checks)]
+        and all(check.get("passed") is True for check in checks[:-1])
+        and checks[-1].get("passed") is False
+        and type(checks[-1].get("exit_code")) is int and 0 < checks[-1]["exit_code"] < 125
+    )
+    artifact_failure = complete and any(item.get("passed") is False
+                                        for item in receipt.get("artifacts", []))
+    eligible_failure = (passed is False and receipt.get("infrastructure_failure") is False
+                        and (ordinary_failure or artifact_failure))
     if (not cursor.get("attempt") or receipt.get("attempt") != cursor["attempt"]
-            or not receipt.get("passed") or receipt.get("repair_round") != cursor["index"]
+            or receipt.get("repair_round") != cursor["index"]
             or receipt.get("verification_sha256") != cursor["baseline"]
             or not receipt.get("worktree_unchanged_during_tests")
             or any(receipt.get(k) != v for k, v in cursor["candidate"].items())
-            or [c.get("argv") for c in receipt.get("checks", []) if c.get("passed")] != budget.tests
+            or not (passed is True and complete or eligible_failure)
+            or (budget.reproduction and receipt.get("reproduction_evidence") !=
+                cursor.get("reproduction", {}).get("evidence"))
+            or not isinstance(receipt.get("evidence"), str)
             or read_json(Path(receipt["evidence"])) != receipt):
         raise Blocked("Existing worker test is unresolved. Reconcile before continuing")
-    require_current(Path(work["path"]), receipt, git)
+    root = Path(work["path"])
+    if passed:
+        require_current(root, receipt, git)
+    elif snapshot(root, git) != cursor["candidate"]:
+        raise Blocked("Candidate changed after failed tests. Reconcile before continuing")
     return receipt

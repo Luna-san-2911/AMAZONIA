@@ -77,7 +77,7 @@ def test_list_models_has_fixed_catalog_url(monkeypatch):
 
 def test_missing_cloud_key_blocks_before_network(monkeypatch):
     monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
-    monkeypatch.setattr(providers, "read_credential", lambda *_: None)
+    monkeypatch.setattr("amazonia.egin_runtime.read_credential", lambda *_: None)
     with pytest.raises(Blocked, match="OLLAMA_API_KEY"):
         model_settings("ollama-cloud:gemma4:31b")
 

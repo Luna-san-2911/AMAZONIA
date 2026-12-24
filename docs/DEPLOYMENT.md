@@ -184,6 +184,8 @@ must not be automatically retried. This separation preserves bounded spend.
 
 ## Development and GitHub review
 
+See [R12 release checks](R12.md) for interrupted installations, clean package checks, and the optional hosted restart test.
+
 Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux job checks the offline test sandbox and optional ShinkaEvolve install. The Windows job checks the MSVC build and optional managed clients.
 
 Run the equivalent package checks from the checkout:
@@ -192,6 +194,7 @@ Run the equivalent package checks from the checkout:
 python -m pip install -e '.[agents,test]' build
 python -m build
 python scripts/check_distribution.py dist
+python scripts/check_clean_install.py dist
 amazonia install
 AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 ```
@@ -429,3 +432,49 @@ network egress, credential mounts or CPU/memory limits. Those remain separate
 site/operator validations. Set `AMAZONIA_TEST_SANDBOX_SHA256` to the independently verified wrapper
 digest before using it. Without a configured wrapper, tests require the
 verified offline Docker runtime; there is no direct host fallback.
+
+## R24 release recovery
+
+Use a full checkout with the agents, test and build dependencies. Set
+`AMAZONIA_EGIN_TEST_STATE` to a Home with a verified native Egin binary.
+Run `AMAZONIA_R24_GATE=mock python -m pytest -q -rs tests/test_release_upgrade.py`
+(in PowerShell set `$env:AMAZONIA_R24_GATE = "mock"` first). Clear the
+variable afterward. Only use `nemotron` for an explicitly authorized live run.
+No provider credentials are needed for the default CI loopback run.
+
+The test builds R23 at `544c8f5d3c4285573dc27b3e3ac2f05a34c311ef` and
+the checkout into separate wheel targets with common dependencies. Each
+worker verifies its import location. Clean standalone installs from wheel
+and sdist are separate distribution checks. In Python CI, dispatch the
+candidate branch and verify the run SHA matches the candidate. Require both
+distribution jobs, Linux integrations, Windows installation and fast tests.
+Review the skip reasons printed by pytest. The fast job lacks native state
+and the pre-install Windows tests run before Egin exists. Require the
+dedicated recovery step to pass on each OS. A skipped step is insufficient.
+
+### Rehearse rollback on disposable state
+
+1. Stop all writers. In a synthetic Home, save a paused turn with no
+   in-flight call and record the checkpoint, permissions and proposal IDs.
+   Copy the complete state and vault together to an unused backup directory.
+2. Upgrade only the working copy. Resume once, compare the tool history
+   and verify pending fingerprints. An executing effect with unknown
+   outcome must remain blocked until independently reconciled.
+3. Stop the candidate. Rename its working directory for inspection, then
+   restore the untouched backup at the original absolute path so the vault
+   binding still resolves. Open it with the original wheel and pinned Egin.
+   Check the same checkpoint, permission and both approval records before
+   any further action. On mismatch, keep both copies and stop. Restoring
+   local records cannot undo external effects.
+
+The Windows rehearsal passed with loopback and Navigator Nemotron
+3 Super 120B. In the first live run the resumed answer was `rejected` with
+one history lookup, two model calls, 4,156 prompt tokens, 170 completion
+tokens and 1,745 ms reported by Egin. The architecture check then
+flagged oversized investigation and turn functions. After extracting task
+scheduling, validation and checkpoint ownership, both trials passed again.
+The second live run returned the same answer with one tool call, two model
+calls, 4,171 prompt tokens, 181 completion tokens and 8,699 ms reported by
+Egin. These timings exclude packaging and test setup. The local pytest cache was unwritable, so use `-p no:cacheprovider`
+if needed. This exercises a safe step boundary and an interruption before
+dispatch. It does not demonstrate recovery after an external job submission.

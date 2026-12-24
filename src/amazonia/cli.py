@@ -46,6 +46,13 @@ def parse():
     projects = sub.add_parser("projects", help="Inspect authorized project owners; --refresh checks Remotes")
     projects.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     projects.add_argument("--refresh", action="store_true")
+    plan = sub.add_parser("project-plan", help="Read or replace an operator-owned local project plan")
+    plan.add_argument("project")
+    plan.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    plan.add_argument("--apply", type=Path, help="Read the replacement plan from a local JSON file")
+    plan.add_argument("--expect", type=int, help="Required current revision when replacing a plan")
+    plan.add_argument("--handoff", action="store_true", help="Print a scoped text handoff")
+    plan.add_argument("--include-notes", action="store_true", help="Include reviewed decision and question text")
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
@@ -68,6 +75,20 @@ def parse():
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--plain", action="store_true", help="Disable colors and live cursor updates")
+    continuation = sub.add_parser("resume-turn", help="Continue a saved Home turn for one bounded slice")
+    continuation.add_argument("session")
+    continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    continuation.add_argument("--steps", required=True, type=int)
+    continuation.add_argument("--seconds", required=True, type=int)
+    autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy")
+    autonomy.add_argument("operation", choices=["show", "grant", "revoke"])
+    autonomy.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    queue = sub.add_parser("turn-queue", help="Supervise a bounded local continuation")
+    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
+    queue.add_argument("session")
+    queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    for limit in ("steps", "seconds", "hours", "polls", "interval"):
+        queue.add_argument("--" + limit, type=int)
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
                                  help="Stable ID for this conversation (default: default)")
@@ -202,6 +223,56 @@ def main():
             home = Home(args.state, vault_path(args.state))
             try:
                 print(json.dumps(supervise(home, args.campaign, args.polls)))
+                return 0
+            finally:
+                home.ssh_sessions.close()
+        if args.command == "autonomy":
+            from . import autonomy as workspace
+            store = Store(args.state)
+            if args.operation != "show":
+                workspace.set_workspace(store, args.operation == "grant")
+            print(json.dumps(workspace.status(store), indent=2))
+            return 0
+        if args.command == "turn-queue":
+            from .turn_queue import cli
+            return cli(args)
+        if args.command == "resume-turn":
+            from .home import Home
+            from .installation import vault_path
+            from .turn_continuation import resume
+            home = Home(args.state, vault_path(args.state))
+            try:
+                result = resume(home, args.session, steps=args.steps, seconds=args.seconds)
+                print(json.dumps(result, ensure_ascii=True))
+                return 0
+            finally:
+                home.ssh_sessions.close()
+        if args.command == "project-plan":
+            from .actions import Actions
+            from .home import Home
+            from .installation import vault_path
+            from .project_plan import MAX_PLAN_BYTES, plan_view, save_plan
+            if (args.apply is None) != (args.expect is None):
+                raise ValueError("Use --apply and --expect together")
+            if (args.handoff and args.apply) or (args.include_notes and not args.handoff):
+                raise ValueError("Use --handoff independently of --apply and --include-notes only with --handoff")
+            home = Home(args.state, vault_path(args.state))
+            try:
+                actions = Actions(home)
+                if args.handoff:
+                    from .project_handoff import handoff
+                    print(handoff(actions, args.project, include_notes=args.include_notes), end="")
+                    return 0
+                if args.apply:
+                    with args.apply.open("rb") as source:
+                        raw = source.read(MAX_PLAN_BYTES + 1)
+                    if len(raw) > MAX_PLAN_BYTES:
+                        raise ValueError("Project plan file exceeds the byte limit")
+                    result = save_plan(actions, args.project, json.loads(raw.decode("utf-8-sig")),
+                                       expected=args.expect)
+                else:
+                    result = plan_view(actions, args.project)
+                print(json.dumps(result, indent=2))
                 return 0
             finally:
                 home.ssh_sessions.close()
