@@ -108,7 +108,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - Widen continuation slices to all replay-safe reads.
   - The queue accepts a route the operator declares covered from the terminal, with step
     and time caps. The model can never declare it.
-- [x] P1.8 Split `chat.py` and `egin_runtime.py` along existing responsibilities, before
+- [x] P1.8 (2a70fe4) Split `chat.py` and `egin_runtime.py` along existing responsibilities, before
   P1.4 and P4.
 
 ## Phase 2. Measure
