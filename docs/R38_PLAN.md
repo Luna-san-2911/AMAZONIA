@@ -1,0 +1,183 @@
+# R38 plan: reliable long multi-step work on open models
+
+Owner goal: AMAZONIA completes long multi-step research, code and HPC tasks with free open
+models (reference: Nemotron 3 Super 120B-A12B on UF NaviGator, 1M served context, compute
+nodes reach NaviGator) more reliably than any other harness, and is friendlier in the CLI.
+Deeper, not bigger: prefer fixing, configuring and deleting over adding.
+
+Evidence base: the R38 review (two critique rounds). Key facts:
+
+- 1,335 stored checkpoints; 172 Nemotron sessions, 410 calls; none over 30 calls or ~28k
+  prompt tokens; zero compactions; `cached_tokens` 0 on every NaviGator call.
+- 117 of 1,115 tool results are the generic "Check required fields, types and bounds"
+  error (`tool_errors.py:24`).
+- B4: every run hit its six-step budget; the minimal arm made 4/5 valid submissions vs 3/5.
+- The binding digest (`egin_runtime.py:231`) covers Egin revision, binary hash, route,
+  `agent.toml` settings, instructions and tool specs. Changing any of these strands
+  checkpoints.
+- Modules over 400 lines fail `scripts/architecture_check.py`. `chat.py` and
+  `egin_runtime.py` are at 399.
+
+## Rules for every task
+
+1. Read AGENTS.md first. Keep one Egin identity, the eight Home capabilities, approval
+   fingerprints and revision checks.
+2. Mark each change binding-safe or binding-breaking. Binding-breaking changes go only into
+   phase 3, together with a migration tested on R37 checkpoints.
+3. Split a module before it crosses 400 lines. Never weaken the architecture check.
+4. Test first. Each task has acceptance checks; add them to the Stage A corpus where they
+   apply.
+5. No research data, credentials or machine-specific files in Git. Benchmark state stays
+   in `~/AMAZONIA-bench`.
+6. Gates for every task:
+   - `python -m pytest -q`
+   - `python scripts/architecture_check.py --check`
+   - `ruff check src tests scripts`
+   - native Egin tests when `AMAZONIA_EGIN_TEST_STATE` is set
+   - CI green on Windows and Linux before merge
+7. Every task gets an independent reviewer pass before it is marked done. The reviewer
+   checks invariants, binding safety, tests and wishful claims.
+
+Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
+`[B]` blocked on a person (say who and what).
+
+## Phase 0. Baseline
+
+- [x] P0.1 Branch `r38/reliability` from `main`. Commit this plan.
+- [ ] P0.2 Run every gate on unchanged `main`. Record results in `docs/R38_PROGRESS.md`.
+- [ ] P0.3 Write `scripts/r38_metrics.py`, a read-only script over checkpoints. It reports:
+  - the generic-error rate
+  - errors per tool
+  - calls per session
+  - largest prompt
+  - share of reasoning text
+  - compactions and nudges
+
+  Record the baseline numbers.
+- [ ] P0.4 Run B5-baseline on `main`, unchanged:
+  - the five B2 MLE-bench tasks
+  - 80-step budget, 3 samples each
+  - two arms: full harness and minimal identity
+  - same NaviGator route
+
+  Extend `scripts/benchmark_b2.py` or `b3.py`; don't add a new one-off verify script.
+  Needs Docker Desktop running. Use a fresh run ID. Never edit checkpoints.
+
+## Phase 1. Binding-safe reliability (ships without stranding chats)
+
+- [ ] P1.1 Stage A corpus `tests/test_r38_replay.py`, on the loopback mock and fixtures.
+  - Replay the recorded failing argument sets, with host names stripped.
+  - Inject: malformed and partial tool calls, parallel calls, the 64-call cap, timeouts,
+    429 and 5xx responses, SSH drop, precondition failure, binding change mid-task.
+  - Every case must fail red on `main`.
+- [ ] P1.2 Structured tool errors.
+  - `core_tools.py` raises `ToolError` with the field, the allowed values and a
+    "did you mean".
+  - `Capabilities.invoke` maps `sig.bind` `TypeError` to a structured error.
+  - Aliases inside function bodies, e.g. `key` treated as `campaign`.
+  - Keep the `tool_errors` leaf-layer rule.
+  - Accept: corpus green; generic-error rate near 0 on replay.
+- [ ] P1.3 `amazonia trace <session>` and per-step telemetry: time, prompt, cached and
+  reasoning tokens, tool, error code, elision and compaction, 429 and 5xx counts. Read-only.
+- [ ] P1.4 Context:
+  - (a) Strip `reasoning_content` from assistant messages before the last real user
+    message, in `prepare_step`. Never inside the current tool chain.
+  - (b) Progressive compaction: drop the oldest exchanges within a turn in chunks. Never
+    drop the whole tail.
+  - (c) Filter `egin_*` user-role messages out of the anchors.
+  - Accept: a scripted 200-step mock session keeps every user request and the current
+    chain.
+- [ ] P1.5 Precondition failures. Add a typed "precondition failed, no effect" exception
+  that ends as `failed`, not `needs_reconciliation`. Audit every raise site so that
+  anything after a possible effect still reconciles.
+- [ ] P1.6 Readable outputs: ISO time plus age, and summarized activity with the raw
+  records on request.
+- [ ] P1.7 Continuation:
+  - Widen continuation slices to all replay-safe reads.
+  - The queue accepts a route the operator declares covered from the terminal, with step
+    and time caps. The model can never declare it.
+- [ ] P1.8 Split `chat.py` and `egin_runtime.py` along existing responsibilities, before
+  P1.4 and P4.
+
+## Phase 2. Measure
+
+- [ ] P2.1 Run B5-after-phase-1 with the same design as P0.4. Compare paired by task and
+  report the confidence interval. State plainly if the full harness does not beat the
+  minimal arm.
+- [ ] P2.2 Use the traces to fix the phase 3 settings: context budget, and whether a
+  "take stock" note at continuation boundaries is needed.
+
+## Phase 3. One binding-breaking release with migration
+
+- [ ] P3.1 Per-route `context_limit` in `model_settings`.
+  - NaviGator Nemotron starts at 128k. Read `max_model_len` from `/v1/models`.
+  - The global `agent.toml` and the other routes stay unchanged.
+- [ ] P3.2 List the valid choices in the schemas: action names in `action_schema`, and
+  conditional fields stated in descriptions.
+- [ ] P3.3 Guidance appears once, in the system prompt, through model-family profiles
+  instead of the exact route URL (`chat.py:202`) or model name (`egin_runtime.py:35`).
+- [ ] P3.4 Egin patch:
+  - skip the Vercel model-list lookup when `context_limit` is set
+  - add an HTTP connect timeout
+  - `reasoning_effort` / sampling only if the profile needs them
+- [ ] P3.5 Migration of settled R37 checkpoints, extending `_upgrade_home_prompt`. Add
+  `amazonia sessions --archive` for anything that cannot migrate. Verify on records
+  generated by R37.
+- [ ] P3.6 Run B5 again (third run). Phase 3 must not regress against P2.1.
+
+## Phase 4. CLI experience
+
+- [ ] P4.1 Chat banner: model and route name, mode (supervised or workspace autonomy, the
+  free offline sandbox), context %, pending approvals, running cluster owners.
+- [ ] P4.2 Setup:
+  - add sandbox, autonomy, SSH and context steps
+  - show the summary after verification
+  - add a terminal-only `/mode` command
+- [ ] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases.
+- [ ] P4.4 `amazonia sessions` flags stranded and stuck checkpoints and offers reconcile
+  or archive.
+- [ ] P4.5 Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.
+  - `amazonia install` downloads and verifies against the pinned sha256, with cargo as a
+    fallback.
+- [ ] P4.6 Read-only local inspection, as a `propose` action:
+  - registered roots only
+  - deny-list for `.ssh`, `.env` and credentials
+  - resolve junctions before checking the root
+  - contents marked as untrusted
+  - auto-approved only under a grant made in the terminal
+
+## Phase 5. Cluster readiness (code and fixtures only)
+
+- [ ] P5.1 NaviGator key delivery to compute nodes: a 0600 key file read at step time, and
+  `sbatch --export=NONE` plus explicit variables.
+- [ ] P5.2 The Remote bootstrap uses the prebuilt Linux Egin binary.
+- [ ] P5.3 `answer` directive, alongside pause and resume, recorded as a researcher event.
+  Check whether it affects the grant fingerprint.
+- [ ] P5.4 A status/answer command on the login node, usable over plain SSH or Open
+  OnDemand.
+- [ ] P5.5 Cluster sandbox policy: `run_experiment` is off on the cluster unless an
+  operator-configured Apptainer wrapper exists.
+- [B] P5.6 HiPerGator synthetic project (R36 checklist, `afterany` under kill and
+  eviction, real Duo login). Blocked on:
+  - the owner's explicit authorization for real cluster jobs
+  - admin answers on QOS for an idle controller, a key file on `/blue`, and Apptainer
+    isolation
+
+## Phase 6. Deploy
+
+- [ ] P6.1 PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
+  reviewer approval, before each merge.
+- [ ] P6.2 Write `docs/R38.md`: short release notes with measured results only.
+  Update the README for modes and setup.
+- [ ] P6.3 Tag the release, build the wheel, publish the Egin binaries as release assets.
+- [ ] P6.4 Upgrade the owner's local Home:
+  - back up `~/.amazonia` first
+  - run `amazonia install` and `amazonia setup`
+  - check that old chats migrate or are archived
+  - run a short NaviGator chat smoke test
+
+## Done means
+
+- Every box is `[x]`, or `[B]` with a named person and question.
+- B5 results are reported honestly.
+- `main` holds the release, and the local install is upgraded.
