@@ -7,10 +7,12 @@ Deeper, not bigger: prefer fixing, configuring and deleting over adding.
 
 Evidence base: the R38 review (two critique rounds). Key facts:
 
-- 1,335 stored checkpoints; 172 Nemotron sessions, 410 calls; none over 30 calls or ~28k
-  prompt tokens; zero compactions; `cached_tokens` 0 on every NaviGator call.
-- 117 of 1,115 tool results are the generic "Check required fields, types and bounds"
-  error (`tool_errors.py:24`).
+- Clean baseline from `scripts/r38_metrics.py` (pytest fixture checkpoints excluded; the
+  earlier "1,335 checkpoints" figure included 1,157 fixtures): 178 real sessions, 166 of
+  them Nemotron with 401 calls; none over 30 calls or ~28k prompt tokens; zero
+  compactions; `cached_tokens` 0 on every NaviGator call.
+- Nemotron tool calls: 129 of 255 fail (50.6%); 113 (44.3%) are the generic "Check
+  required fields, types and bounds" error (`tool_errors.py:24`).
 - B4: every run hit its six-step budget; the minimal arm made 4/5 valid submissions vs 3/5.
 - The binding digest (`egin_runtime.py:231`) covers Egin revision, binary hash, route,
   `agent.toml` settings, instructions and tool specs. Changing any of these strands
@@ -50,7 +52,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 - [x] P0.1 Branch `r38/reliability` from `main`. Commit this plan.
 - [x] P0.2 Run every gate on unchanged `main`. Record results in `docs/R38_PROGRESS.md`.
-- [ ] P0.3 Write `scripts/r38_metrics.py`, a read-only script over checkpoints. It reports:
+- [x] P0.3 Write `scripts/r38_metrics.py`, a read-only script over checkpoints. It reports:
   - the generic-error rate
   - errors per tool
   - calls per session
@@ -61,7 +63,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   Record the baseline numbers.
 - [ ] P0.4 Run B5-baseline on `main`, unchanged:
   - the five B2 MLE-bench tasks
-  - 80-step budget, 3 samples each
+  - 60-step budget (the runtime caps one turn at 60 in `_validate_turn`; the plan's
+    original 80 is not reachable on unchanged `main`), 10 executions, 3600 s wall,
+    3 samples each
   - two arms: full harness and minimal identity
   - same NaviGator route
 

@@ -22,3 +22,23 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
 - Full `ruff check src tests scripts` (default rules): 127 findings on `main`; not used as a gate
   (plan rule 6 updated to CI's selection plus "no new findings in touched files").
 - Native Egin tests were skipped (`AMAZONIA_EGIN_TEST_STATE` unset); they will run where noted.
+
+## P0.3 Metrics script and clean baseline
+
+- Added `scripts/r38_metrics.py` (read-only, stdlib, aggregates only) and
+  `tests/test_r38_metrics.py` (10 tests; 9 failed before the script, the majority-model
+  test passed on the first draft too).
+- First draft counted pytest fixture checkpoints left in `~/AMAZONIA-bench` (1,157 of 1,335
+  files, all 165 compactions). The review caught it; fixtures are now excluded by default and
+  counted in `files.excluded`. The plan's evidence lines were corrected.
+- Clean baseline saved as `docs/R38_BASELINE_METRICS.json` (aggregate numbers, tool and model
+  names only). Nemotron 3 Super: 166 sessions, 401 calls, 255 tool results, 129 errors
+  (50.6%), generic INVALID_ARGUMENTS 113 (44.3%), EDIT_TARGET_MISSING 14,
+  OPERATION_BLOCKED 2; max 30 calls/session, median 1, p90 6; largest prompt 27,549 tokens;
+  cached 0 of 1,283,654 prompt tokens; reasoning is 30.5% of context bytes and 81.5% of
+  completion tokens; 0 compactions; 1 nudge marker (`egin_empty_nudge`).
+  Most failing Nemotron tools: `read_public` 34, `prerequisite_findings` 21,
+  `check_approved_tests`/`edit_code`/`list_code` 14 each, `run_solution` 13.
+- Reviewer: CHANGES REQUIRED (1 high, 3 med) then APPROVE after fixes. Open lows: fixture
+  rule is name-based (documented limits); `by_model` tie order; `/` model names bucket to
+  `unknown`.
