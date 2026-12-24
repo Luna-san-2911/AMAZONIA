@@ -117,3 +117,22 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
   registered"; `environment_planning.plan_toolsets` (10); `software_contracts.normalize` (8);
   the `compare:` query format. Schema-side improvements (action names, conditional fields) are
   binding-breaking and belong to P3.2.
+
+## P1.8 Split chat.py and egin_runtime.py
+
+- Pure refactor along existing responsibilities. `chat.py` 399 -> 147 lines plus
+  `chat_commands.py` (slash commands), `chat_display.py` (banner, rendering, proposals),
+  `chat_approvals.py` (approve/reject/details flow), `chat_steering.py` (Hub steering).
+  `egin_runtime.py` 399 -> 238 plus `egin_step.py` (step loop, parse, usage deltas,
+  `DispatchMarker` effect-intent marker, retry-once) and `egin_checkpoint.py` (recover, resume
+  budget, start turn, prepare task).
+- Binding identity, digest order and `_upgrade_home_prompt` byte-identical (pin test passes).
+  Patch points kept: `egin_runtime._turn_guidance`, `egin_runtime.AGENT` (minimal arm),
+  `chat._home_guidance`. Only re-exports with importers kept (`_usage_deltas`, `_command`).
+- Gates: 689 passed, 63 skipped, 19 xfailed (unchanged); native 33 passed; architecture, CI ruff,
+  compileall clean. Largest new functions: `_command` 84 lines, `run_steps` 60; `turn` 140 -> 48.
+- Reviewer: APPROVE, no high/med. Lows fixed: unused re-exports removed, misleading comment,
+  stale plan line references. Open (low): `run_steps` reaches into `owner._steer`/`owner._reply`
+  and takes 11 keyword arguments; revisit if P1.3/P1.4 grow it. `bootstrap_package.py` and
+  `scripts/check_distribution.py` required-file lists do not name the two new egin modules
+  (wheel still ships them; check compares every file).

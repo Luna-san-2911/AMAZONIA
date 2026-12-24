@@ -14,11 +14,11 @@ Evidence base: the R38 review (two critique rounds). Key facts:
 - Nemotron tool calls: 129 of 255 fail (50.6%); 113 (44.3%) are the generic "Check
   required fields, types and bounds" error (`tool_errors.py:24`).
 - B4: every run hit its six-step budget; the minimal arm made 4/5 valid submissions vs 3/5.
-- The binding digest (`egin_runtime.py:231`) covers Egin revision, binary hash, route,
+- The binding digest (`egin_runtime.py:182` after P1.8; 231 before) covers Egin revision, binary hash, route,
   `agent.toml` settings, instructions and tool specs. Changing any of these strands
   checkpoints.
 - Modules over 400 lines fail `scripts/architecture_check.py`. `chat.py` and
-  `egin_runtime.py` are at 399.
+  `egin_runtime.py` were at 399 (147 and 238 after P1.8).
 
 ## Rules for every task
 
@@ -108,7 +108,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - Widen continuation slices to all replay-safe reads.
   - The queue accepts a route the operator declares covered from the terminal, with step
     and time caps. The model can never declare it.
-- [ ] P1.8 Split `chat.py` and `egin_runtime.py` along existing responsibilities, before
+- [x] P1.8 Split `chat.py` and `egin_runtime.py` along existing responsibilities, before
   P1.4 and P4.
 
 ## Phase 2. Measure
@@ -127,7 +127,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [ ] P3.2 List the valid choices in the schemas: action names in `action_schema`, and
   conditional fields stated in descriptions.
 - [ ] P3.3 Guidance appears once, in the system prompt, through model-family profiles
-  instead of the exact route URL (`chat.py:202`) or model name (`egin_runtime.py:35`).
+  instead of the exact route URL (`chat.py:48` `_home_guidance`) or model name (`egin_runtime.py:38` `_turn_guidance`).
 - [ ] P3.4 Egin patch:
   - skip the Vercel model-list lookup when `context_limit` is set
   - add an HTTP connect timeout
