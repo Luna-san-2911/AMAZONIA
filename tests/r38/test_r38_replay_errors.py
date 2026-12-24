@@ -15,10 +15,10 @@ import re
 
 import pytest
 
+from amazonia.actions import Actions
+from amazonia.core_tools import create_tools
 from amazonia.egin_bridge import Capabilities, replay_safe_read
 from amazonia.task_runtime import task_state
-
-P12 = "R38 P1.2: structured error names the offending field, allowed values or a did-you-mean"
 
 
 def explanation(error):
@@ -65,7 +65,6 @@ RECORDED = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason=P12)
 @pytest.mark.parametrize("tool,arguments,fields,groups", [c[1:] for c in RECORDED],
                          ids=[c[0] for c in RECORDED])
 def test_recorded_home_failure_names_the_problem(core_call, tool, arguments, fields, groups):
@@ -75,7 +74,6 @@ def test_recorded_home_failure_names_the_problem(core_call, tool, arguments, fie
         assert mentions(error, *words), (words, error)
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: accept `key` as a `campaign` alias or suggest `campaign`")
 @pytest.mark.parametrize("scope,operation,field", [
     ("autonomous_project", "project_status", "project"), ("campaign", "campaign", "id")])
 def test_recorded_key_alias_is_accepted_or_corrected(core_call, remote, scope, operation, field):
@@ -86,8 +84,6 @@ def test_recorded_key_alias_is_accepted_or_corrected(core_call, remote, scope, o
         assert remote.requests[-1] == (operation, {field: "item-1"})
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: harness raise sites (home.py Unknown host, "
-                                       "core_tools.py discovery) use a curated ToolError")
 @pytest.mark.parametrize("host,profile,expected", [
     ("host-2", None, "host"), ("host-1", {}, "discovery")])
 def test_harness_raise_site_uses_a_curated_error(core_call, remote, host, profile, expected):
@@ -129,26 +125,22 @@ WORKER = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: Capabilities.invoke maps bind/type failures to a named field")
 @pytest.mark.parametrize("tool,arguments,field", [c[1:] for c in WORKER], ids=[c[0] for c in WORKER])
 def test_recorded_worker_call_names_the_field(rpc_call, tool, arguments, field):
     failed, error = rpc_call(worker_caps(), tool, arguments)
     assert failed and error.get("field") == field, error
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: arguments sent as a JSON string get a clear argument error")
 def test_string_arguments_are_named(rpc_call):
     failed, error = rpc_call(worker_caps(), "read_prerequisite_report", json.dumps({"task": "producer"}))
     assert failed and error["code"] == "INVALID_ARGUMENTS" and mentions(error, "arguments"), error
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: an unknown tool name says so or lists the available tools")
 def test_fabricated_tool_name_is_explained(rpc_call):
     failed, error = rpc_call(worker_caps(), "bash", {"command": "ls"})
     assert failed and ("not authorized" in explanation(error).lower() or mentions(error, "list_code")), error
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: a repeated identical schema-invalid call reaches NO_PROGRESS")
 def test_repeated_schema_invalid_call_reaches_no_progress(rpc_call):
     caps = worker_caps()
     caps.task = task_state("fixture", constraints={}, criteria=["reply"])
@@ -157,7 +149,6 @@ def test_repeated_schema_invalid_call_reaches_no_progress(rpc_call):
     assert codes[2] == "NO_PROGRESS", codes
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: schema-invalid calls count toward the 64-call cap")
 def test_schema_invalid_calls_count_toward_the_cap(rpc_call):
     caps = worker_caps()
     for page in range(64):
@@ -166,10 +157,19 @@ def test_schema_invalid_calls_count_toward_the_cap(rpc_call):
     assert failed and "budget" in explanation(error).lower(), error
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.2: the 64-call cap reports a clear, non-retryable budget error")
 def test_call_cap_error_is_clear(rpc_call):
     caps = worker_caps()
     for _ in range(64):
         assert rpc_call(caps, "list_code", {}) == (False, "solution.py")
     failed, error = rpc_call(caps, "list_code", {})
     assert failed and "budget" in explanation(error).lower() and not error["retryable"], error
+
+
+def test_continuation_slice_refuses_unsafe_tools_before_checking_arguments(home, rpc_call):
+    """A slice names the terminal requirement, not the malformed arguments it would never run."""
+    caps = Capabilities(create_tools(home, Actions(home), "replay"),
+                        allowed_calls={"action_history", "action_schema", "skill_library"})
+    failed, error = rpc_call(caps, "propose", {"action": 5, "extra": True})
+    assert failed and error["code"] == "TERMINAL_REQUIRED" and "terminal" in error["message"]
+    assert error["allowed"] == ["action_history", "action_schema", "skill_library"]
+    assert caps.dispatch_counts == (1, 0)

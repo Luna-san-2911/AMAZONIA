@@ -82,7 +82,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
     assertion on `main` and its marker is removed when the task lands. Plain tests are
     guards for safety behaviour that already holds (redaction, reconcile-after-effect,
     binding pin of Home tool specs and instructions, slice/queue refusals).
-- [ ] P1.2 Structured tool errors.
+- [x] P1.2 Structured tool errors.
   - `core_tools.py` raises `ToolError` with the field, the allowed values and a
     "did you mean".
   - `Capabilities.invoke` maps `sig.bind` `TypeError` to a structured error.

@@ -86,3 +86,34 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
   the user (candidate for P3.3/P3.4). Run concurrent pytest sessions with separate `--basetemp`
   folders (they wipe each other's).
 - Incident: a T3 server restart left `tests/conftest.py` full of null bytes; restored from HEAD.
+
+## P1.2 Structured tool errors
+
+- New `src/amazonia/tool_arguments.py` (schema-driven argument checks; `_valid` moved unchanged)
+  and helpers in `tool_errors.py` (`closest`, `hint`, `ArgumentError`, `require_id`; still a leaf).
+  Curated `ToolError`s at the harness raise sites in `core_tools.py`, `home.py` (`UNKNOWN_HOST`),
+  `actions.py` (`UNKNOWN_PROPOSAL`) and `action_contracts.py` (unknown action lists actions, SSH
+  hint only for ssh/connect). `key` is accepted as `campaign` for campaign-like scopes.
+- Payload: `code`, `message`, `retryable`, `suggested_tools`, plus `field`, `allowed` (shown list
+  capped at 64), `did_you_mean` (always a member of `allowed`), `expected`, `parameters`.
+  Identifiers (hosts, focus projects) use strict suggestions only (exact case-insensitive or
+  difflib >= 0.9) so the model is never pointed at a different real target.
+- Bridge: every admitted call counts toward the 64-call cap; schema-invalid calls are recorded
+  (NO_PROGRESS works on them) but never dispatched; unknown tools get `TOOL_NOT_AUTHORIZED` with
+  the tool list; continuation slices get `TERMINAL_REQUIRED` before any argument check; budget
+  exhaustion is `CALL_BUDGET_EXHAUSTED` (not retryable). Third-party exception text is still
+  redacted exactly as before.
+- Binding: unchanged (pin test `fc5ab395...` / `e0a6212c...` passes; spec code untouched).
+- Metrics: all 31 P1.2 targets pass (markers removed); the generic message no longer appears for
+  any recorded failing call shape in the corpus. The real-session rate will be measured from the
+  B5-after-phase-1 run (P2.1), not claimed here.
+- Behaviour change: an invalid last call leaves the turn phase `blocked` (pinned by a test).
+- Gates: 689 passed, 63 skipped, 19 xfailed; architecture, CI ruff, compileall clean.
+- Reviewer: CHANGES REQUIRED (2 med: identifier suggestions could name another real target;
+  slice refusal came after argument checks) then APPROVE.
+- Open (still generic for the model): `propose` parameter checks in `actions.py`; about 35
+  contract checks in `models.py` (campaign steps/resources); `review_science` bounds and
+  `research.py` dossier checks; `context_window.recall` Blocked messages and "Conversation is not
+  registered"; `environment_planning.plan_toolsets` (10); `software_contracts.normalize` (8);
+  the `compare:` query format. Schema-side improvements (action names, conditional fields) are
+  binding-breaking and belong to P3.2.

@@ -11,6 +11,7 @@ import uuid
 from .outcomes import assess, record as outcome_record
 from .task_runtime import advance, task_state
 from .storage import Blocked, canonical, digest, ident
+from .tool_errors import ToolError
 from .models import Campaign, Resources
 from .remote_transport import Host
 
@@ -258,7 +259,8 @@ class Actions:
     def get(self, key, session):
         rec = self.store.get("proposals", ident(key))
         if not rec or rec["session"] != session:
-            raise Blocked("Unknown proposal in this conversation")
+            raise ToolError("UNKNOWN_PROPOSAL", "Unknown proposal in this conversation", retryable=True,
+                            field="proposal_id", suggested_tools=("action_history",))
         body = {k: rec[k] for k in ("action", "parameters", "session")}
         if digest(body) != rec["fingerprint"]:
             raise Blocked("Proposal changed")

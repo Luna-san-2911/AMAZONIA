@@ -1,11 +1,12 @@
 """The Core's explicit capabilities; no model-controlled execution or approval."""
 from __future__ import annotations
 from typing import Literal
-from .storage import Blocked, ident
+from .storage import ident
 from .skills import preferences, skill
 from .evolution import due_policies
 from .provenance import evidence_index
 from .egin_bridge import MAX_TOOLS, replay_safe_read
+from .tool_errors import ArgumentError, ToolError, require_id
 from .verification import remote_observations, verification_status
 
 def create_tools(home, actions, session):
@@ -20,7 +21,7 @@ def create_tools(home, actions, session):
                        limit: int = 30) -> dict:
         """Read verified project, HPC, QC, activity or evolution status (no side effects)."""
         if type(limit) is not int or not 1 <= limit <= 30:
-            raise ValueError("Status history limit must be 1-30")
+            raise ArgumentError("limit", "Status history limit must be 1-30.")
         if scope == "overview":
             return {"headquarters": home.headquarters, "hosts": home.hosts(),
                     "local_projects": home.store.items("projects"),
@@ -37,24 +38,29 @@ def create_tools(home, actions, session):
                     "autonomous_ecosystem": home.ecosystem_scorecard(),
                     "limitation": "Project-local evaluated instincts are autonomous; code release and scientific decisions remain operator-controlled."}
         if not host:
-            raise ValueError("Registered host ID is required for remote inspection")
+            raise ArgumentError("host", f"Scope {scope} needs a registered host ID in host.",
+                                allowed=home.host_ids(), suggested_tools=("inspect_status",))
         if scope == "host" and key == "verification":
             return remote_observations(home, host_id=host)[0]
-        remote = home.remote_factory(home.host(ident(host)))
+        remote = home.remote_factory(home.host(require_id(host, "host", "Use a registered host ID.")))
         if scope == "host":
             profile = remote.request("profile")
             if not isinstance(profile, dict) or not profile:
-                raise Blocked("Remote installation discovery has not completed. "
-                              "Check installer accounting with inspect_status overview.")
+                raise ToolError("DISCOVERY_PENDING", "Remote installation discovery has not completed. "
+                                "Check installer accounting with inspect_status overview.",
+                                suggested_tools=("inspect_status",))
             return profile
         if scope == "input":
-            return remote.request("input_status", key=ident(key))
+            return remote.request("input_status", key=require_id(
+                key, "key", "Scope input needs the registered input ID in key."))
+        # Recorded calls put the campaign or project ID in key; accept it here.
+        item = require_id(campaign or key, "campaign", f"Scope {scope} needs the campaign or project ID in campaign.")
         if scope == "campaign":
-            return remote.request("campaign", id=ident(campaign))
+            return remote.request("campaign", id=item)
         if scope == "scientific_qc":
-            return remote.request("qc_status", id=ident(campaign))
+            return remote.request("qc_status", id=item)
         if scope == "autonomous_project":
-            return remote.request("project_status", project=ident(campaign))
+            return remote.request("project_status", project=item)
         raise ValueError("Unsupported inspection scope")
 
     read_context, software_context, skill_library = _context_tools(home, session)
@@ -70,7 +76,9 @@ def create_tools(home, actions, session):
                        proposal_id: str = "") -> list | dict:
         """Inspect real action receipts, including pending, failed and approved outcomes."""
         if scope == "result":
-            return actions.receipt(proposal_id, session)
+            return actions.receipt(require_id(proposal_id, "proposal_id", "Scope result needs a proposal_id "
+                                              "from action_history recent.", suggested_tools=("action_history",)),
+                                   session)
         if scope == "recent":
             return actions.recent(session)
         raise ValueError("Unsupported history scope")
@@ -90,7 +98,8 @@ def create_tools(home, actions, session):
         import uuid
         if not question.strip() or len(question) > 4000:
             raise ValueError("Provide a bounded review question")
-        evidence = review_material(home.store, ident(project), ident(dossier_id),
+        evidence = review_material(home.store, need_project(project),
+                                   require_id(dossier_id, "dossier_id", "Use an approved dossier ID."),
                                    method=method, limit=limit, include_abstracts=include_abstracts)
 
         def review_evidence() -> dict:
@@ -127,6 +136,11 @@ def create_tools(home, actions, session):
     return tools
 
 
+def need_project(project):
+    return require_id(project, "project", "This scope needs a project ID in project; read_context projects "
+                      "lists them.", suggested_tools=("read_context",))
+
+
 def _context_tools(home, session):
     def read_context(scope: Literal["projects", "active_project", "focus", "brief", "notes", "dossiers",
                                     "methods", "method", "preferences", "memory_domains", "entire_trail",
@@ -141,14 +155,16 @@ def _context_tools(home, session):
             return home.projects(refresh=True)
         if scope == "entire_history":
             from .entire_capture import search_history
-            return search_history(home.store, ident(project), query)
+            return search_history(home.store, need_project(project), query)
         if scope == "active_project":
             return home.store.get("session_focus", session, {"project": ""})
         if scope == "focus":
             from .project_context import _projects
+            known = _projects(home.store)
+            if project not in known:
+                raise ArgumentError("project", "Focus needs a registered or tracked project ID in project.",
+                                    allowed=known, value=project, loose=False)
             selected = ident(project)
-            if selected not in _projects(home.store):
-                raise ValueError("Focus must be a registered or tracked project")
             return {"project": selected, "status": "focus_requested",
                     "note": "Focus is updated only after this conversation turn is checkpointed."}
         if scope == "preferences":
@@ -177,9 +193,9 @@ def _context_tools(home, session):
                     raise ValueError("Conversation is not registered")
                 return recall(home.store, owned["egin_id"], project, query[8:])
             # Existing tool: blank project searches only shared knowledge.
-            return (home.vault.retrieve(ident(project), query, limit=4000)
+            return (home.vault.retrieve(need_project(project), query, limit=4000)
                     if project else home.vault.recall_shared(query, limit=4000))
-        project = ident(project)
+        project = need_project(project)
         if scope == "brief":
             if query == "plan":
                 from .actions import Actions
@@ -210,7 +226,7 @@ def _context_tools(home, session):
             return list_methods(home.store, project)
         if scope == "method":
             from .method_memory import get_method
-            return get_method(home.store, project, ident(query))
+            return get_method(home.store, project, require_id(query, "query", "Scope method needs the method ID in query."))
         if scope == "entire_trail":
             from .entire import read_trail
             return read_trail(home.store, project)
@@ -224,21 +240,25 @@ def _context_tools(home, session):
         """Inventory software, group compatible requirements or validate a pinned recipe."""
         if scope == "inventory":
             from .software import inventory, starter_recipes
-            rows = (home.remote_factory(home.host(ident(host))).request("software_inventory")
+            rows = (home.remote_factory(home.host(require_id(host, "host", "Use a registered host ID.")))
+                    .request("software_inventory")
                     if host else inventory(home.store))
             return {"managed": rows, "starters": starter_recipes(),
                     "note": "Recorded evidence; revalidate tools on the execution host."}
         if scope == "environments":
             from .environment_planning import plan_toolsets
+            if not isinstance(tool_requirements, list) or not tool_requirements:
+                raise ArgumentError("tool_requirements", "Scope environments needs tool_requirements: 1-10 objects "
+                                    "with name, packages, python_requires and tests.")
             return plan_toolsets(tool_requirements, python_candidates)
         if scope == "recipe":
             from .software import normalize, recipe_id, remote_argv
             if recipe is None:
-                raise ValueError("A pinned recipe is required")
+                raise ArgumentError("recipe", "Scope recipe needs a pinned recipe object in recipe.")
             spec = normalize(recipe)
             result = {"recipe": spec, "id": recipe_id(spec), "status": "planned_only"}
             if host:
-                result.update(argv=remote_argv(home.host(ident(host)), spec),
+                result.update(argv=remote_argv(home.host(require_id(host, "host", "Use a registered host ID.")), spec),
                               outputs=["software-receipt.json"],
                               minimum_walltime_minutes=(spec["timeout"] + 59) // 60 + 2)
             return result

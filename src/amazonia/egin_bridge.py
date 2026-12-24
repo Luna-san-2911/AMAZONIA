@@ -11,7 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Union, get_args, get_origin, get_type_hints
 from .storage import Blocked, digest, ident
 from .task_runtime import observe_tool
-from .tool_errors import ToolError, public_error
+from .tool_arguments import check_arguments
+from .tool_errors import ToolError, hint, public_error
 
 MAX_TOOLS = 20
 MAX_REQUEST = 1_100_000
@@ -55,23 +56,6 @@ def _schema(annotation):
     raise TypeError("Unsupported Egin tool annotation: " + repr(annotation))
 
 
-def _valid(schema, value):
-    if not schema:
-        return True
-    if "anyOf" in schema:
-        return any(_valid(s, value) for s in schema["anyOf"])
-    kind = schema.get("type")
-    ok = {
-        "string": lambda: isinstance(value, str),
-        "boolean": lambda: type(value) is bool,
-        "integer": lambda: type(value) is int,
-        "null": lambda: value is None,
-        "array": lambda: isinstance(value, list) and all(_valid(schema.get("items", {}), x) for x in value),
-        "object": lambda: isinstance(value, dict),
-    }[kind]()
-    return ok and ("enum" not in schema or value in schema["enum"])
-
-
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
     def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
@@ -112,25 +96,37 @@ class Capabilities:
             return self._calls, self._unsafe_calls
 
     def invoke(self, name, args):
-        if not isinstance(name, str) or name not in self.functions or not isinstance(args, dict):
-            raise Blocked("Tool not authorized")
-        fn, sig, schema = self.functions[name]
-        bound = sig.bind(**args)
-        for key, value in bound.arguments.items():
-            if not _valid(schema["properties"][key], value):
-                raise ValueError("Invalid tool parameter: " + key)
+        entry = self.functions.get(name) if isinstance(name, str) else None
         with self._lock:
+            # Every admitted request counts, including schema-invalid ones, so a
+            # model cannot loop on the same malformed call past the cap.
             if self._calls >= 64:
-                raise Blocked("Capability invocation budget exhausted")
+                raise ToolError("CALL_BUDGET_EXHAUSTED", "Capability invocation budget exhausted: this capability "
+                                "session allows 64 calls. Answer from the evidence already gathered.")
             self._calls += 1
+            if entry is None:
+                raise ToolError("TOOL_NOT_AUTHORIZED", "Tool not authorized; call one of the allowed tools.",
+                                retryable=True, field="name", **hint(name, sorted(self.functions)))
+            fn, sig, schema = entry
+            replay_safe = getattr(fn, "replay_safe_read", False)
+            if self.allowed_calls is not None and (name not in self.allowed_calls or not replay_safe):
+                raise ToolError("TERMINAL_REQUIRED", "This tool requires the interactive terminal; a continuation "
+                                "slice may call only the allowed replay-safe reads.",
+                                allowed=sorted(n for n in self.allowed_calls if n in self.functions
+                                               and getattr(self.functions[n][0], "replay_safe_read", False)))
             failure = (self.task or {}).get("last_failure", {})
             if failure.get("count", 0) >= 2 and failure["key"] == digest([name, args]):
                 raise ToolError("NO_PROGRESS", "The same call failed twice. Inspect the evidence or change the arguments.",
                                 suggested_tools=tuple(n for n in ("action_schema", "search_code", "inspect_status")
                                                       if n in self.functions))
-            replay_safe = getattr(fn, "replay_safe_read", False)
-            if self.allowed_calls is not None and (name not in self.allowed_calls or not replay_safe):
-                raise Blocked("This tool requires the interactive terminal")
+            try:
+                bound = check_arguments(name, sig, schema, args)
+            except ToolError as exc:
+                # Recorded like a failed call, so NO_PROGRESS applies and a turn whose
+                # last call was invalid ends blocked (finish_turn), not completed.
+                if self.task is not None:
+                    observe_tool(self.task, name, args, error=exc.details["code"])
+                raise
             if not replay_safe:
                 self._unsafe_calls += 1
                 if self.before_unsafe is not None:

@@ -9,6 +9,7 @@ from .memory import Vault
 from .models import Campaign, Resources
 from .remote_transport import Host, Remote
 from .storage import Blocked, Store, digest, ident
+from .tool_errors import ToolError, hint
 
 
 class Home:
@@ -46,8 +47,12 @@ class Home:
     def host(self, host_id: str) -> Host:
         row = self.store.get("hosts", ident(host_id))
         if not row:
-            raise Blocked("Unknown host")
+            raise ToolError("UNKNOWN_HOST", "Unknown host", retryable=True, field="host",
+                            suggested_tools=("inspect_status",), **hint(host_id, self.host_ids(), loose=False))
         return Host(**row["host"])
+
+    def host_ids(self) -> list[str]:
+        return [row["host"]["id"] for row in self.store.items("hosts") if isinstance(row.get("host"), dict)]
 
     def register_host(self, host: Host, *, roots: list[str], resources: Resources,
                       policy: dict):
