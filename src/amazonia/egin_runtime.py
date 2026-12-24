@@ -28,7 +28,6 @@ from .storage import Blocked, Store, checksum, digest, ident
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
 PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
-# R36 Home prompt, before R37 added verify-before-reply guidance.
 R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
 MAX_TRACE = 16_000_000
 
@@ -143,11 +142,7 @@ def _usage_deltas(previous, current):
 
 
 def _upgrade_home_prompt(state, identity, specs, instructions, binding):
-    """Migrate a known prior Home prompt only when its entire old binding verifies.
-
-    PR #33 chats must be settled. R36 chats may also be paused between steps,
-    because R37 only adds guidance; an in-flight step is never migrated.
-    """
+    """Migrate a verified prior Home prompt: settled PR #33, or settled/paused R36; never in-flight."""
     if state.get("status") not in ("done", "running") or state.get("inflight") or not state.get("messages"):
         return False
     first = state["messages"][0]
