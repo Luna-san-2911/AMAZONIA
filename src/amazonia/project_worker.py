@@ -273,17 +273,8 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
         if receipt["passed"]:
             return _complete(store, work, cursor, receipt, started)
         if cursor.get("autonomy"):
-            from .autonomy import failure_fingerprint
-            failure = failure_fingerprint(receipt)
-            if failure == cursor.get("last_failure"):
-                advance(cursor["task"], "blocked", evidence=receipt["evidence"])
-                cursor.update(status="stalled")
-                store.put("worker_runs", work["id"], cursor)
-                report_event(store, "task_transition", work["id"], status="stalled",
-                             metrics={"round": index, "remaining": budget.rounds - cursor["used"]})
-                raise Blocked("Stalled: the independent check failed identically twice; evidence at "
-                              + str(receipt["evidence"]))
-            cursor["last_failure"] = failure
+            from .autonomy import stop_if_stalled
+            stop_if_stalled(store, work["id"], cursor, receipt, index, budget.rounds)
         prompt = _repair_prompt(store, work, cursor, budget, receipt, index)
         agent = _agent(store, root, work, evidence, selection, write, budget, protected, baseline, cursor, endpoint)
     raise Blocked("Sandbox preflight failed after bounded repair attempts; evidence preserved")

@@ -74,3 +74,19 @@ def failure_fingerprint(receipt: dict) -> str:
     """Identify a failing independent check by its observable output only."""
     return digest([[c.get("argv"), c.get("exit_code"), c.get("error"), c.get("stdout"), c.get("stderr")]
                    for c in receipt.get("checks", [])] + [receipt.get("artifacts")])
+
+
+def stop_if_stalled(store, key, cursor, receipt, index, rounds):
+    """Block an autonomous worker whose independent check failed identically twice."""
+    from .task_runtime import advance
+    from .telemetry import report_event
+    failure = failure_fingerprint(receipt)
+    if failure == cursor.get("last_failure"):
+        advance(cursor["task"], "blocked", evidence=receipt["evidence"])
+        cursor.update(status="stalled")
+        store.put("worker_runs", key, cursor)
+        report_event(store, "task_transition", key, status="stalled",
+                     metrics={"round": index, "remaining": rounds - cursor["used"]})
+        raise Blocked("Stalled: the independent check failed identically twice; evidence at "
+                      + str(receipt["evidence"]))
+    cursor["last_failure"] = failure
