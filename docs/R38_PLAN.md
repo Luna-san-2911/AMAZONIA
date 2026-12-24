@@ -61,7 +61,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - compactions and nudges
 
   Record the baseline numbers.
-- [ ] P0.4 Run B5-baseline on `main`, unchanged:
+- [~] P0.4 Run B5-baseline on `main`, unchanged:
   - the five B2 MLE-bench tasks
   - 60-step budget (the runtime caps one turn at 60 in `_validate_turn`; the plan's
     original 80 is not reachable on unchanged `main`), 10 executions, 3600 s wall,
@@ -74,7 +74,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 1. Binding-safe reliability (ships without stranding chats)
 
-- [ ] P1.1 Stage A corpus `tests/test_r38_replay.py`, on the loopback mock and fixtures.
+- [~] P1.1 Stage A corpus `tests/test_r38_replay.py`, on the loopback mock and fixtures.
   - Replay the recorded failing argument sets, with host names stripped.
   - Inject: malformed and partial tool calls, parallel calls, the 64-call cap, timeouts,
     429 and 5xx responses, SSH drop, precondition failure, binding change mid-task.

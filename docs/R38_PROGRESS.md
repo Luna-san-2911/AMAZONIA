@@ -42,3 +42,23 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
 - Reviewer: CHANGES REQUIRED (1 high, 3 med) then APPROVE after fixes. Open lows: fixture
   rule is name-based (documented limits); `by_model` tie order; `/` model names bucket to
   `unknown`.
+
+## P0.4 B5 runner and baseline launch
+
+- Extended `scripts/benchmark_b3.py` (+ new `scripts/benchmark_b5_lib.py`, small changes to
+  `benchmark_b2.py`/`benchmark_b2_pilot.py`, `tests/test_benchmark_b5.py`, `docs/B3.md`), commit
+  `0c0f0a2`. Frozen source is read from git blobs and verified on reuse; arm identity is checked
+  against the composed instructions; plans freeze limits, order, binary, scripts and inputs; every
+  run writes an intent first, crashed runs are reconciled and replaced explicitly; an environment
+  preflight (Docker image, route credential, MLE-bench revision) runs before the intent. Defaults
+  reproduce B2-B4; `summarize b3-` reproduces the docs/B3.md table.
+- Deviation: 60 steps instead of 80 (unchanged runtime caps a turn at 60 steps / 3600 s).
+- Reviewer: four rounds. Last MED (the summary dropped valid submissions from early-stopped runs)
+  fixed directly: `valid` is again the official grader count; `no_model_call` and `stopped_early`
+  are reported separately; only unverified arm identity is excluded.
+- Plan `b5-base` frozen at `799b3e7` (src identical to origin/main 61a2ebf): 5 tasks x 2 arms x 3
+  samples = 30 runs, steps 60, executions 10, wall 3600 s, scripts commit clean.
+- Launched 2026-12-24 17:35 as a detached sequential runner
+  (`~/AMAZONIA-bench/run-b5.ps1 -Plan b5-base`, log `~/AMAZONIA-bench/b5-base.log`). It stops at
+  the first failed run for reconciliation. Docker Desktop had stopped once and was restarted.
+- Open: results pending. Owner should keep the PC awake (not authorized to change power settings).
