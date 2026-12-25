@@ -405,3 +405,44 @@ All Stage A targets pass (50 strict xfails at 9fcc0c8 -> 0). Phase 1 source comm
 - Decision for phase 3: there is no benchmark win to protect, so P3.6's bar is "no
   regression beyond these intervals" plus the trace metrics in P2.2, and the benchmark needs
   more samples (or more tasks) to detect effects of the size phase 3 can plausibly have.
+
+## P2.2 Trace analysis: settings for phase 3
+
+Data: 30 b5-after runs (1,444 logged steps) and 30 b5-base2 runs (reconstructed). Every
+run used NaviGator nemotron-3-super-120b-a12b with the 32,768-token limit and an 84,246-byte
+input budget.
+
+- Dominant failure (not context): tools that take no parameters. Nemotron calls
+  `run_solution` with `{"filename": ""}`, `{"content": ""}`, `{"foo": "bar"}` and similar;
+  only 10 of 1,789 calls were accepted (6 after phase 1, 4 before). 24 of 30 after runs never
+  ran their own solution; most valid submissions came from the evaluator running the untested
+  file. The phase-1 message ("takes no parameters; call it with an empty object") and
+  NO_PROGRESS did not change this (median rejected calls per run 34 -> 28). Error rate per
+  tool result stayed 0.80. New task P2.3.
+- `done` without a valid submission (8 per release): all stopped at 28-53 of 60 steps, none
+  had run its solution successfully, none claimed a submission; final replies blame the tool
+  interface. Budget-exhausted runs: mostly `run_solution` rejection loops in the last 10
+  calls (8 of 12 after); none waiting on executions or editing in loops.
+- Context at 32k: 20 of 30 after runs compacted (steps 32-58), at only 7.8k-28k real prompt
+  tokens, because the trigger is byte-based (text about 4 bytes per token) while numeric
+  CSV runs at about 1.8 bytes per token: 11 leaf runs exceeded 32,768 real tokens before any
+  shrinking. No evidence compaction hurt (repeated reads 15 -> 16, rejected calls 126 -> 77
+  around compactions). 128k would have removed every compaction and elision; 64k all but one.
+- Latency: model time is 92-93% of wall time, 1.2 s per call at p50, barely dependent on
+  prompt size. Cached tokens are 0 in all 60 runs although the system message never changed.
+  Three runaway outputs (63k-243k completion tokens, up to 497 s) took 27% of model time;
+  `max_tokens` is not set. No HTTP failures, stalls or measurable model-list lookup time.
+
+Decisions for phase 3:
+- P3.1: NaviGator Nemotron context 128k if `/v1/models` reports max_model_len >= 131,072;
+  raise Egin's `context_focus` with it; calibrate the byte budget at <= 2 bytes per token (or
+  on reported prompt_tokens) so numeric data cannot overflow.
+- check_in / take-stock note: keep off. At 20 calls it would land inside a rejection loop in
+  25 of 29 runs and its "give your final answer now" branch would add early stops. Revisit
+  after P2.3 as a separate arm.
+- P3.3: put "call no-argument tools with {}" in the Nemotron profile once.
+- P3.4: set `max_tokens` for the route (8,192 would not have cut any of 2,941 normal calls);
+  the model-list skip is for correctness, not speed; the connect timeout has little evidence.
+- Benchmark: the B5 tools (`read_public`, `write_solution`, `run_solution`) live in the
+  benchmark scripts; changing them breaks comparability with P2.1, so only harness-level
+  fixes (P2.3) are measured, under a fresh plan.

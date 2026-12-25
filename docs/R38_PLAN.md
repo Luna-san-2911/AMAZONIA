@@ -116,8 +116,15 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [x] P2.1 (b5-after) Run B5-after-phase-1 with the same design as P0.4. Compare paired by task and
   report the confidence interval. State plainly if the full harness does not beat the
   minimal arm.
-- [ ] P2.2 Use the traces to fix the phase 3 settings: context budget, and whether a
+- [x] P2.2 (trace analysis) Use the traces to fix the phase 3 settings: context budget, and whether a
   "take stock" note at continuation boundaries is needed.
+
+- [ ] P2.3 No-argument tools tolerate stray arguments (found in P2.2): Nemotron sends
+  `{"filename": ""}`, `{"foo": "bar"}` and similar to tools that take no
+  parameters; 1,779 of 1,789 `run_solution` calls were rejected. For a tool with no
+  parameters, ignore the arguments object instead of rejecting it, and record that it
+  was ignored. Binding-safe: schemas unchanged. Check every Home capability for the same
+  shape. Re-run B5 (`b5-after2`) to measure it before phase 3.
 
 ## Phase 3. One binding-breaking release with migration
 
