@@ -14,7 +14,7 @@ Evidence base: the R38 review (two critique rounds). Key facts:
 - Nemotron tool calls: 129 of 255 fail (50.6%); 113 (44.3%) are the generic "Check
   required fields, types and bounds" error (`tool_errors.py:24`).
 - B4: every run hit its six-step budget; the minimal arm made 4/5 valid submissions vs 3/5.
-- The binding digest (`egin_runtime.py:182` after P1.8; 231 before) covers Egin revision, binary hash, route,
+- The binding digest (`binding = digest(...)` in `egin_runtime.py`, line 231 before P1.8) covers Egin revision, binary hash, route,
   `agent.toml` settings, instructions and tool specs. Changing any of these strands
   checkpoints.
 - Modules over 400 lines fail `scripts/architecture_check.py`. `chat.py` and
@@ -61,7 +61,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - compactions and nudges
 
   Record the baseline numbers.
-- [~] P0.4 Run B5-baseline on `main`, unchanged:
+- [x] P0.4 (b5-base2) Run B5-baseline on `main`, unchanged:
   - the five B2 MLE-bench tasks
   - 60-step budget (the runtime caps one turn at 60 in `_validate_turn`; the plan's
     original 80 is not reachable on unchanged `main`), 10 executions, 3600 s wall,
@@ -89,7 +89,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - Aliases inside function bodies, e.g. `key` treated as `campaign`.
   - Keep the `tool_errors` leaf-layer rule.
   - Accept: corpus green; generic-error rate near 0 on replay.
-- [ ] P1.3 `amazonia trace <session>` and per-step telemetry: time, prompt, cached and
+- [x] P1.3 (57af37f) `amazonia trace <session>` and per-step telemetry: time, prompt, cached and
   reasoning tokens, tool, error code, elision and compaction, 429 and 5xx counts. Read-only.
 - [ ] P1.4 Context:
   - (a) Strip `reasoning_content` from assistant messages before the last real user

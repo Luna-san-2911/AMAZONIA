@@ -148,10 +148,65 @@ Append-only. Each entry: task, what changed, evidence, metrics before/after, rev
   calls `float(official.score)`.
 - Second finding: every group showed `mixed: first_message`. Egin's system prompt embeds the
   per-step temp workspace (`amazonia-egin-<random>\workspace`), so the digest differed per run.
-  The digest now normalizes that name. The same fact matters for the harness: the system prompt
-  changes on every step, so no provider prefix cache can hit (baseline cached tokens: 0).
-  Carried to P1.3 (measure) and P3.3/P3.4 (stable workspace path).
+  The digest now normalizes that name. The digest only differed between runs (each run gets its own temp
+  workspace). Correction (from P1.3's native test): Egin writes its system prompt once, on the
+  first turn, and keeps it, so the prefix does not change per step; the zero cached tokens in the
+  baseline are not explained by this. P1.3 records a per-step prefix-digest flag to confirm.
 - `b5-base2` frozen at 799b3e7 with the same limits, tasks and samples (scripts at bfe30db);
   launched 2026-12-24 via `run-b5.ps1 -Plan b5-base2`. The partial `b5-base` stays on disk as a
   pilot and is not mixed into comparisons. Partial b5-base (25 runs, valid/runs full vs minimal):
   spaceship 1/3 vs 3/3, spooky 2/3 vs 3/3, leaf 2/3 vs 1/2, pizza 0/2 vs 0/2, nomad 1/2 vs 1/2.
+
+## P1.3 Per-step log and `amazonia trace` (57af37f)
+
+- New `step_log.py` (record per completed, stopped or failed native step, store namespace
+  `egin_step_log`, newest 2000 kept, written after each checkpoint put, never fails the turn) and
+  `trace.py` (`amazonia trace <session> [--json] [--last N]`, read-only). `prepare_step(observe=)`
+  reports compaction sizes without changing its output; `run_steps` gained a `log`.
+- Fields: wall time, Egin `Stats` deltas (prompt, cached, completion, reasoning; `n/a` when Egin
+  did not report), Egin model-call ms, tool names (closed set: Egin built-ins plus this session's
+  capabilities), error codes (closed set `tool_errors.CODES`, else other/opaque/unparsed),
+  AMAZONIA compaction and Egin elision/summary/timeout/stall events, final HTTP status of a call
+  Egin gave up on, dispatch counts on stopped steps, system-message digest flag.
+- Honest limits: Egin retries 429/5xx inside a call for 600 s and emits no retry event, so
+  in-step retries are not countable; counts are `n/a` unless a final status was seen, and an
+  outage longer than a step deadline below 600 s ends as `process_timeout`. Older sessions are
+  reconstructed from the checkpoint (per-call model and tool times, no step wall times).
+- Correction recorded: Egin keeps the first turn's system message, so the prefix is stable
+  across steps (native test); the baseline's zero cached tokens need another explanation.
+- Binding unchanged (pin test passes); checkpoint contents unchanged.
+- Gates: 715 passed, 65 skipped, 19 xfailed; native 125 passed, 19 xfailed; architecture, CI
+  ruff, ruff on touched files, compileall clean.
+- Reviews: round 1 CHANGES REQUIRED (4 med: secrets via free-form codes/tool names; 429/5xx shown
+  as 0; false "no timings"; unlogged failure paths); round 2 CHANGES REQUIRED (1 med: completions
+  AMAZONIA rejects unlogged); all fixed and verified by the lead. Open (low): log file rewritten
+  each step (~1.8 MB at cap); `trace` reads without a lock (Windows replace race, same as other
+  read commands); in-flight steps recovered by `recover_local_step` are not logged.
+
+## P0.4 B5 baseline result (b5-base2, frozen 799b3e7)
+
+5 competitions x {full, minimal} x 3 samples, 60 steps, 10 executions, 3600 s; 30/30 runs
+finished, all identity flags ok, no mixed inputs. Valid submissions / runs, paired by task:
+
+| competition | full | minimal | above median full / minimal |
+|---|---|---|---|
+| spaceship-titanic | 1/3 | 3/3 | 1 / 2 |
+| spooky-author-identification | 3/3 | 2/3 | 0 / 0 |
+| leaf-classification | 2/3 | 2/3 | 0 / 0 |
+| random-acts-of-pizza | 0/3 | 0/3 | 0 / 0 |
+| nomad2018 | 2/3 | 3/3 | 1 / 1 |
+| total | 8/15 | 10/15 | 2 / 3 |
+
+- The full harness does not beat the minimal arm on this baseline: 8/15 vs 10/15 valid, 2 vs 3
+  above median. With 3 samples per cell the difference is within noise; it matches B4's
+  direction (minimal 4/5 vs 3/5).
+- Failure shapes: 14 of 30 runs ended with the 60-step budget spent (`running`); 7 ended `done`
+  without a valid submission (full 5: pizza x3, spaceship s1, leaf s1; minimal 2), i.e. the model
+  declared completion without a gradeable artifact. pizza produced no valid submission in either
+  arm (6/6), so it measures the harness only through that failure.
+- `b5-base2-full-pizza-s1` took about 2 h 50 min of runner wall time, though the run itself
+  recorded 64 s of model wall time. The gap was outside the measured run (probably the host was
+  asleep or Docker stalled), so its result is unaffected.
+- Targets for P2.1 (after phase 1): fewer `done` without a submission, and fewer budget-exhausted
+  runs, at no loss of valid/above-median counts. Command:
+  `freeze b5-after --like b5-base2 --commit <phase-1 sha>`.
