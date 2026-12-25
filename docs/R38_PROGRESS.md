@@ -296,3 +296,35 @@ finished, all identity flags ok, no mixed inputs. Valid submissions / runs, pair
 - Open: `read_context brief` still embeds an epoch in text rendered by project_memory (also
   stored in the vault); `key='raw'` is discoverable only from the summary text until the
   descriptions can change (phase 3).
+
+## P1.7 Continuation slices and covered routes (8cd02d6)
+
+- Slices: the allow-list is every Home capability marked `replay_safe_read` (action_history,
+  action_schema, skill_library, software_context); others get TERMINAL_REQUIRED. Slices run on
+  `turn_continuation.slice_view(home)`: a copy whose `remote_factory` refuses and whose SSH
+  sessions are empty, so no slice contacts a Remote.
+- `amazonia covered-route show|declare|revoke` (new `covered_routes.py`): terminal-only, the
+  confirmation names route, endpoint host, caps and that spending is limited only by step and
+  hour counts; a non-TTY needs `--yes`. Stored in a dedicated table keyed by selection hash
+  with endpoint host only (BYOK paths redacted); `show` prints a short id that `revoke`
+  accepts, `revoke --all`, exit 1 when nothing was revoked.
+- Queue: enqueue accepts a free route (ollama-local on loopback, not a `:cloud`/`-cloud`
+  tag) or a covered route within its caps; each tick re-checks the exact declaration digest,
+  endpoint host and caps and blocks with `route_no_longer_covered`. Rows from the previous
+  release keep working for free routes; cloud-tag rows now block.
+- Model isolation: no capability, action or proposal imports or writes the declaration; an
+  audit test checks the import closure, fixed table names and literals.
+- Binding: unchanged (pin test; reviewer compared generated settings for ollama-local,
+  ollama-cloud, openai, anthropic and four BYOK routes incl. NaviGator: byte-identical).
+- Gates: 966 passed, 66 skipped, 0 xfailed (all R38 Stage A targets pass); native 342
+  passed; architecture, CI ruff, compileall clean.
+- Review: CHANGES REQUIRED (med: BYOK declarations could not be revoked from `show`'s label
+  and a failed revoke exited 0; med: Ollama cloud-offload tags counted as free). Fixed, with
+  the lows (re-declare blocks queued rows, slice view guards internal Remote calls, wording).
+- Open: caps are per queued session (no total, no expiry); cloud tags detected by name only;
+  pre-existing: the evolution worker can write Home state (new P5.7); a blocked queue row
+  cannot be cleared (new P5.8).
+
+## Phase 1 complete
+
+All Stage A targets pass (50 strict xfails at 9fcc0c8 -> 0). Phase 1 source commit: 8cd02d6.

@@ -104,7 +104,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   anything after a possible effect still reconciles.
 - [x] P1.6 (15bf1f3) Readable outputs: ISO time plus age, and summarized activity with the raw
   records on request.
-- [~] P1.7 Continuation:
+- [x] P1.7 (8cd02d6) Continuation:
   - Widen continuation slices to all replay-safe reads.
   - The queue accepts a route the operator declares covered from the terminal, with step
     and time caps. The model can never declare it.
@@ -113,7 +113,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 2. Measure
 
-- [ ] P2.1 Run B5-after-phase-1 with the same design as P0.4. Compare paired by task and
+- [~] P2.1 Run B5-after-phase-1 with the same design as P0.4. Compare paired by task and
   report the confidence interval. State plainly if the full harness does not beat the
   minimal arm.
 - [ ] P2.2 Use the traces to fix the phase 3 settings: context budget, and whether a
@@ -169,6 +169,14 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   OnDemand.
 - [ ] P5.5 Cluster sandbox policy: `run_experiment` is off on the cluster unless an
   operator-configured Apptainer wrapper exists.
+- [ ] P5.7 Evolution worker isolation (found in P1.7 review): `_evolve` runs with
+  `--state <store.root>` inside the operator wrapper, and model-generated programs run in
+  the same wrapper, so they could write any Home record (proposals, autonomy grants,
+  covered routes). Give the worker only the state it needs (its lease and results), or run
+  candidate programs in the read-only Docker sandbox.
+- [ ] P5.8 A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
+  `enqueue` refuses an existing row). Add a terminal `turn-queue clear` for terminal
+  states, keeping the record in history.
 - [B] P5.6 HiPerGator synthetic project (R36 checklist, `afterany` under kill and
   eviction, real Duo login). Blocked on:
   - the owner's explicit authorization for real cluster jobs
