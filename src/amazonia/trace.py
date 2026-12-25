@@ -17,7 +17,8 @@ from .storage import Blocked, Store, ident
 
 TOKENS = ("prompt_tokens", "cached_tokens", "completion_tokens", "reasoning_tokens")
 NATIVE = ("elided", "summarised", "model_timeouts", "model_stalls")
-CONTEXT = ("compacted", "messages_before", "messages_after", "bytes_before", "bytes_after", "omitted_observations")
+CONTEXT = ("compacted", "messages_before", "messages_after", "bytes_before", "bytes_after", "omitted_observations",
+           "reasoning_stripped", "reasoning_bytes_removed", "bytes_stripped", "exchanges_dropped")
 RECONSTRUCTED = "reconstructed from checkpoint: Egin model-call and tool times only, no step wall times"
 OUTAGE = ("during a 429 or 5xx outage Egin keeps retrying for up to 600 s: a step whose deadline is shorter "
           "ends as process_timeout with no status, otherwise as native_error with the final status")
@@ -158,8 +159,10 @@ def _logged_totals(rows):
             "duration_ms": _sum(rows, "duration_ms"), "model_ms": _sum(rows, "model_ms"),
             "egin_wall_ms": _sum(rows, "egin_wall_ms"), "model_calls": _sum(rows, "model_calls"),
             **_token_totals(rows), **_tool_totals(rows), "compactions": len(compacted),
+            # Bytes compaction removed; stripping earlier reasoning in the same step is counted apart.
             "compaction_bytes_removed": sum((c.get("bytes_before") or 0) - (c.get("bytes_after") or 0)
-                                            for c in compacted),
+                                            - (c.get("bytes_stripped") or 0) for c in compacted),
+            "reasoning_bytes_stripped": sum((row["context"] or {}).get("reasoning_bytes_removed") or 0 for row in rows),
             **{"native_" + k: sum(row["native_context"][k] for row in rows) for k in NATIVE},
             "system_message_changes": sum(row["system_message_changed"] is True for row in rows),
             "system_message_comparable_steps": sum(row["system_message_changed"] is not None for row in rows),
@@ -259,7 +262,8 @@ def _common_text(t, logged):
 
 def _logged_text(t):
     statuses = ", ".join(f"{code} x{n}" for code, n in t["final_http_status"].items()) or "none seen"
-    return [f"System message: changed in {t['system_message_changes']} of "
+    return [f"Reasoning stripped before the last request: {t['reasoning_bytes_stripped']} bytes",
+            f"System message: changed in {t['system_message_changes']} of "
             f"{t['system_message_comparable_steps']} comparable steps",
             f"HTTP: final status of model calls Egin gave up on: {statuses} "
             f"(429: {t['steps_ended_by_429']}, 5xx: {t['steps_ended_by_5xx']})",

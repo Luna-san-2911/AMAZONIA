@@ -283,8 +283,13 @@ Each completed, stopped or failed native step also appends a bounded record (the
 newest 2000 per session) to `egin_step_log`, beside the checkpoint: time, Egin's
 model-call time, prompt, cached, completion and reasoning token deltas, tool names and
 error codes from closed sets (other names and codes become `other`; a tool error with no
-structured code is `unparsed`, or `opaque` for a bare "Capability failed: X"), compaction sizes,
-the HTTP status of a model call Egin gave up on and a system-message digest. It holds no
+structured code is `unparsed`, or `opaque` for a bare "Capability failed: X"), context
+preparation sizes, the HTTP status of a model call Egin gave up on and a system-message digest.
+The context record gives message and byte counts before and after, whether AMAZONIA compacted
+and how many exchanges it dropped (`exchanges_dropped`), and the reasoning removed from replies
+before the last user request (`reasoning_stripped` rows, `reasoning_bytes_removed`, and
+`bytes_stripped` for the whole cut). The reasoning text itself stays in the checkpoint's
+`assistant` events. It holds no
 message text, tool arguments, outputs or paths. `amazonia trace <session> [--json]
 [--last N]` prints it read-only. Sessions without a log are reconstructed from the
 checkpoint with Egin's per-call model and tool times, but no step wall times. Egin

@@ -2,8 +2,8 @@
 
 Message shapes match recorded Home checkpoints: assistant messages carry
 ``reasoning_content`` and ``tool_calls``; Egin nudges are user-role messages with an
-``egin_*`` marker key. No model or Egin process is involved. Plain tests are guards
-that hold today; xfail tests are P1.4 targets.
+``egin_*`` marker key. No model or Egin process is involved. The reasoning, latest-exchange
+and nudge tests were P1.4 targets; the others are guards that held before it.
 """
 import importlib.util
 import json
@@ -68,21 +68,18 @@ def test_current_chain_keeps_its_reasoning_and_old_replies(tmp_path):
         assert marker in text
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.4a: strip reasoning before the last real user message")
 def test_reasoning_is_stripped_before_the_last_real_user_message(tmp_path):
     rows = prepare(tmp_path, reasoning_state())
     before = rows[:last_real_user(rows)]
     assert [row["reasoning_content"] for row in before if row.get("reasoning_content")] == []
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.4a: a new user request strips the finished turn's reasoning")
 def test_new_request_strips_all_previous_reasoning(tmp_path):
     state = reasoning_state()
     state["pending_message"] = "Request three summarize"
     assert [row["reasoning_content"] for row in prepare(tmp_path, state) if row.get("reasoning_content")] == []
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.4a: stripping leaves no empty assistant rows")
 def test_reasoning_only_reply_is_dropped_or_made_valid(tmp_path):
     rows = prepare(tmp_path, reasoning_state())
     empty = [row for row in rows[:last_real_user(rows)] if row.get("role") == "assistant"
@@ -125,7 +122,7 @@ def orphans(rows):
     return problems + [("call-without-result", c) for c in called - answered]
 
 
-# Today a nudge resets the tail like a user message, so the excerpted session nudges late.
+# Nudges sit inside the current chain: since P1.4 they no longer start a new tail.
 SESSIONS = pytest.mark.parametrize("budget,size,nudges", [
     (24_000, 30, {50, 100, 150, 200}), (380_000, 150, {195})], ids=["small-budget", "excerpted-results"])
 
@@ -144,7 +141,6 @@ def test_long_session_stays_within_budget_and_keeps_requests(tmp_path, budget, s
     assert state["context_usage"]["compactions"] >= (3 if budget < 100_000 else 1)
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.4b: progressive compaction keeps the current tool chain")
 @SESSIONS
 def test_long_session_keeps_the_latest_exchange(tmp_path, budget, size, nudges):
     lost = []
@@ -163,7 +159,6 @@ def nudge_keys():
     return sorted(module.NUDGES)
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.4c: egin_* user-role messages are not user requests")
 @pytest.mark.parametrize("key", nudge_keys())
 def test_nudge_is_not_kept_as_a_user_request(tmp_path, key):
     text = f"Fixture harness note for {key}."

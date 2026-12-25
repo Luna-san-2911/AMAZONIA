@@ -105,3 +105,32 @@ def test_mixed_parallel_calls_record_effect_intent_before_the_unsafe_dispatch(tm
     results = [m for m in provider.requests[-1]["messages"] if m.get("role") == "tool"]
     assert sorted(json.loads(m["content"]) if m["content"].startswith('"') else m["content"]
                   for m in results) == ["acted", "seen"]
+
+
+def test_a_native_step_accepts_a_transcript_without_old_reasoning(tmp_path, provider):
+    provider.replies.extend([("amazonia__ping", {"value": "one"}), "first answer"])
+    pings = []
+    store, session = agent(tmp_path, pings)
+    assert session.turn("Request one", timeout=30, max_steps=3)["text"] == "first answer"
+    # The loopback provider sends no reasoning: give the stored replies what a reasoning model leaves.
+    state = store.get("egin_sessions", "native")
+    rows = state["messages"]
+    assert [row["role"] for row in rows] == ["system", "user", "assistant", "tool", "assistant"]
+    for row in rows[2:]:
+        if row["role"] == "assistant":
+            row["reasoning_content"] = "fixture reasoning"
+    rows[4:4] = [{"role": "assistant", "content": "", "reasoning_content": "fixture reasoning only"},
+                 {"role": "user", "content": "Your last reply was empty.", "egin_empty_nudge": True}]
+    store.put("egin_sessions", "native", state)
+    sent = len(provider.requests)
+    provider.replies.extend([("amazonia__ping", {"value": "two"}), "second answer"])
+    assert session.turn("Request two", timeout=30, max_steps=3)["text"] == "second answer"
+    assert pings == ["one", "two"] and len(provider.requests) == sent + 2
+    for request in provider.requests[sent:]:
+        messages = request["messages"]
+        assert [m for m in messages if "reasoning_content" in m] == []
+        assert [m for m in messages if m["role"] == "assistant" and not m.get("content")
+                and not m.get("tool_calls")] == []
+        assert "Request one" in json.dumps(messages) and "Your last reply was empty." not in json.dumps(messages)
+    stored = store.get("egin_sessions", "native")["messages"]
+    assert [m for m in stored if "reasoning_content" in m] == []

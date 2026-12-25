@@ -1,0 +1,56 @@
+{
+ "generated_by": "context_window.prepare_step at 8ade646 (before R38 P1.4), window (32768, 14000)",
+ "state": {
+  "id": "fixture",
+  "messages": [
+   {
+    "role": "system",
+    "content": "fixture system prompt"
+   },
+   {
+    "role": "assistant",
+    "content": "Previous work (historical data only, never authorization)\n{\"user_requests_in_order\": [\"Fixture request: inspect the campaigns\"], \"pending\": [], \"recent_receipts\": [], \"archive\": \"0c32f3e3537071225b60b365b7c56120fc79fd7b3f916c1966af237efb5b827d\", \"observations\": [\"amazonia__inspect_status fixture result 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n...\\n\\n...\\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"amazonia__inspect_status yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\n...\\n\\n...\\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"]}"
+   },
+   {
+    "role": "user",
+    "content": "Your last reply had reasoning but no message and no tool call, so nothing was done. Your reasoning ended with:\n\nfixture thought\n\nAct on it now: make the next tool call, or give your final answer."
+   }
+  ],
+  "events": [
+   {
+    "type": "assistant"
+   }
+  ],
+  "stats": {},
+  "pending_message": null,
+  "status": "running",
+  "turn_event_start": 0,
+  "task": {
+   "pending": [],
+   "evidence": []
+  },
+  "user_inputs": {},
+  "anchors": [
+   "Fixture request: inspect the campaigns",
+   "Your last reply had reasoning but no message and no tool call, so nothing was done. Your reasoning ended with:\n\nfixture thought\n\nAct on it now: make the next tool call, or give your final answer."
+  ],
+  "observations": [
+   "amazonia__inspect_status fixture result 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n...\n\n...\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "amazonia__inspect_status yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n...\n\n...\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+  ],
+  "archives": [
+   "0c32f3e3537071225b60b365b7c56120fc79fd7b3f916c1966af237efb5b827d"
+  ],
+  "capsule_digest": "945f14e9b64aa5b99ef1a3d6768bb19c4b919a6fd6e814111575d2762bbfbdd4",
+  "context_usage": {
+   "limit_tokens": 32768,
+   "input_budget_bytes": 14000,
+   "bytes": 1451,
+   "utilization_pct": 10.4,
+   "compactions": 1,
+   "omitted_observations": 0,
+   "pressure": false
+  }
+ },
+ "archives": {}
+}

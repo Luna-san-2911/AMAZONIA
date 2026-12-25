@@ -239,6 +239,23 @@ def test_a_compacting_step_is_logged_with_its_sizes(tmp_path, binary, monkeypatc
     assert totals["compactions"] == 1 and totals["compaction_bytes_removed"] > 0
 
 
+def test_stripping_earlier_reasoning_is_logged_apart_from_compaction(tmp_path, binary, monkeypatch, capsys):
+    store = Store(tmp_path / "state")
+    agent = session(store, scripted("done", "done"))
+    agent.turn("Check", max_steps=3)
+    agent.turn("Check again", max_steps=3)
+    first, second = log_of(store)["steps"]
+    assert first["context"]["reasoning_stripped"] == 0 and second["context"]["reasoning_stripped"] == 1
+    assert second["context"]["reasoning_bytes_removed"] == len(("think " + SECRET).encode("utf-8"))
+    assert second["context"]["compacted"] is False and second["context"]["exchanges_dropped"] == 0
+    assert second["context"]["bytes_stripped"] == second["context"]["bytes_before"] - second["context"]["bytes_after"]
+    code, out, _ = run_cli(monkeypatch, capsys, "trace", "trace", "--state", str(store.root), "--json")
+    totals = json.loads(out)["totals"]
+    assert totals["reasoning_bytes_stripped"] == second["context"]["reasoning_bytes_removed"]
+    assert totals["compaction_bytes_removed"] == 0
+    assert_no_leak(out)
+
+
 def pressured_state():
     messages = [{"role": "system", "content": "keep"}, {"role": "user", "content": "Objective"}]
     for i in range(4):
