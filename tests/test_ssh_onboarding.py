@@ -312,7 +312,7 @@ def test_chat_resumes_only_saved_ssh_check_after_restart(
         return Result(0, json.dumps({"protocol": PROTOCOL, "version": __version__,
                                      "revision": host.revision if remote_matches else "b" * 40,
                                      "state_schema": 1, "ok": True,
-                                     "result": {"profile_observed_at": 20}}), "")
+                                     "result": {"profile_observed_at": 1798192800}}), "")
 
     restarted.ssh_sessions.opener = lambda _: SimpleNamespace(
         is_active=lambda: True, is_authenticated=lambda: True, close=lambda: None)
@@ -325,14 +325,19 @@ def test_chat_resumes_only_saved_ssh_check_after_restart(
     assert ("Remote remote-test is ready" in out) == remote_matches
     assert "sensitive-key-path" not in out
     inspect = create_tools(restarted, Actions(restarted), "restart")[0]
-    receipt = inspect("activity")["ssh_verification"]
+    receipt = inspect("activity", key="raw")["ssh_verification"]
     assert receipt["attempts"] == 2 and receipt["connected_now"]
     assert receipt["history"][0]["status"] == ("running" if initial == "interrupt" else "blocked")
     assert receipt["hosts"][0]["ready"] == remote_matches
     if remote_matches:
         assert receipt["status"] == "verified"
         assert receipt["hosts"][0]["verified_revision"] == host.revision
-        assert receipt["hosts"][0]["discovery_observed_at"] == 20
+        assert receipt["hosts"][0]["discovery_observed_at"] == 1798192800
+        from amazonia import readable_outputs
+        monkeypatch.setattr(readable_outputs, "CLOCK", lambda: 1798192800 + 7200)
+        shown = inspect("activity")["ssh_verification"]["hosts"][0]
+        assert shown["discovery_observed_at"] == "2026-12-25T10:00:00Z"
+        assert shown["discovery_observed_age"] == "2h ago"
     else:
         assert receipt["reason"] == "revision_mismatch"
         assert "verified_revision" not in receipt["hosts"][0]

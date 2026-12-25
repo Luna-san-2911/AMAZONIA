@@ -142,6 +142,8 @@ class EginSession:
         self.review_steering = review_steering
 
     def _tool_receipt(self, name, arguments_sha256):
+        """Record one capability call. result_sha256 hashes the presented result, which
+        includes time-dependent ages and as_of; never use it for duplicate detection."""
         key = "call-" + uuid.uuid4().hex
         row = {"session_sha256": digest(self.session), "tool": name, "arguments_sha256": arguments_sha256,
                "status": "started", "started_at": time.time()}

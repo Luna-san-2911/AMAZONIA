@@ -114,7 +114,6 @@ def raw_activity(core_call):
     return core_call("inspect_status", {"scope": "activity", "key": "raw"})
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.6: activity shows ISO time and age, no epochs, bounded summary")
 def test_activity_status_is_readable_and_bounded(home, core_call):
     for index in range(40):
         report_event(home.store, "egin_turn", f"chat-{index:04d}", status="completed", metrics={

@@ -6,6 +6,7 @@ from .skills import preferences, skill
 from .evolution import due_policies
 from .provenance import evidence_index
 from .egin_bridge import MAX_TOOLS, replay_safe_read
+from .readable_outputs import Raw, activity_summary, presented
 from .tool_errors import ArgumentError, ToolError, require_id
 from .verification import remote_observations, verification_status
 
@@ -15,6 +16,7 @@ def create_tools(home, actions, session):
     Back-end actions and validators retain their own authorization checks.
     Each scope is closed and typed to prevent arbitrary RPC dispatch.
     """
+    @presented
     def inspect_status(scope: Literal["overview", "host", "campaign", "input",
                                       "scientific_qc", "activity", "evolution", "autonomous_project"],
                        host: str = "", campaign: str = "", key: str = "",
@@ -31,8 +33,16 @@ def create_tools(home, actions, session):
                     "ssh_verification": verification_status(home, session)}
         if scope == "activity":
             from .telemetry import recent_activity
-            return {**recent_activity(home.store, limit=limit),
-                    "ssh_verification": verification_status(home, session)}
+            # key="raw" returns the full ledger records; the default is a bounded summary.
+            view = key.strip().lower()
+            if view not in {"", "raw"}:
+                raise ArgumentError("key", "Scope activity takes key \"raw\" for the full records, or no key.",
+                                    allowed=("raw",), value=key)
+            activity = recent_activity(home.store, limit=limit)
+            ssh = verification_status(home, session)
+            if view == "raw":
+                return Raw({**activity, "ssh_verification": ssh})
+            return {**activity_summary(activity), "ssh_verification": ssh}
         if scope == "evolution":
             return {"due": due_policies(home.store), "evidence": evidence_index(home.store),
                     "autonomous_ecosystem": home.ecosystem_scorecard(),
@@ -72,6 +82,7 @@ def create_tools(home, actions, session):
                 "message": "Proposed only. Wait for the terminal approval."}
 
     @replay_safe_read
+    @presented
     def action_history(scope: Literal["recent", "result"],
                        proposal_id: str = "") -> list | dict:
         """Inspect real action receipts, including pending, failed and approved outcomes."""
@@ -89,6 +100,7 @@ def create_tools(home, actions, session):
         from .action_contracts import describe_action
         return describe_action(action)
 
+    @presented
     def review_science(project: str, dossier_id: str, question: str, method: str = "",
                        limit: int = 8, include_abstracts: bool = False) -> dict:
         """Request an independent Egin review of one previously approved project dossier."""
@@ -142,6 +154,7 @@ def need_project(project):
 
 
 def _context_tools(home, session):
+    @presented
     def read_context(scope: Literal["projects", "active_project", "focus", "brief", "notes", "dossiers",
                                     "methods", "method", "preferences", "memory_domains", "entire_trail",
                                     "learning", "instincts", "autonomous_projects", "entire_history"],
@@ -233,6 +246,7 @@ def _context_tools(home, session):
         raise ValueError("Unsupported context scope")
 
     @replay_safe_read
+    @presented
     def software_context(scope: Literal["inventory", "environments", "recipe"],
                          host: str = "", tool_requirements: list | None = None,
                          python_candidates: list[str] | None = None,
