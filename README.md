@@ -58,11 +58,16 @@ py -3.12 -m venv .amazonia-home
 ## Set up
 
 ```sh
-amazonia setup            # choose model provider, key and vault
+amazonia setup            # guided: model, vault, accounts, sandbox, autonomy, SSH, context
 amazonia setup sandbox    # optional: verify the offline Docker sandbox
 amazonia ssh              # optional: register an HPC cluster
 amazonia autonomy grant   # optional: let the coding worker experiment freely in the sandbox
 ```
+
+Guided setup asks about each optional step and skips it when you press Enter. It never starts
+Docker or contacts a cluster without your yes, explains supervised mode and workspace autonomy
+(the sandbox is free and offline; paid model calls still cost), shows the route's context limit,
+and ends with a summary of every step after verification. Run it again at any time.
 
 | Provider | How |
 |---|---|
@@ -92,7 +97,7 @@ amazonia chat --session blueberry
 | `amazonia autonomy show` | Show what the agent may do without asking |
 | `amazonia covered-route show` | Show paid routes you declared for unattended queue work (`declare`, `revoke`) |
 
-In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/work` (saved state, no model call), `/resume` (continue a paused turn), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
+In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/mode` (show; `/mode autonomy` grants after you type the word autonomy, `/mode supervised` revokes; interactive terminal only), `/work` (saved state, no model call), `/resume` (continue a paused turn), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
 
 ## What needs your approval
 

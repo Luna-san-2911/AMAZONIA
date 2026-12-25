@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
-import textwrap
+import sys  # noqa: F401  (tests set chat_banner.sys.stdout; the helpers read sys.stdout)
 import tomllib
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import autonomy
-from .chat_terminal import _terminal_text
+from .banner_text import (EXPECTED, WIDTH, clean as _clean, dot as _dot, fit as _fit,
+                          printable as _printable, rows as _rows, section as _section,
+                          state_flag as _state)
 from .context_compaction import TRIGGER
 from .covered_routes import cloud_offload, endpoint_host, free_route
 from .project_authorization import ACTIVE
@@ -34,49 +34,6 @@ UNFINISHED_SSH = {"blocked", "running"}
 # Owners whose dispatch or controller state must be reconciled before they count as active.
 DISPATCH = {"dispatch_intent", "dispatch_uncertain"}
 RUNNING = ACTIVE - DISPATCH - {"unresolved"}
-EXPECTED = (Blocked, OSError, ValueError, KeyError, TypeError, AttributeError)
-LABEL, WIDTH = 11, 100
-SEPARATOR = "  |  "
-TEXT = WIDTH - 2 - LABEL
-
-
-def _clean(value, limit=80) -> str:
-    """One printable line: terminal escapes removed, line breaks folded."""
-    text = " ".join(_terminal_text(str(value)).split())
-    return text if len(text) <= limit else text[:limit - 3] + "..."
-
-
-def _encoding() -> str:
-    encoding = getattr(sys.stdout, "encoding", None) or "ascii"
-    try:
-        "".encode(encoding)
-    except LookupError:
-        return "ascii"
-    return encoding
-
-
-def _dot() -> str:
-    """A middle dot where stdout can encode it; an ASCII console gets a hyphen."""
-    try:
-        "\u00b7".encode(_encoding())
-        return " \u00b7 "
-    except UnicodeEncodeError:
-        return " - "
-
-
-def _printable(text) -> str:
-    """Characters stdout cannot encode become '?', so printing never raises at chat start."""
-    encoding = _encoding()
-    return text.encode(encoding, "replace").decode(encoding)
-
-
-def _state(store) -> str:
-    """Terminal commands name a non-default state directory as a placeholder, never its path."""
-    try:
-        default = (Path.home() / ".amazonia").resolve()
-    except RuntimeError:  # No resolvable home directory: name the flag.
-        return " --state <dir>"
-    return "" if Path(store.root).resolve() == default else " --state <dir>"
 
 
 def route(model) -> list[str]:
@@ -268,34 +225,6 @@ def _ssh_check(store, session):
     if isinstance(saved, dict) and saved.get("status") in UNFINISHED_SSH:
         return _clean(saved.get("alias"), 60)
     return None
-
-
-def _section(section, *args, **kwargs):
-    try:
-        return section(*args, **kwargs)
-    except EXPECTED as exc:
-        # A banner line is never worth failing chat start; its source is shown elsewhere.
-        return [f"unavailable ({type(exc).__name__})"]
-
-
-def _fit(text, width):
-    """Pack '  |  ' segments into rows of `width`; word-wrap only a segment longer than a row."""
-    rows = []
-    for segment in text.split(SEPARATOR):
-        if rows and len(rows[-1]) + len(SEPARATOR) + len(segment) <= width:
-            rows[-1] += SEPARATOR + segment
-        else:
-            rows.extend(textwrap.wrap(segment, width, break_on_hyphens=False) or [""])
-    return rows
-
-
-def _rows(label, texts):
-    """Label the first row; every row fits in the 100-character width."""
-    rows = []
-    for text in texts:
-        for part in _fit(text, TEXT):
-            rows.append("  " + (label if not rows else "").ljust(LABEL) + part)
-    return rows
 
 
 def lines(store, *, model, session, egin_session=None):

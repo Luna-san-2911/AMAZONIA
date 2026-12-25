@@ -21,6 +21,9 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
     """Handle trusted local commands before considering model input."""
     if user == "/help":
         terminal.line("/status                       Show model route, mode, context, approvals and cluster owners")
+        terminal.line("/mode                         Show supervised mode or workspace autonomy")
+        terminal.line("/mode autonomy                Turn on workspace autonomy (type autonomy to confirm)")
+        terminal.line("/mode supervised              Turn off workspace autonomy")
         terminal.line("/monitor                      Show saved campaigns, model usage and action outcomes")
         terminal.line("/ssh-list                     List saved SSH profiles")
         terminal.line("/ssh-connect <alias>          Connect to a saved host")
@@ -42,6 +45,11 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         _banner(home, terminal, model=getattr(agent, "selection", None) or getattr(home, "active_model", None),
                 session=session, egin_session=egin_session)
         return True
+    if user == "/mode" or user.startswith("/mode "):
+        # Operator-typed only: Hub texts go to the model path, never to this parser.
+        from .workspace_mode import command
+        return command(user, home.store, getattr(agent, "selection", None)
+                       or getattr(home, "active_model", None), terminal)
     if user == "/monitor":
         from .session_registry import list_sessions
         from .supervision import campaigns, outcomes, session_metrics

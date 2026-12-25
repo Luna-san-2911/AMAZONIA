@@ -331,9 +331,9 @@ def main():
                 return 0
             if args.command == "setup":
                 if args.component == "sandbox":
-                    from .managed_code import provision_tests
-                    if not provision_tests(Store(args.state)):
-                        raise Blocked("Start a Linux Docker engine (Docker Desktop on Windows), then retry")
+                    from .setup_steps import DOCKER_HINT, prepare_sandbox
+                    if not prepare_sandbox(Store(args.state)):
+                        raise Blocked(DOCKER_HINT)
                     print("Offline test sandbox prepared")
                     return 0
                 from .account_setup import all_accounts, obsidian, github, entire, summary

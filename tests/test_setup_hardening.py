@@ -43,6 +43,7 @@ def test_optional_steps_continue_after_failure(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(onboarding, "verify_runtime", lambda *a, **kw: 0)
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.setattr("amazonia.onboarding.setup", lambda state: None)
+    monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
     monkeypatch.setattr(account_setup, "obsidian",
                         lambda *a, **k: (_ for _ in ()).throw(Blocked("vault is unavailable")))
     calls = []
@@ -160,6 +161,7 @@ def test_optional_accounts_survive_provider_configuration_error(tmp_path, monkey
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.setattr("amazonia.onboarding.setup",
                         lambda state: (_ for _ in ()).throw(Blocked("provider unavailable")))
+    monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
     calls = []
     for name in ("obsidian", "github", "entire"):
         monkeypatch.setattr(account_setup, name,
