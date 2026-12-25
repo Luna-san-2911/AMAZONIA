@@ -21,6 +21,8 @@ KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
         "ollama-cloud": "OLLAMA_API_KEY"}
 LOCAL_URL = "http://localhost:11434"
 CLOUD_URL = "https://ollama.com"
+# The owner's NaviGator gateway: route guidance and the chat banner derive from this base.
+NAVIGATOR_URL = "https://api.navigator.ai.ufl.edu/v1"
 PROVIDERS = ("openai", "anthropic", "ollama-cloud", "ollama-local", "byok")
 BYOK_PROTOCOLS = ("chat-completions", "anthropic-messages")
 MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,191}")

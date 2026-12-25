@@ -4,20 +4,17 @@ from __future__ import annotations
 import json
 
 from .storage import Blocked
-from .verification import verification_status
 
 
 def render(value):
     return json.dumps(value, indent=2, ensure_ascii=False, default=str)
 
 
-def _banner(home, terminal, *, model, session):
-    terminal.line("AMAZONIA", style="bold green")
-    terminal.line(f"Session {session}  |  {model}", style="dim")
-    terminal.line("/help for commands  |  exit to close", style="dim")
-    saved_check = verification_status(home, session)
-    if saved_check and saved_check["status"] in {"blocked", "running"}:
-        terminal.line(f"Unfinished SSH check for {saved_check['alias']}  |  /resume  /verification", style="yellow")
+def _banner(home, terminal, *, model, session, egin_session=None):
+    """Terminal-only status from the local store; see chat_banner."""
+    from .chat_banner import lines
+    for text, style in lines(home.store, model=model, session=session, egin_session=egin_session):
+        terminal.line(text, style=style)
 
 
 def _acknowledge_behavior(home, session, receipt):

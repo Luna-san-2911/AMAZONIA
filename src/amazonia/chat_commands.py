@@ -1,7 +1,7 @@
 """Trusted local slash commands, handled before any input can reach the model."""
 from __future__ import annotations
 
-from .chat_display import _display_turn, render
+from .chat_display import _banner, _display_turn, render
 from .verification import describe_ssh_verification, verification_status, verify_ssh
 
 
@@ -20,6 +20,7 @@ def _check_ssh(home, session, alias, terminal, *, resume=False):
 def _command(user, home, session, egin_session, terminal, actions, agent):
     """Handle trusted local commands before considering model input."""
     if user == "/help":
+        terminal.line("/status                       Show model route, mode, context, approvals and cluster owners")
         terminal.line("/monitor                      Show saved campaigns, model usage and action outcomes")
         terminal.line("/ssh-list                     List saved SSH profiles")
         terminal.line("/ssh-connect <alias>          Connect to a saved host")
@@ -36,6 +37,10 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("approve <id> / reject <id>    Review or reject a proposal")
         terminal.line("yes                           Review the only pending proposal")
         terminal.line("exit                          Close chat")
+        return True
+    if user == "/status":
+        _banner(home, terminal, model=getattr(agent, "selection", None) or getattr(home, "active_model", None),
+                session=session, egin_session=egin_session)
         return True
     if user == "/monitor":
         from .session_registry import list_sessions

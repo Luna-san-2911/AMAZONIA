@@ -7,6 +7,7 @@ from .chat_display import _acknowledge_behavior, _banner, _display_turn
 from .chat_steering import _hub_inbox, _steering_review
 from .chat_terminal import ChatTerminal
 from .core_tools import create_tools
+from .providers import NAVIGATOR_URL
 from .storage import Blocked, ident
 from .task_runtime import REPORTING_GUIDANCE
 from .verification import verification_status
@@ -40,9 +41,7 @@ def chat(home, *, model, session, plain=False):
                            egin_session=egin_session, terminal=ChatTerminal(plain=plain))
 
 
-_NAVIGATOR_NEMOTRON_ROUTE = (
-    "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b"
-)
+_NAVIGATOR_NEMOTRON_ROUTE = "byok:chat-completions:" + NAVIGATOR_URL + "|nemotron-3-super-120b-a12b"
 
 
 def _home_guidance(selection):
@@ -102,7 +101,7 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     agent = EginSession(home.store, egin_session, model, "",
                         create_tools(home, actions, session), local_session=True,
                         review_steering=_steering_review(home.store, session, terminal))
-    _banner(home, terminal, model=model, session=session)
+    _banner(home, terminal, model=model, session=session, egin_session=egin_session)
     while True:
         try:
             user = input("\nYou > ").strip()

@@ -22,6 +22,8 @@ _ESCAPES = re.compile(
     r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
     r"|(?:\x1b\]|\x9d)[^\x07\x1b\x9c\r\n]*(?:\x07|\x1b\\|\x9c)?"
     r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]"
+    # Bidirectional embeddings, overrides and isolates can reorder what the operator reads.
+    r"|[\u202a-\u202e\u2066-\u2069]"
 )
 
 _TOOLS = {
@@ -91,9 +93,10 @@ class ChatTerminal:
                       f"{row['verification']}  |  {row['id']}")
 
     def json(self, value):
-        # JSON already escapes C0 controls. Escape DEL and C1 without changing
-        # the decoded values shown by details or in a receipt.
-        self.line(re.sub(r"[\x7f-\x9f]", lambda match: f"\\u{ord(match[0]):04x}", value))
+        # JSON already escapes C0 controls. Escape DEL, C1 and bidirectional controls
+        # without changing the decoded values shown by details or in a receipt.
+        self.line(re.sub(r"[\x7f-\x9f\u202a-\u202e\u2066-\u2069]",
+                         lambda match: f"\\u{ord(match[0]):04x}", value))
 
     @contextmanager
     def activity(self, label):

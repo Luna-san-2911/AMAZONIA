@@ -92,7 +92,7 @@ amazonia chat --session blueberry
 | `amazonia autonomy show` | Show what the agent may do without asking |
 | `amazonia covered-route show` | Show paid routes you declared for unattended queue work (`declare`, `revoke`) |
 
-In chat: `/help`, `/work` (saved state, no model call), `/resume` (continue a paused turn), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
+In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/work` (saved state, no model call), `/resume` (continue a paused turn), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
 
 ## What needs your approval
 
