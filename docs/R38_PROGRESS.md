@@ -328,3 +328,13 @@ finished, all identity flags ok, no mixed inputs. Valid submissions / runs, pair
 ## Phase 1 complete
 
 All Stage A targets pass (50 strict xfails at 9fcc0c8 -> 0). Phase 1 source commit: 8cd02d6.
+
+## P2.1 launched; phase 4 work starts in parallel
+
+- `b5-after` frozen with `--like b5-base2` at 8cd02d6 (phase-1 source; same limits, tasks,
+  samples, binary and scripts digests) and launched with `run-b5.ps1 -Plan b5-after`.
+  A first attempt with a short SHA was refused by `freeze` and wrote no intents.
+- Decision (conservative, noted per loop rule 8): while the benchmark runs on frozen source,
+  binding-safe phase 4 tasks proceed; P2.2 and phase 3 wait for P2.1. P4.6 adds a `propose`
+  action, which changes the action list the model sees, so it ships with the phase 3
+  binding-breaking release.
