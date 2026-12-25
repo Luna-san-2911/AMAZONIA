@@ -113,7 +113,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 2. Measure
 
-- [~] P2.1 Run B5-after-phase-1 with the same design as P0.4. Compare paired by task and
+- [x] P2.1 (b5-after) Run B5-after-phase-1 with the same design as P0.4. Compare paired by task and
   report the confidence interval. State plainly if the full harness does not beat the
   minimal arm.
 - [ ] P2.2 Use the traces to fix the phase 3 settings: context budget, and whether a

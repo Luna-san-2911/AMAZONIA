@@ -373,3 +373,35 @@ All Stage A targets pass (50 strict xfails at 9fcc0c8 -> 0). Phase 1 source comm
 - Review: CHANGES REQUIRED (med: no TTY check on /mode autonomy; misleading Duo text;
   claim that paid model calls need approval). Fixed with the lows; gates verified by the lead.
 - Open: `amazonia autonomy grant` itself still grants without a prompt (kept for scripts).
+
+## P2.1 B5 after phase 1 (b5-after, frozen 8cd02d6) vs baseline (b5-base2, 799b3e7)
+
+30/30 runs, all identity flags ok, same limits, tasks, samples, binary and scripts. Rates with
+95% Wilson intervals; paired tests are exact McNemar on the 15 (competition, sample) pairs.
+
+| measure | full base | full after | minimal base | minimal after |
+|---|---|---|---|---|
+| valid submission | 8/15 [0.30,0.75] | 9/15 [0.36,0.80] | 10/15 [0.42,0.85] | 5/15 [0.15,0.58] |
+| valid and not trivial | 7/15 [0.25,0.70] | 6/15 [0.20,0.64] | 7/15 [0.25,0.70] | 3/15 [0.07,0.45] |
+| above median | 2/15 | 2/15 | 3/15 | 1/15 |
+| 60-step budget exhausted | 6/15 | 4/15 | 11/15 | 8/15 |
+| `done` without a valid submission | 5/15 | 4/15 | 3/15 | 4/15 |
+
+- Full arm, base -> after: valid +3/-2 (p=1.00); non-trivial +1/-2 (p=1.00). No measurable
+  change. Minimal arm (same phase-1 code, minimal instructions) fell 10 -> 5 valid (+1/-6,
+  p=0.12): not significant, and a reminder of how large sample-to-sample variance is here
+  (spaceship minimal went 3/3 -> 0/3).
+- Full vs minimal after phase 1: 9 vs 5 valid (+5/-1, p=0.22), 6 vs 3 non-trivial (p=0.38).
+  At baseline minimal led 10 vs 8. Neither difference is significant; the honest summary is
+  that with 15 pairs per arm this benchmark cannot distinguish the arms or the releases.
+- "Trivial" valid submissions: leaf log-loss 4.5951 = ln 99 (uniform over 99 classes),
+  spooky 1.0986 = ln 3 (uniform), spaceship 0.50345 (constant class). The grader counts
+  them valid; they are excluded from the second row. Phase 1 did not change how often the
+  model submits a placeholder.
+- Budget exhaustion fell in both arms (full 6 -> 4, minimal 11 -> 8); `done` without a valid
+  submission stayed at 4-5 in the full arm. Phase 1 targeted errors, context and recovery,
+  not task strategy, so this is consistent with expectations rather than a win.
+- Per-step traces now exist for every b5-after run (P1.3 step log); P2.2 uses them.
+- Decision for phase 3: there is no benchmark win to protect, so P3.6's bar is "no
+  regression beyond these intervals" plus the trace metrics in P2.2, and the benchmark needs
+  more samples (or more tasks) to detect effects of the size phase 3 can plausibly have.
