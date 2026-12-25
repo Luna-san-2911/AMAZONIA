@@ -141,11 +141,11 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 - [x] P4.1 (7af81fb) Chat banner: model and route name, mode (supervised or workspace autonomy, the
   free offline sandbox), context %, pending approvals, running cluster owners.
-- [~] P4.2 Setup:
+- [x] P4.2 (8d971dc) Setup:
   - add sandbox, autonomy, SSH and context steps
   - show the summary after verification
   - add a terminal-only `/mode` command
-- [ ] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases.
+- [~] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases.
 - [ ] P4.4 `amazonia sessions` flags stranded and stuck checkpoints and offers reconcile
   or archive.
 - [ ] P4.5 Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.

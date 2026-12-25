@@ -357,3 +357,19 @@ All Stage A targets pass (50 strict xfails at 9fcc0c8 -> 0). Phase 1 source comm
   waiting/cancelled turns; uncertain dispatches counted as active owners; autonomy called
   "free" on paid routes). Fixed with the lows; gates verified by the lead.
 - Open: banner is 8-10 rows; owner age uses local file mtimes.
+
+## P4.2 Setup steps and /mode (8d971dc)
+
+- Guided setup is [1/9]..[9/9]: model, Obsidian, GitHub, Entire, offline sandbox (mentions the
+  one-time image download; never starts Docker), autonomy (plain explanation; grants only when
+  the word `autonomy` is typed), HPC Remote (key-only `amazonia ssh`; Duo/password clusters
+  stated as unsupported; status from profile/host records), context (read-only budget and
+  compaction explanation), verification, then the summary table and next command last.
+- `/mode`, `/mode autonomy`, `/mode supervised` in chat: refuses on a non-TTY, same
+  `set_workspace` record as the CLI; Hub text, steering and model replies never reach it
+  (tests); an AST guard limits who can write the autonomy record.
+- Shared row formatting moved to `banner_text.py`.
+- Gates: 1048 passed, 66 skipped; native 432 passed; architecture, CI ruff, compileall clean.
+- Review: CHANGES REQUIRED (med: no TTY check on /mode autonomy; misleading Duo text;
+  claim that paid model calls need approval). Fixed with the lows; gates verified by the lead.
+- Open: `amazonia autonomy grant` itself still grants without a prompt (kept for scripts).
