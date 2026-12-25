@@ -338,3 +338,22 @@ All Stage A targets pass (50 strict xfails at 9fcc0c8 -> 0). Phase 1 source comm
   binding-safe phase 4 tasks proceed; P2.2 and phase 3 wait for P2.1. P4.6 adds a `propose`
   action, which changes the action list the model sees, so it ships with the phase 3
   binding-breaking release.
+
+## P4.1 Chat banner (7af81fb)
+
+- New `chat_banner.py` (320 lines) and `/status`. Rows: Model (friendly route; "free, runs on
+  this computer" only for loopback non-cloud Ollama; "provider route (host)" otherwise; BYOK
+  host only), Mode (supervised or workspace-autonomy limits per approved coding task, the
+  command to change it, "model calls on a paid route still cost"), Sandbox (recorded image,
+  Docker on PATH, engine not probed), Context (estimated % of input budget, compaction point,
+  token limit), Turn (the command that recover/resume would accept, or reconciliation, or
+  "start a new chat"), Approvals (pending and needs-reconciliation for this session), Cluster
+  (active owners from the store with record age; uncertain dispatches shown separately).
+- Store reads only, no Remote/network/subprocess, rows at most 100 characters, a failing source
+  prints "unavailable (<type>)". Bidi overrides are stripped from terminal text.
+  `providers.NAVIGATOR_URL` is the single definition; the prompt route string is unchanged.
+- Gates: 994 passed, 66 skipped; native 378 passed; architecture, CI ruff, compileall clean.
+- Review: CHANGES REQUIRED (med: resume hint shown where recovery refuses; dead-end hint for
+  waiting/cancelled turns; uncertain dispatches counted as active owners; autonomy called
+  "free" on paid routes). Fixed with the lows; gates verified by the lead.
+- Open: banner is 8-10 rows; owner age uses local file mtimes.

@@ -139,9 +139,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 4. CLI experience
 
-- [~] P4.1 Chat banner: model and route name, mode (supervised or workspace autonomy, the
+- [x] P4.1 (7af81fb) Chat banner: model and route name, mode (supervised or workspace autonomy, the
   free offline sandbox), context %, pending approvals, running cluster owners.
-- [ ] P4.2 Setup:
+- [~] P4.2 Setup:
   - add sandbox, autonomy, SSH and context steps
   - show the summary after verification
   - add a terminal-only `/mode` command
