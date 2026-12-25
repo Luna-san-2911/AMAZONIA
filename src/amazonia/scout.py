@@ -20,9 +20,19 @@ def _fetch(url: str, *, opener=urllib.request.urlopen):
     return json.loads(data)
 
 
+_QUERIES = {"literature": (500, "Use a bounded public literature query"),
+            "repositories": (300, "Use a bounded public software search")}
+
+
+def check_query(kind: str, query: str, limit: int = 8) -> None:
+    """Validate an approved public search without any request (also run in preflight)."""
+    longest, message = _QUERIES[kind]
+    if not query.strip() or len(query) > longest or type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError(message)
+
+
 def search_literature(query: str, limit: int = 8, *, fetch=_fetch) -> dict:
-    if not query.strip() or len(query) > 500 or type(limit) is not int or not 1 <= limit <= 20:
-        raise ValueError("Use a bounded public literature query")
+    check_query("literature", query, limit)
     results = []
     errors = []
     q = urllib.parse.urlencode({"query": query, "format": "json", "pageSize": limit,
@@ -58,8 +68,7 @@ def search_literature(query: str, limit: int = 8, *, fetch=_fetch) -> dict:
 
 
 def search_repositories(query: str, limit: int = 8, *, fetch=_fetch) -> dict:
-    if not query.strip() or len(query) > 300 or type(limit) is not int or not 1 <= limit <= 20:
-        raise ValueError("Use a bounded public software search")
+    check_query("repositories", query, limit)
     q = urllib.parse.urlencode({"q": query, "per_page": limit, "sort": "updated"})
     data = fetch("https://api.github.com/search/repositories?" + q)
     return {"query": query, "records": [

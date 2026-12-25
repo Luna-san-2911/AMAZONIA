@@ -155,6 +155,17 @@ class ProjectGrant:
         return digest(self.record())
 
 
+def authorization_conflict(store: Store, grant: ProjectGrant, fingerprint: str):
+    """Why Home records forbid starting this project authorization; None when they allow it."""
+    existing = store.get("autonomous_home_projects", grant.id)
+    if existing and existing["fingerprint"] != fingerprint:
+        return "Project authorization differs; create a reviewed new project revision"
+    active = [r for r in store.items("autonomous_home_projects") if r.get("status") in ACTIVE]
+    if not existing and len(active) >= 5:
+        return "Maximum five concurrent autonomous projects"
+    return None
+
+
 def _within(value: str, parent: str):
     child, base = PurePosixPath(value), PurePosixPath(parent)
     return child == base or base in child.parents

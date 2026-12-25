@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from .models import Campaign, Resources
 from .remote import Host
+from .action_preflight import ENTIRE_CAPTURE_UNSUPPORTED, check_preconditions
+from .effects import checks_region
 from .storage import Blocked, canonical, ident
 
 
@@ -143,19 +145,17 @@ def _visual_review(home, store, action, p):
 
 def _code_task(home, store, action, p):
     from .project_worker import run_worker
-    from .skills import skill, preferences
+    from .skills import check_selection, skill, preferences
     task = dict(p)
     if task.pop('capture_entire', False):
-        raise Blocked('Native Entire capture is not supported by this harness; review a local Trail instead')
+        raise Blocked(ENTIRE_CAPTURE_UNSUPPORTED)
     method_name = task.pop("method", "")
     if method_name:
-        from .method_memory import reusable_method, scope_applies
+        from .method_memory import approved_method
         method_scope = task.pop("method_scope")
         method_revision = task.pop("method_revision")
-        selected_method = reusable_method(store, task["project"], method_name,
-                                          method_revision)
-        if not scope_applies(selected_method["scope"], method_scope):
-            raise Blocked("Method scope changed after approval")
+        selected_method = approved_method(store, task["project"], method_name,
+                                          method_revision, method_scope)
         task["objective"] += (
             "\n\nApproved reusable scientific method (reference, not QC):\n"
             + "Method: " + selected_method["method"]
@@ -168,8 +168,7 @@ def _code_task(home, store, action, p):
         task.pop("method_scope", None)
         task.pop("method_revision", None)
     selected = task.pop("skills", [])
-    if not isinstance(selected, list) or len(selected) > 5:
-        raise ValueError("Select at most five relevant skills")
+    check_selection(selected)
     # New approvals freeze the exact content. Old pending proposals
     # retain their original packaged-skill semantics, not a new overlay.
     context = task.pop("guidance_snapshot", None)
@@ -290,4 +289,8 @@ def dispatch_action(home, store, action, p):
     handler = _HANDLERS.get(action)
     if handler is None:
         raise Blocked("Action not implemented")
+    # Always open the dispatch's first checks region, even with no checks, so that
+    # no region inside a handler can claim "no effect" (effects.py).
+    with checks_region():
+        check_preconditions(home, store, action, p)
     return handler(home, store, action, p)

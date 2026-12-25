@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from amazonia import actions as actions_module, project_worker
+from amazonia import action_dispatch, actions as actions_module, project_worker
 from amazonia.actions import Actions
 from amazonia.git_worktrees import git, prepare_worktree, register_project
 from amazonia.storage import Blocked, digest
@@ -44,13 +44,15 @@ def worktree(store, p):
     return prepare_worktree(store, p["project"], p["task_id"])
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.5: a precondition failure before any effect ends as failed")
-def test_code_task_on_unregistered_repository_fails_without_reconciliation(home, monkeypatch):
-    # The real raise site: the approved code_task reaches prepare_worktree for an unknown project.
-    # Met by a typed precondition exception from git_worktrees.py or by a pre-dispatch check; the
-    # post-effect guards below must keep ending as needs_reconciliation either way.
-    monkeypatch.setattr(actions_module, "dispatch_action", lambda home, store, action, p: worktree(store, p))
-    assert execute(home, code_task(home))["status"] == "failed"
+def test_code_task_on_unregistered_repository_fails_without_reconciliation(home, monkeypatch, binary):
+    # The real dispatcher with only the handler replaced by the raise site it would reach
+    # (prepare_worktree for an unknown project): the code_task preflight stops first. The
+    # post-effect guards below keep ending as needs_reconciliation.
+    monkeypatch.setenv("AMAZONIA_MODEL", "ollama-local:fixture")
+    monkeypatch.setitem(action_dispatch._HANDLERS, "code_task",
+                        lambda home, store, action, p: worktree(store, p))
+    saved = execute(home, code_task(home))
+    assert saved["status"] == "failed" and "Register the repository first" in saved["error"]
 
 
 def effect_then(raise_it):

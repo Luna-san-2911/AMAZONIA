@@ -17,7 +17,7 @@ from . import __version__, PROTOCOL
 from .models import Resources
 from .process import run
 from .slurm import job_id
-from .storage import Blocked, canonical, ident
+from .storage import Blocked, canonical, ident, mark_effect
 
 
 def absolute_posix(value: str) -> str:
@@ -86,6 +86,7 @@ class Remote:
         return ssh(self.host, argv, data, timeout=timeout, runner=self.runner)
 
     def request(self, operation: str, **payload):
+        mark_effect()
         request = {"protocol": PROTOCOL, "operation": operation, "payload": payload}
         if len(canonical(request)) > 500_000:
             raise Blocked("Remote request exceeds size limit")

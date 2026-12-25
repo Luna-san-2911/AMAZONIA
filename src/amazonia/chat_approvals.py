@@ -63,6 +63,12 @@ def _execute(rec, selection, session, actions, terminal):
             result = actions.execute(selection, session, rec["fingerprint"])
     except Exception:
         receipt = actions.receipt(selection, session)
+        if receipt["status"] == "failed":
+            terminal.line("Action failed before any effect; nothing was executed", style="bold yellow")
+            terminal.json(render(receipt))
+            return (f"Approved proposal {selection} failed before any effect, so nothing was executed. "
+                    "Read its action_history result. Correct the reported precondition and "
+                    "propose a new action only if it is still needed.")
         if receipt["status"] != "needs_reconciliation":
             raise
         terminal.line("Action needs reconciliation", style="bold yellow")

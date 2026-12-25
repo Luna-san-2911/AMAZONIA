@@ -10,6 +10,7 @@ import time
 import uuid
 from .outcomes import assess, record as outcome_record
 from .task_runtime import advance, task_state
+from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
 from .models import Campaign, Resources
@@ -286,7 +287,7 @@ class Actions:
             rec["status"] = "executing"
             rec["started_at"] = time.time()
             self.store.put("proposals", key, rec)
-        return self._finish(rec)
+        return self._finish(rec, fresh=True)
 
     def resume_code(self, key, session):
         """Resume only a committed pre-test boundary or recover a lost result."""
@@ -313,11 +314,18 @@ class Actions:
             return self.receipt(key, session)["result"]
         return self._finish(rec)
 
-    def _finish(self, rec):
+    def _finish(self, rec, *, fresh=False):
         key = rec["id"]
+        ledger = None
         try:
-            result = self._dispatch(rec["action"], rec["parameters"])
+            with effect_ledger() as ledger:
+                result = self._dispatch(rec["action"], rec["parameters"])
         except Exception as exc:
+            # Only a fresh run can prove that nothing happened: a resumed one may
+            # follow effects of its earlier attempt.
+            if fresh and no_effect(ledger, exc):
+                self._failed(rec, exc)
+                raise
             # This includes interrupted SSH, push, or scheduler outcomes.
             # Preserve the intent instead of automatically replaying an effect.
             if rec.get("task"):
@@ -353,6 +361,18 @@ class Actions:
         except Exception as memory_exc:
             self._memory_warning(rec, memory_exc)
         return result
+
+    def _failed(self, rec, exc):
+        """Terminal: a read-only precondition failed before the first effect; nothing ran."""
+        if rec.get("task"):
+            advance(rec["task"], "blocked")
+        rec["status"] = "failed"
+        rec["error"] = "failed before any effect: " + str(exc)[:2000]
+        rec["verification"] = assess(rec, error=exc, no_effect=True)
+        rec["failed_at"] = time.time()
+        self.store.put("proposals", rec["id"], rec)
+        from .telemetry import report_event
+        report_event(self.store, "action_outcome", rec["id"], status="failed")
 
     def _memory_warning(self, proposal, exc):
         """Persist a sanitized repair signal without changing action success."""

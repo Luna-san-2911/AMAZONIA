@@ -123,14 +123,26 @@ def chromium_path():
     return None
 
 
-def run_browser(store, contract):
+def browser_runtime():
+    """Import the optional browser runtime without starting it (also run in preflight)."""
     try:
         from playwright.sync_api import sync_playwright, Error
     except ImportError as exc:
         raise Blocked("Install the browser extra and Chromium for browser checks") from exc
+    return sync_playwright, Error
+
+
+def approved_files(store, contract):
+    """Read the approved files and require their approved hashes (also run in preflight)."""
     files = _assets(store, contract["project"], contract["files"], contract.get("worktree"))
     if {k: sha256(v).hexdigest() for k, v in files.items()} != contract["hashes"]:
         raise Blocked("Approved browser files changed. Review a new proposal")
+    return files
+
+
+def run_browser(store, contract):
+    sync_playwright, Error = browser_runtime()
+    files = approved_files(store, contract)
     assets = {_ORIGIN + quote(k): (_TYPES[Path(k).suffix.lower()], v) for k, v in files.items()}
     root = store.root / "browser_checks" / uuid4().hex
     root.mkdir(parents=True)

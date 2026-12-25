@@ -55,10 +55,18 @@ def preferences(store: Store):
         "formats": ["pdf", "png"]})
 
 
+VISUAL_PREFERENCES = frozenset({"categorical_palette", "sequential_palette", "r_theme", "formats",
+                                "palette_policy", "quantitative_plots"})
+
+
+def check_selection(selected):
+    """At most five packaged skills per coding task (also run in preflight)."""
+    if not isinstance(selected, list) or len(selected) > 5:
+        raise ValueError("Select at most five relevant skills")
+
+
 def set_preferences(store: Store, values: dict):
-    allowed = {"categorical_palette", "sequential_palette", "r_theme", "formats",
-               "palette_policy", "quantitative_plots"}
-    if not set(values) <= allowed:
+    if not set(values) <= VISUAL_PREFERENCES:
         raise ValueError("Unknown visualization preference")
     rec = {**preferences(store), **values}
     store.put("preferences", "visualization", rec)

@@ -7,6 +7,7 @@ database is shared between hosts. Locks are never stolen automatically.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -19,6 +20,25 @@ from typing import Iterator
 
 class Blocked(RuntimeError):
     """An operation cannot safely proceed."""
+
+
+class PreconditionFailed(Blocked):
+    """A read-only check failed before the approved dispatch had any effect.
+
+    Actions honours the no-effect claim only inside the first preflight region of a
+    fresh dispatch with no marked effect (effects.py). Anywhere else it is a Blocked.
+    """
+
+
+# The effect ledger of the approved dispatch running in this context, if any.
+EFFECT_LEDGER = contextvars.ContextVar("amazonia_effect_ledger", default=None)
+
+
+def mark_effect() -> None:
+    """Record a possible effect: a durable write, a subprocess or a Remote request."""
+    ledger = EFFECT_LEDGER.get()
+    if ledger is not None:
+        ledger.effects += 1
 
 
 def ident(value: str) -> str:
@@ -55,6 +75,7 @@ def fsync_dir(path: Path) -> None:
 
 
 def atomic_bytes(path: Path, value: bytes) -> None:
+    mark_effect()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, name = tempfile.mkstemp(prefix=".write-", dir=path.parent)
     try:
