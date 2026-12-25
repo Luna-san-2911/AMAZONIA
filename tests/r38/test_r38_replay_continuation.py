@@ -9,7 +9,7 @@ import urllib.request
 
 import pytest
 
-from amazonia import turn_queue
+from amazonia import covered_routes, turn_queue
 from amazonia.action_dispatch import ACTIONS
 from amazonia.actions import Actions
 from amazonia.core_tools import create_tools
@@ -75,16 +75,14 @@ def test_continuation_slice_refuses_unsafe_tools(tmp_path, binary):
     assert outcomes == {"propose": True} and proposed == []
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.7: continuation slices may call every replay-safe read")
 def test_continuation_slice_allows_every_replay_safe_read(tmp_path, binary):
     outcomes = resume_slice_calling(tmp_path, [software_context], ["software_context"])
     assert outcomes == {"software_context": False}
 
 
 def declare_covered(home, model, *, steps, hours):
-    """The terminal-only declaration this corpus assumes P1.7 adds; adapt here if the API differs."""
-    home.store.put("runtime", "covered_routes", {"routes": {model: {
-        "declared_from": "terminal", "max_steps": steps, "max_hours": hours}}})
+    """The terminal-only declaration P1.7 adds (`amazonia covered-route declare` after confirmation)."""
+    covered_routes.declare(home.store, model, max_steps=steps, max_hours=hours)
 
 
 def seed(home, session, model):
@@ -95,7 +93,6 @@ def seed(home, session, model):
 REMOTE_ROUTE = "ollama-cloud:gemma4:31b"
 
 
-@pytest.mark.xfail(strict=True, reason="R38 P1.7: the queue accepts an operator-declared covered route")
 def test_queue_accepts_a_declared_route_and_rechecks_it_each_tick(home, monkeypatch):
     seed(home, "queue", REMOTE_ROUTE)
     declare_covered(home, REMOTE_ROUTE, steps=20, hours=2)
@@ -103,13 +100,12 @@ def test_queue_accepts_a_declared_route_and_rechecks_it_each_tick(home, monkeypa
         "status": "paused", "checkpoint": turn_queue._checkpoint(home.store, session)})
     assert turn_queue.operate(home, "queue", "enqueue", steps=10, seconds=300, hours=1)["status"] == "queued"
     assert turn_queue.operate(home, "queue", "tick")["reason"] == "slice_paused_at_safe_boundary"
-    home.store.put("runtime", "covered_routes", {"routes": {}})
+    covered_routes.revoke(home.store, REMOTE_ROUTE)
     assert turn_queue.operate(home, "queue", "tick")["status"] == "blocked"
 
 
 @pytest.mark.parametrize("steps,hours", [(50, 1), (10, 5)], ids=["over-step-cap", "over-hour-cap"])
 def test_queue_refuses_limits_beyond_the_declared_caps(home, steps, hours):
-    # Holds today only because no route can be declared; it becomes meaningful once P1.7 lands.
     seed(home, "over", REMOTE_ROUTE)
     declare_covered(home, REMOTE_ROUTE, steps=20, hours=2)
     with pytest.raises((Blocked, ValueError)):
@@ -135,6 +131,7 @@ def test_model_surface_cannot_declare_a_covered_route(home):
         with pytest.raises(ValueError):
             propose(action, {"model": REMOTE_ROUTE, "steps": 10, "hours": 1})
     assert home.store.get("runtime", "covered_routes") is None
+    assert home.store.get(covered_routes.TABLE, covered_routes.KEY) is None
 
 
 def test_binding_change_on_an_inflight_checkpoint_blocks_without_replay(tmp_path, binary):

@@ -88,7 +88,15 @@ def parse():
     autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy")
     autonomy.add_argument("operation", choices=["show", "grant", "revoke"])
     autonomy.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    queue = sub.add_parser("turn-queue", help="Supervise a bounded local continuation")
+    covered = sub.add_parser("covered-route", help="Show, declare or revoke a paid route for unattended queue slices")
+    covered.add_argument("operation", choices=["show", "declare", "revoke"])
+    covered.add_argument("model", nargs="?", default="", help="Model selection, e.g. ollama-cloud:gemma4:31b, or an ID from show")
+    covered.add_argument("--all", action="store_true", help="Revoke every declared route")
+    covered.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    covered.add_argument("--max-steps", type=int, help="Most steps one queued session may use (1-10000)")
+    covered.add_argument("--max-hours", type=int, help="Most hours one queued session may use (1-24)")
+    covered.add_argument("--yes", action="store_true", help="Confirm without a prompt (scripts only)")
+    queue = sub.add_parser("turn-queue", help="Supervise a bounded continuation on a local or covered route")
     queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
     queue.add_argument("session")
     queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -247,6 +255,9 @@ def main():
                 workspace.set_workspace(store, args.operation == "grant")
             print(json.dumps(workspace.status(store), indent=2))
             return 0
+        if args.command == "covered-route":
+            from .covered_routes import cli as covered_route
+            return covered_route(args)
         if args.command == "turn-queue":
             from .turn_queue import cli
             return cli(args)

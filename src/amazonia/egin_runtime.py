@@ -43,12 +43,20 @@ def _turn_guidance(selection, steps):
     return text if steps <= 3 else text.splitlines()[0]
 
 
+def endpoint_url(selection):
+    """The provider base URL a selection sends inference to; reads no credential."""
+    provider, _ = parse_model(selection)
+    if provider == "byok":
+        from .providers import byok_route
+        return byok_route(selection).base_url
+    return {"ollama-cloud": CLOUD_URL + "/v1", "ollama-local": LOCAL_URL + "/v1",
+            "openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}[provider]
+
+
 def model_settings(selection):
     """Return non-secret settings and a separate process-only credential map."""
     provider, model = parse_model(selection)
     from .providers import byok_route, credential_name, credential_scope
-    endpoints = {"ollama-cloud": CLOUD_URL + "/v1", "ollama-local": LOCAL_URL + "/v1",
-                 "openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
     scope = credential_scope(selection)
     credential = "ollama-local" if provider == "ollama-local" else read_credential(scope)
     if not credential:
@@ -64,7 +72,7 @@ def model_settings(selection):
                         else "anthropic", base_url=route.base_url)
     else:
         settings.update(model=model, provider="anthropic" if provider == "anthropic" else "openai",
-                        base_url=endpoints[provider])
+                        base_url=endpoint_url(selection))
     return settings, {"AMAZONIA_EGIN_MODEL_KEY": credential}
 
 
@@ -175,9 +183,11 @@ class EginSession:
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
         marker = DispatchMarker(self)
+        # A continuation slice may call exactly the capabilities flagged replay-safe reads.
         caps = Capabilities(self.functions, progress=progress,
                             before_unsafe=marker if self.local_session else None,
-                            allowed_calls={"action_history", "action_schema", "skill_library"}
+                            allowed_calls={fn.__name__ for fn in self.functions
+                                           if getattr(fn, "replay_safe_read", False)}
                             if resume_slice else None)
         caps.receipt = self._tool_receipt
         window = limits(self.store, self.selection, settings, caps.specs)
