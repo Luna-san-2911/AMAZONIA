@@ -77,7 +77,7 @@ def start_turn(owner, state, message, *, timeout, max_steps, steering_id, guidan
     return message
 
 
-def prepare_task(owner, state, message, *, timeout, max_steps, window):
+def prepare_task(owner, state, message, *, timeout, max_steps, window, observe=None):
     """Start the task record of a new turn; return its first prepared step payload, or None."""
     if message is None and "task" in state:
         return None
@@ -85,6 +85,6 @@ def prepare_task(owner, state, message, *, timeout, max_steps, window):
                                constraints={"max_steps": max_steps, "timeout": timeout},
                                criteria=["reply"])
     # Reject an oversized new request before replacing the last resumable state.
-    prepared = prepare_step(owner.store, owner.session, state, window, owner.instructions)
+    prepared = prepare_step(owner.store, owner.session, state, window, owner.instructions, observe=observe)
     owner.store.put("egin_sessions", owner.session, state)
     return prepared

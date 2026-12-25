@@ -100,20 +100,44 @@ def step_environment(credentials, url, token):
     return env
 
 
-def _stopped(owner, state, caps, exc, read_only_dispatches):
-    """Record a stopped step that dispatched no unsafe capability as a recovery."""
-    reason = "process_timeout" if isinstance(exc, ProcessTimeout) else str(exc)
-    advance(caps.task, "recovering")
-    state.update(inflight=False, remaining=state["remaining"] - 1,
-                 last_recovery={"reason": reason, "read_only_dispatches": read_only_dispatches})
-    state.pop("local_inflight_step", None)
-    owner.store.put("egin_sessions", owner.session, state)
+def _stopped(owner, state, caps, reason, read_only_dispatches, log, **record):
+    """Record a stopped step that dispatched no unsafe capability as a recovery, then log it."""
+    try:
+        advance(caps.task, "recovering")
+        state.update(inflight=False, remaining=state["remaining"] - 1,
+                     last_recovery={"reason": reason, "read_only_dispatches": read_only_dispatches})
+        state.pop("local_inflight_step", None)
+        owner.store.put("egin_sessions", owner.session, state)
+    except Exception as exc:
+        log.finish("failed", reason=type(exc).__name__, **record)
+        raise
+    log.finish("stopped", reason=reason, **record)
     report_event(owner.store, "recovery", owner.session, status=reason)
 
 
+def _commit(owner, state, result, log):
+    """Save a step Egin completed; a completion AMAZONIA rejects is logged as failed and re-raised."""
+    try:
+        answer = finish_turn(state, result)
+        state.update(messages=result["messages"], stats=result["stats"],
+                     events=state["events"] + result["events"],
+                     status=result["status"], inflight=False,
+                     remaining=state["remaining"] - 1, pending_message=None)
+        state.pop("local_inflight_step", None)
+        owner.store.put("egin_sessions", owner.session, state)
+    except Exception as exc:
+        log.finish("failed", result=result, reason=type(exc).__name__)
+        raise
+    log.finish(state["status"], result=result)
+    return answer
+
+
 def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
-              prepared, progress, marker, baseline_stats):
-    """Run bounded steps; return the reply when done, or None when the budget is spent."""
+              prepared, progress, marker, baseline_stats, log):
+    """Run bounded steps; return the reply when done, or None when the budget is spent.
+
+    `log` records each step after its checkpoint write; it never fails the turn.
+    """
     retried = False
     model_calls = 0
     while state["remaining"] > 0:
@@ -122,7 +146,8 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             break
         if getattr(owner, "cancelled", None) and owner.cancelled():
             raise Blocked("Investigation cancelled before the next model step")
-        payload = prepared or prepare_step(owner.store, owner.session, state, window, owner.instructions)
+        payload = prepared or prepare_step(owner.store, owner.session, state, window, owner.instructions,
+                                           observe=log.context)
         prepared = None
         # Save the intent before any model call or trusted callback.
         state["inflight"] = True
@@ -132,9 +157,11 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             marker.step_id = uuid.uuid4().hex
             state["local_inflight_step"] = marker.step_id
         owner.store.put("egin_sessions", owner.session, state)
+        log.begin(state, payload)
         calls_before, unsafe_before = caps.dispatch_counts
         model_calls += 1
         notify_progress(progress, "model_waiting")
+        response = None
         try:
             response = owner.runner([str(binary), "step", str(directory)],
                                     cwd=directory, env=env,
@@ -146,9 +173,14 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             # inferring anything from the number of trusted callbacks.
             connection.close()
             calls_after, unsafe_after = caps.dispatch_counts
-            if unsafe_after != unsafe_before:
+            reason = "process_timeout" if isinstance(exc, ProcessTimeout) else str(exc)
+            unsafe = unsafe_after - unsafe_before
+            dispatches = (calls_after - calls_before - unsafe, unsafe)
+            if unsafe:
+                log.finish("stopped_unreconciled", response=response, reason=reason, dispatches=dispatches)
                 raise Blocked("Egin stopped after a capability dispatch; reconcile the interrupted step") from exc
-            _stopped(owner, state, caps, exc, calls_after - calls_before)
+            _stopped(owner, state, caps, reason, calls_after - calls_before, log,
+                     response=response, dispatches=dispatches)
             if retried or not state["remaining"] or state["expires"] - time.time() < 2:
                 suffix = ". Use /resume-turn to continue" if owner.home_chat else ""
                 raise Blocked("Egin stopped without an uncertain effect; safe checkpoint preserved" + suffix) from exc
@@ -157,13 +189,11 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             url, token = connection.enter_context(bridge(caps))
             env.update(AMAZONIA_EGIN_BRIDGE_TOKEN=token, AMAZONIA_EGIN_BRIDGE_URL=url)
             continue
-        answer = finish_turn(state, result)
-        state.update(messages=result["messages"], stats=result["stats"],
-                     events=state["events"] + result["events"],
-                     status=result["status"], inflight=False,
-                     remaining=state["remaining"] - 1, pending_message=None)
-        state.pop("local_inflight_step", None)
-        owner.store.put("egin_sessions", owner.session, state)
+        except Exception as exc:
+            # The in-flight checkpoint stays as written; only the log learns how the step ended.
+            log.finish("failed", response=response, reason=type(exc).__name__)
+            raise
+        answer = _commit(owner, state, result, log)
         if state["status"] == "running" and owner.local_session and owner.home_chat and owner.review_steering:
             owner._steer(state)
         if state["status"] == "done":

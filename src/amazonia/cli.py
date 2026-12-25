@@ -56,6 +56,11 @@ def parse():
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
+    trace = sub.add_parser("trace", help="Show per-step timing, tokens, tool errors and context, read-only")
+    trace.add_argument("session", help="Home session ID or Egin checkpoint ID (see amazonia sessions)")
+    trace.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    trace.add_argument("--json", action="store_true", help="Print the full report as JSON")
+    trace.add_argument("--last", type=int, default=None, help="Show only the newest N steps")
     hub = sub.add_parser("hub", help="Serve the local Home supervision interface")
     hub.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     hub.add_argument("--port", type=int, default=0, help="Loopback port (default: select an available port)")
@@ -190,6 +195,17 @@ def _internal_command(args):
         return 0 if state in {"technical_complete", "paused"} else 1
 
 
+def _inspect(args):
+    """Read-only local inspection: sessions and per-step traces."""
+    if args.command == "trace":
+        from .trace import trace_command
+        print(trace_command(args.state, args.session, as_json=args.json, last=args.last))
+    else:
+        from .session_registry import list_sessions
+        print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
+    return 0
+
+
 def main():
     args = parse()
     try:
@@ -208,10 +224,8 @@ def main():
             if not 0 <= args.port <= 65535:
                 raise ValueError("Choose a port between 0 and 65535")
             return serve(Store(args.state), args.port)
-        if args.command == "sessions":
-            from .session_registry import list_sessions
-            print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
-            return 0
+        if args.command in {"sessions", "trace"}:
+            return _inspect(args)
         if args.command == "cancel-investigation":
             from .investigation_plan import cancel
             print(json.dumps(cancel(Store(args.state), args.session, args.proposal)))

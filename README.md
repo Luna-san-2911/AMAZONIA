@@ -86,6 +86,7 @@ amazonia chat --session blueberry
 |---|---|
 | `amazonia chat --new-session` | Start an independent conversation |
 | `amazonia sessions` | List conversations without calling a model |
+| `amazonia trace <session>` | Per-step time, tokens, tool error codes and context, read-only |
 | `amazonia hub` | Browser view of chats, approvals, diffs and findings |
 | `amazonia projects --refresh` | Refresh authorized Remote projects |
 | `amazonia autonomy show` | Show what the agent may do without asking |

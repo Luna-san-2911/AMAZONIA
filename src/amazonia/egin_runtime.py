@@ -22,6 +22,7 @@ from .egin_checkpoint import new_checkpoint, prepare_task, recover_local_step, r
 from .egin_step import DispatchMarker, run_steps, step_environment, turn_metrics
 # Re-exported: step mechanics moved to egin_step; existing imports keep working.
 from .egin_step import _usage_deltas  # noqa: F401  (tests/test_learning.py imports it here)
+from .step_log import StepLog
 from .task_runtime import advance
 from .telemetry import report_event
 from .skill_assets import AGENT
@@ -201,7 +202,9 @@ class EginSession:
                 message = start_turn(self, state, message, timeout=timeout, max_steps=max_steps,
                                      steering_id=steering_id,
                                      guidance=lambda: _turn_guidance(self.selection, max_steps))
-            prepared = prepare_task(self, state, message, timeout=timeout, max_steps=max_steps, window=window)
+            log = StepLog(self.store, self.session, tools=caps.functions)
+            prepared = prepare_task(self, state, message, timeout=timeout, max_steps=max_steps, window=window,
+                                    observe=log.context)
             caps.task = state["task"]
             with ExitStack() as connection, tempfile.TemporaryDirectory(prefix="amazonia-egin-") as tmp:
                 url, token = connection.enter_context(bridge(caps))
@@ -210,7 +213,7 @@ class EginSession:
                 reply = run_steps(self, state, caps, connection=connection, directory=directory,
                                   binary=binary, env=step_environment(credentials, url, token),
                                   window=window, prepared=prepared, progress=progress,
-                                  marker=marker, baseline_stats=baseline_stats)
+                                  marker=marker, baseline_stats=baseline_stats, log=log)
                 if reply is not None:
                     return reply
             suffix = ". Type /resume to grant another bounded continuation" if self.home_chat else ""

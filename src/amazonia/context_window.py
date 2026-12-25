@@ -130,10 +130,11 @@ def _compact(store, session, state, budget):
     return len(observations) - len(summary["observations"])
 
 
-def prepare_step(store, session, state, window, instructions):
+def prepare_step(store, session, state, window, instructions, observe=None):
+    """Return the next step input; `observe` (a dict) receives the context sizes, nothing else."""
     limit, budget = window
     pending = state.get("pending_message") or ""
-    used = len(canonical(state["messages"]))
+    used, before = len(canonical(state["messages"])), len(state["messages"])
     overhead = len(canonical(pending)) + (0 if state["messages"] else len(instructions.encode()))
     available = budget - overhead
     previous = state.get("context_usage", {})
@@ -144,6 +145,9 @@ def prepare_step(store, session, state, window, instructions):
     if compacted:
         dropped = _compact(store, session, state, available)
     size = len(canonical(state["messages"])) + overhead
+    if observe is not None:
+        observe.update(compacted=compacted, messages_before=before, messages_after=len(state["messages"]),
+                       bytes_before=used, bytes_after=size - overhead, omitted_observations=dropped)
     state["context_usage"] = {"limit_tokens": limit, "input_budget_bytes": budget, "bytes": size,
                               "utilization_pct": round(size * 100 / budget, 1),
                               "compactions": previous.get("compactions", 0) + int(compacted),

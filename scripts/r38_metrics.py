@@ -12,9 +12,10 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
+from amazonia.step_log import OPAQUE, error_code  # one classifier for metrics, step log and trace
+
 DEFAULT_ROOTS = (Path.home() / ".amazonia", Path.home() / "AMAZONIA-bench")
 GENERIC = "Check required fields, types and bounds"
-OPAQUE = re.compile(r"error:?\s*Capability failed: [A-Za-z_][\w.]*")
 SAFE_NAME = re.compile(r"[\w.:\-]{1,80}")
 NUDGES = frozenset({"egin_leak_nudge", "egin_empty_nudge", "egin_jobs_nudge", "egin_output_nudge",
                     "egin_check_in", "egin_wrap_up", "egin_test_guard", "egin_deps_guard",
@@ -67,18 +68,6 @@ def items(data, key):
 def mapping(data, key):
     value = data.get(key)
     return value if isinstance(value, dict) else {}
-
-
-def error_code(output):
-    """Classify a tool error by its structured code, else as opaque or unparsed."""
-    try:
-        data = json.loads(output.split(":", 1)[1])
-    except (IndexError, ValueError):
-        data = None
-    if not isinstance(data, dict):
-        return "opaque" if OPAQUE.fullmatch(output.strip()) else "unparsed"
-    error = data.get("error")
-    return safe_name((error if isinstance(error, dict) else data).get("code"), "unparsed")
 
 
 def tool_metrics(events):

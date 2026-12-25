@@ -5,6 +5,12 @@ import re
 from .storage import Blocked, ident
 
 MAX_ALLOWED = 64
+# Every code a ToolError can carry; logs and traces keep only these (tests/test_trace.py checks).
+CODES = frozenset({
+    "CALL_BUDGET_EXHAUSTED", "DISCOVERY_PENDING", "EDIT_TARGET_AMBIGUOUS", "INVALID_ARGUMENTS",
+    "INVALID_PATCH_SYNTAX", "IO_ERROR", "NO_PROGRESS", "OPERATION_BLOCKED", "PATH_NOT_FOUND",
+    "PERMISSION_DENIED", "PROTECTED_INPUT", "TERMINAL_REQUIRED", "TOOL_NOT_AUTHORIZED",
+    "TRANSPORT_INTERRUPTED", "UNKNOWN_HOST", "UNKNOWN_PROPOSAL"})
 _TOKENS = re.compile(r"[a-z0-9]+")
 
 
