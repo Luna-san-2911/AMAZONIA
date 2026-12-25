@@ -99,10 +99,10 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - (c) Filter `egin_*` user-role messages out of the anchors.
   - Accept: a scripted 200-step mock session keeps every user request and the current
     chain.
-- [~] P1.5 Precondition failures. Add a typed "precondition failed, no effect" exception
+- [x] P1.5 (51606e5) Precondition failures. Add a typed "precondition failed, no effect" exception
   that ends as `failed`, not `needs_reconciliation`. Audit every raise site so that
   anything after a possible effect still reconciles.
-- [ ] P1.6 Readable outputs: ISO time plus age, and summarized activity with the raw
+- [~] P1.6 Readable outputs: ISO time plus age, and summarized activity with the raw
   records on request.
 - [ ] P1.7 Continuation:
   - Widen continuation slices to all replay-safe reads.

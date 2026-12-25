@@ -242,3 +242,33 @@ finished, all identity flags ok, no mixed inputs. Valid submissions / runs, pair
 - Open: no in-place command to abandon a turn blocked by context size (P4.3/P3.5);
   `anthropic_content` thinking blocks are not stripped; the 50%/60% targets are for P2.2 to tune;
   a future Egin note template must be added to the openings list.
+
+## P1.5 Precondition failures end as failed (51606e5)
+
+- New `PreconditionFailed(Blocked)` (`storage.py`), effect ledger (`effects.py`, ContextVar) and
+  read-only checks (`action_preflight.py`). `dispatch_action` opens one checks region before
+  any handler. A proposal ends `failed` ("failed before any effect: ...", next step: correct
+  it and propose a new action) only when that exact exception escapes the first region of a
+  fresh `execute()` with no effect marked. Every later raise, any marked effect (Store writes,
+  `process.run`, `Remote.request`) and any resume still reconcile. `failed` is terminal:
+  execute, reject, resume_code, resume_investigation and cancel refuse it.
+- Audit: about 25 action families moved local read-only refusals into preflight (unknown host,
+  unregistered project, fingerprint/contract mismatches, missing files, invalid policies, the
+  Egin binary and model selection for code_task). Remote checks, the Docker probe, coding
+  budget, reasoning slot and `run_worker` parameter errors stay in the effect phase. Shared
+  predicates (`campaign_conflict`, `authorization_conflict`, `approved_method`,
+  `check_selection`, `check_test_request`, `browser_runtime`, `configured_model`, ...) keep
+  both phases aligned; effect-phase text and lock scope unchanged.
+- `tests/r38/test_r38_preflight_readonly.py` runs every check on a passing and a failing
+  parameter set under an audit hook (write-mode open, mkdir/rename/replace/remove, Popen,
+  socket, sqlite, urllib). Corrupt JSON or text in a record reconciles (lead fix).
+- Binding, schemas, fingerprints, prompts and `REPORTING_GUIDANCE` unchanged (pin test passes).
+- Gates: 878 passed, 66 skipped, 3 xfailed; native 254 passed; architecture, CI ruff,
+  compileall clean.
+- Reviews: round 1 CHANGES REQUIRED (med: read-only property not enforced); round 2 APPROVE
+  (lows; the lead fixed corrupt-record handling and three overstated docstrings).
+- Open (low): audit-hook list lacks utime/putenv/exec/spawn/flock/winreg and thread starts;
+  some check branches are not exercised under the hook (method passing, explicit model,
+  submit with depends_on/qc_plan, browser with worktree, record_method validation proposal);
+  `Remote._ssh` session commands are not marked; Egin binary hashed twice per code_task.
+- Phase 3 (binding-breaking): add `failed` to `REPORTING_GUIDANCE` in `task_runtime.py`.
