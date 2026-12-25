@@ -91,7 +91,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - Accept: corpus green; generic-error rate near 0 on replay.
 - [x] P1.3 (57af37f) `amazonia trace <session>` and per-step telemetry: time, prompt, cached and
   reasoning tokens, tool, error code, elision and compaction, 429 and 5xx counts. Read-only.
-- [ ] P1.4 Context:
+- [x] P1.4 (2b1ebce) Context:
   - (a) Strip `reasoning_content` from assistant messages before the last real user
     message, in `prepare_step`. Never inside the current tool chain.
   - (b) Progressive compaction: drop the oldest exchanges within a turn in chunks. Never
@@ -99,7 +99,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - (c) Filter `egin_*` user-role messages out of the anchors.
   - Accept: a scripted 200-step mock session keeps every user request and the current
     chain.
-- [ ] P1.5 Precondition failures. Add a typed "precondition failed, no effect" exception
+- [~] P1.5 Precondition failures. Add a typed "precondition failed, no effect" exception
   that ends as `failed`, not `needs_reconciliation`. Audit every raise site so that
   anything after a possible effect still reconciles.
 - [ ] P1.6 Readable outputs: ISO time plus age, and summarized activity with the raw
