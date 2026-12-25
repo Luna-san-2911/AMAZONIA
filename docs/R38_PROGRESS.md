@@ -272,3 +272,27 @@ finished, all identity flags ok, no mixed inputs. Valid submissions / runs, pair
   submit with depends_on/qc_plan, browser with worktree, record_method validation proposal);
   `Remote._ssh` session commands are not marked; Egin binary hashed twice per code_task.
 - Phase 3 (binding-breaking): add `failed` to `REPORTING_GUIDANCE` in `task_runtime.py`.
+
+## P1.6 Readable outputs (15bf1f3)
+
+- New `readable_outputs.py`. A `@presented` decorator on inspect_status, action_history,
+  read_context, software_context and review_science shows `*_at`, next/last_review, expires and
+  deadline epochs (>= 2000-01-01) as ISO UTC plus a sibling `*_age` ("2h ago"), with a
+  top-level `as_of`. Stored records, fingerprints and the telemetry chain are unchanged.
+- Activity defaults to a bounded summary: counts by kind and status, subjects, totals only for
+  real counters (calls, tokens, wall seconds), latest/max for snapshots (context_*, *_pct,
+  running totals), the newest 10 rows, and an explicit truncation note.
+  `inspect_status(scope="activity", key="raw")` returns the old full records; any other key is
+  an INVALID_ARGUMENTS error (no recorded call passed one).
+- Size (real metric set): 30 events 2,889 bytes by default vs 16,429 raw; 3 events 813 vs
+  1,860.
+- Binding: specs, descriptions, signatures and replay-safe flags identical to HEAD
+  (reviewer diffed the generated specs; pin test passes).
+- Gates: 922 passed + 1 loopback-socket flake in tests/test_hub.py (passed 3/3 on rerun), 66
+  skipped, 2 xfailed; native 299 passed; architecture, CI ruff, compileall clean.
+- Review: CHANGES REQUIRED (med: snapshot metrics were summed, e.g. 30,000,000 context-limit
+  tokens); fixed with an explicit counter allow-list and a test on the real turn_metrics key
+  set; the lead moved `attempts` (a running count) to latest/max.
+- Open: `read_context brief` still embeds an epoch in text rendered by project_memory (also
+  stored in the vault); `key='raw'` is discoverable only from the summary text until the
+  descriptions can change (phase 3).

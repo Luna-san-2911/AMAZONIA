@@ -102,9 +102,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [x] P1.5 (51606e5) Precondition failures. Add a typed "precondition failed, no effect" exception
   that ends as `failed`, not `needs_reconciliation`. Audit every raise site so that
   anything after a possible effect still reconciles.
-- [~] P1.6 Readable outputs: ISO time plus age, and summarized activity with the raw
+- [x] P1.6 (15bf1f3) Readable outputs: ISO time plus age, and summarized activity with the raw
   records on request.
-- [ ] P1.7 Continuation:
+- [~] P1.7 Continuation:
   - Widen continuation slices to all replay-safe reads.
   - The queue accepts a route the operator declares covered from the terminal, with step
     and time caps. The model can never declare it.
