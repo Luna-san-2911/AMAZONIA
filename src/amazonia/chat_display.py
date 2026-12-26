@@ -49,5 +49,8 @@ def _display_turn(home, session, reply, memory_receipt, actions, terminal):
         print("AMAZONIA: memory-context receipt pending reconciliation.")
     if reply.get("task", {}).get("phase") == "blocked":
         terminal.line("The last tool failed. Check /work before relying on this answer.", style="yellow")
+    if reply.get("task", {}).get("reply_after_failed_execution"):
+        terminal.line("Note: the last execution in this turn failed; the reply may overstate success.",
+                      style="yellow")
     terminal.reply(reply["text"])
     _display_proposals(terminal, actions.pending(session))

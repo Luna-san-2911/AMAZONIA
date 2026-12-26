@@ -9,7 +9,7 @@ from .chat_display import _acknowledge_behavior, _display_proposals, _display_tu
 from .storage import Blocked
 
 
-def _review_input(user, home, session, agent, actions, terminal, *, guidance):
+def _review_input(user, home, session, agent, actions, terminal):
     """Handle a review decision; return False when the input is not one."""
     from .presentation import exact_parameters
     pending = actions.pending(session)
@@ -33,11 +33,11 @@ def _review_input(user, home, session, agent, actions, terminal, *, guidance):
         return True
     if not selection:
         return False
-    _approve(selection, home, session, agent, actions, terminal, guidance=guidance)
+    _approve(selection, home, session, agent, actions, terminal)
     return True
 
 
-def _approve(selection, home, session, agent, actions, terminal, *, guidance):
+def _approve(selection, home, session, agent, actions, terminal):
     from .presentation import describe, trusted_qc_review
     rec = actions.get(selection, session)
     if rec["status"] != "pending":
@@ -53,7 +53,7 @@ def _approve(selection, home, session, agent, actions, terminal, *, guidance):
         print("Not executed.")
         return
     follow_up = _execute(rec, selection, session, actions, terminal)
-    _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal, guidance=guidance)
+    _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal)
 
 
 def _execute(rec, selection, session, actions, terminal):
@@ -96,7 +96,7 @@ def _execute(rec, selection, session, actions, terminal):
             "If the result provides a reusable verified lesson, inspect learning evidence.")
 
 
-def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal, *, guidance):
+def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal):
     # The immutable action receipt is saved before any continuation.
     # Result data cannot authorize a further action.
     from .project_memory import action_scope
@@ -108,11 +108,19 @@ def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal, *, 
     agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
     agent.context_project = project or agent.legacy_focus
     agent.user_request = follow_up
-    with terminal.activity("Preparing the action follow-up") as progress:
-        outcome = agent.turn(
-            follow_up + "\n\n" + guidance
-            + ("\n\n<reviewed-behavior-reference>\n" + learned +
-               "\n</reviewed-behavior-reference>" if learned else ""),
-            progress=progress)
+    # The approved action ran before this turn: its receipt is the turn's first execution
+    # outcome, so a reply after a failed action is flagged like one after a failed run.
+    from .task_runtime import execution_failed
+    failed = execution_failed(actions.receipt(rec["id"], session))
+    agent.prior_execution = None if failed is None else {"tool": rec["action"], "failed": failed}
+    try:
+        with terminal.activity("Preparing the action follow-up") as progress:
+            outcome = agent.turn(
+                follow_up
+                + ("\n\n<reviewed-behavior-reference>\n" + learned +
+                   "\n</reviewed-behavior-reference>" if learned else ""),
+                progress=progress)
+    finally:
+        agent.prior_execution = None
     _acknowledge_behavior(home, session, learning_receipt)
     _display_turn(home, session, outcome, None, actions, terminal)

@@ -2,8 +2,8 @@
 
 It never writes, takes no lock and prints no message content, tool arguments or outputs,
 provider error text or paths: only step numbers, times, counters, tool names from a closed
-set, error codes from a closed set and the number of calls whose stray arguments a tool
-without parameters ignored.
+set, error codes from a closed set, the number of calls whose stray arguments a tool
+without parameters ignored, and whether a final reply followed a failed last execution.
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def resolve(store, session):
 
 def _logged_row(step, known):
     usage, native, context = _dict(step, "usage"), _dict(step, "native_context"), _dict(step, "context")
-    changed = step.get("system_message_changed")
+    changed, flagged = step.get("system_message_changed"), step.get("reply_after_failed_execution")
     return {"step": _number(step.get("step")), "started_at": _number(step.get("started_at")),
             "started": _iso(_number(step.get("started_at"))), "duration_ms": _number(step.get("duration_ms")),
             "model_ms": _number(step.get("model_ms")), "status": clean_status(step.get("status")),
@@ -95,7 +95,8 @@ def _logged_row(step, known):
             "read_only_dispatches": _number(step.get("read_only_dispatches")),
             "unsafe_dispatches": _number(step.get("unsafe_dispatches")),
             "ignored_arguments": _ignored(step.get("ignored_arguments")),
-            "system_message_changed": changed if isinstance(changed, bool) else None}
+            "system_message_changed": changed if isinstance(changed, bool) else None,
+            "reply_after_failed_execution": flagged if isinstance(flagged, bool) else None}
 
 
 def _call_row(number, event):
@@ -174,6 +175,7 @@ def _logged_totals(rows):
             "system_message_changes": sum(row["system_message_changed"] is True for row in rows),
             "system_message_comparable_steps": sum(row["system_message_changed"] is not None for row in rows),
             "ignored_argument_calls": sum(row["ignored_arguments"] or 0 for row in rows),
+            "replies_after_failed_execution": sum(row["reply_after_failed_execution"] is True for row in rows),
             **_http_totals(rows)}
 
 
@@ -275,6 +277,7 @@ def _logged_text(t):
             f"{t['system_message_comparable_steps']} comparable steps",
             f"Ignored arguments: {t['ignored_argument_calls']} call{'' if t['ignored_argument_calls'] == 1 else 's'} "
             "to tools without parameters had their arguments ignored",
+            f"Replies after a failed last execution: {t['replies_after_failed_execution']}",
             f"HTTP: final status of model calls Egin gave up on: {statuses} "
             f"(429: {t['steps_ended_by_429']}, 5xx: {t['steps_ended_by_5xx']})",
             f"Note: {OUTAGE} ({t['process_timeout_steps']} process_timeout steps here)"]

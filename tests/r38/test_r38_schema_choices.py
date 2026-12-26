@@ -245,7 +245,10 @@ def test_approval_fingerprints_are_unchanged(core_call, home):
 
 
 def test_the_frozen_specs_reproduce_a_previous_release_binding(home, monkeypatch, tmp_path):
-    """P3.5 can verify old bindings: a pre-P3.2 Home checkpoint digests with the frozen specs only."""
+    """P3.5 can verify old bindings: a pre-P3.2 Home checkpoint digests with the frozen specs only.
+
+    Since P3.3 the Home prompt changed too, so the old binding uses the frozen R37 prompt.
+    """
     from amazonia import providers
     from amazonia.egin_runtime import EGIN_REVISION, EginSession, model_settings
     from amazonia.route_context import with_ceiling
@@ -258,9 +261,11 @@ def test_the_frozen_specs_reproduce_a_previous_release_binding(home, monkeypatch
     placeholder.write_text("test-only binary placeholder")  # the bytes the fixture generator used
     settings = with_ceiling(model_settings(selection)[0], 32768)
     identity = [EGIN_REVISION, checksum(placeholder), selection, settings]
+    previous_prompt = (Path(__file__).parent / "fixtures" / "home_prompt_r37.md").read_text(encoding="utf-8").strip()
+    assert digest([*identity, previous_prompt, PREVIOUS]) == fixture["state"]["binding"]
+    assert digest([*identity, previous_prompt, specs()]) != fixture["state"]["binding"]
     instructions = EginSession(Store(tmp_path / "s"), "binding", selection, "", []).instructions
-    assert digest([*identity, instructions, PREVIOUS]) == fixture["state"]["binding"]
-    assert digest([*identity, instructions, specs()]) != fixture["state"]["binding"]
+    assert digest([*identity, instructions, PREVIOUS]) != fixture["state"]["binding"]
 
 
 def test_an_invalid_argument_hook_only_replaces_the_error(rpc_call):

@@ -6,6 +6,8 @@
 src/amazonia/agent/
 ├── agent.toml                Egin's external-tools-only settings
 ├── instructions.md           universal research and authorization guidance
+├── profiles/<family>.md      Home guidance per model family (generic.md by default)
+├── bounded_turn.md           short-turn note for families that need it
 ├── connections/amazonia.toml authenticated loopback MCP connection
 ├── evals/*.toml              synthetic Egin scenario checks
 └── skills/
@@ -13,6 +15,10 @@ src/amazonia/agent/
         ├── SKILL.md
         └── references/       optional supporting material
 ```
+
+Home chat's system prompt is `instructions.md`, the shared reporting rules (`task_runtime.REPORTING_GUIDANCE`) and one model-family profile, chosen from the model name alone (`model_profiles`; the route URL never matters). A listed family uses its own file in `agent/profiles/` and any other model uses `generic.md`. The prompt is identical on every turn and part of the Egin binding, so editing a profile or the reporting rules changes the binding of existing Home checkpoints. A user message carries only session state that can change between turns (a saved SSH check), and a Home turn of at most three steps on a family that needs it gets `bounded_turn.md` (`egin_checkpoint.start_turn` adds per-turn text only for Home chat). An `EginSession` built with non-empty instructions gets `instructions.md` followed by those instructions, with no profile and no per-turn text; the benchmark scripts build theirs that way with their own `task_instructions`, so profile edits do not change what they send.
+
+A turn's final reply is flagged when the last execution outcome seen in that turn failed. An outcome is a returned dict with an integer or null top-level `exit_code` or `returncode` (null counts unless its `status` is idle, starting or running), an action receipt that is failed, needs reconciliation, or completed with `passed` false or a non-zero exit code, an error raised by a capability that returned such a dict earlier in the turn, or, for a Home approval follow-up, the approved action's own receipt. Results that are not outcomes leave the last one in place. The flag is kept in the task record and the step log, `amazonia trace` shows it, and Home chat prints a one-line notice; the reply text is never changed.
 
 Every Egin context receives the same packaged definition. The launcher supplies the selected provider/model and an ephemeral authenticated bridge URL at each turn. It materializes the effective TOML and instructions in a private temporary directory, where Egin also gets an empty workspace. The bridge token and model credential are process environment values. Operator configuration, Egin checkpoints, private SSH metadata, vault and research artifacts live outside the package.
 

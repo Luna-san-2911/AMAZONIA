@@ -124,7 +124,11 @@ def main():
         for baseline in ([True, False] if args.mode == "dev" else [False]):
             name = f"case-{index}-{'base' if baseline else 'current'}"
             if baseline:
-                with patch("amazonia.egin_runtime._turn_guidance", return_value=""):
+                # The bounded-turn guidance lives in the Home prompt's Nemotron profile and the
+                # per-turn short-turn note (R38 P3.3); the baseline removes both, leaving
+                # instructions.md and the bare prompt as in R23's baseline arm.
+                with patch("amazonia.egin_runtime._turn_guidance", return_value=""), \
+                        patch("amazonia.egin_runtime.home_prompt", side_effect=lambda base, selection: base):
                     row = run_case(args.output, name, case, bool(index % 2), baseline)
             else:
                 row = run_case(args.output, name, case, bool(index % 2), baseline)

@@ -3,8 +3,8 @@
 One bounded record per completed, stopped or failed `egin step`: wall time, Egin's own
 usage counters and model-call time, tool names and error codes from closed sets, the count
 and identifier-like names of stray keys a tool without parameters ignored, context
-preparation, the final HTTP status of a model call Egin gave up on, and a digest of the
-system message. No message content, tool argument values or outputs, paths or provider error
+preparation, the final HTTP status of a model call Egin gave up on, a digest of the system
+message, and whether the final reply followed a failed last execution. No message content, tool argument values or outputs, paths or provider error
 text is stored. The record is written after the checkpoint, and a failure to write it is
 reported and never fails the turn.
 """
@@ -217,8 +217,13 @@ class StepLog:
             self._start = None
             self._report("begin", exc)
 
-    def finish(self, status, *, result=None, response=None, reason=None, dispatches=None):
-        """Append the step after the checkpoint write; report and swallow any failure."""
+    def finish(self, status, *, result=None, response=None, reason=None, dispatches=None,
+               failed_execution=None):
+        """Append the step after the checkpoint write; report and swallow any failure.
+
+        `failed_execution` is True when the turn's final reply followed a failed last
+        execution (task_runtime.finish_turn); None for a step AMAZONIA did not commit.
+        """
         try:
             if self._start is None:
                 return  # begin already reported why this step has no record
@@ -228,6 +233,7 @@ class StepLog:
                 events = result["events"]
             record = self._record(status, reason, [e for e in events if isinstance(e, dict)], result)
             record["read_only_dispatches"], record["unsafe_dispatches"] = dispatches or (None, None)
+            record["reply_after_failed_execution"] = failed_execution
             self._append(record)
         except Exception as exc:  # noqa: BLE001 - diagnostics must never fail a turn
             self._report("write", exc)

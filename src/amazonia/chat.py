@@ -7,27 +7,10 @@ from .chat_display import _acknowledge_behavior, _banner, _display_turn
 from .chat_steering import _hub_inbox, _steering_review
 from .chat_terminal import ChatTerminal
 from .core_tools import create_tools
-from .providers import NAVIGATOR_URL
 from .storage import Blocked, ident
-from .task_runtime import REPORTING_GUIDANCE
 from .verification import verification_status
 # Re-exported: these moved by responsibility; existing imports keep working.
 from .chat_commands import _command  # noqa: F401  (tests/test_r5.py imports it here)
-
-
-_VERIFICATION_GUIDANCE = REPORTING_GUIDANCE + " " + (
-    "When history is compressed, read_context notes query history: lists scoped archives and "
-    "history:<digest>:<page> reopens one page. Use the current project. "
-    "For a static web page, inspect the browser_check action schema for approved desktop and mobile interactions. "
-    "For tasks that require action, identify observable completion evidence and choose the next "
-    "authorized check yourself. Use the verification skill for diagnosis and recovery. "
-    "Use inspect_status activity for the saved SSH attempt and inspect_status host with key "
-    "verification for a fresh registered Remote check. Use action_history recent and result to resume approved work, "
-    "and read current campaign or QC status before claiming success. For related notes, use read_context notes "
-    "with rank:<terms> and reopen relevant sources with path:<note>. Reconcile uncertain side effects before "
-    "retrying. For distinct repository questions that benefit from isolated parallel investigation, inspect "
-    "the investigate_code action schema. Report what passed, the blocker, and any action that requires the operator."
-)
 
 
 def chat(home, *, model, session, plain=False):
@@ -39,25 +22,6 @@ def chat(home, *, model, session, plain=False):
     with open_interactive(home.store, session, model) as egin_session:
         return _chat_owned(home, model=model, session=session,
                            egin_session=egin_session, terminal=ChatTerminal(plain=plain))
-
-
-_NAVIGATOR_NEMOTRON_ROUTE = "byok:chat-completions:" + NAVIGATOR_URL + "|nemotron-3-super-120b-a12b"
-
-
-def _home_guidance(selection):
-    if selection != _NAVIGATOR_NEMOTRON_ROUTE:
-        return _VERIFICATION_GUIDANCE
-    return REPORTING_GUIDANCE + " " + (
-        'Use exact enum values and separate fields: {"scope":"brief","project":"example","query":"plan"} '
-        "illustrates a plan read. Substitute the actual project. Read the result before answering. "
-        "For scoped archives use read_context notes: history: or history:<digest>:<page>. "
-        "For related notes use rank:<terms> then path:<note>. For browser checks inspect browser_check schema. "
-        "Use the verification skill and observable completion checks. Reconcile uncertain effects before retrying. "
-        "Use inspect_status activity for saved SSH and inspect_status host, key verification, for fresh SSH. "
-        "Use action_history recent or result for approved work. Check current campaign or QC status before claiming success. "
-        "For isolated parallel repository questions inspect investigate_code schema. Report what passed, blockers, "
-        "and actions requiring the operator."
-    )
 
 
 def _prepare_prompt(home, agent, session, user):
@@ -80,11 +44,11 @@ def _prepare_prompt(home, agent, session, user):
     if learned:
         prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
                    "\n</reviewed-behavior-reference>")
-    prompt += "\n\n<home-verification-guidance>\n" + _home_guidance(agent.selection)
-    saved_check = verification_status(home, session)
-    if saved_check:
-        prompt += "\nThe current session has a saved SSH check. Read inspect_status activity for its evidence."
-    prompt += "\n</home-verification-guidance>"
+    # Static Home guidance is in the system prompt (model_profiles). Only session state that
+    # can change between turns rides on the message.
+    if verification_status(home, session):
+        prompt += ("\n\n<home-session-state>\nThe current session has a saved SSH check. "
+                   "Read inspect_status activity for its evidence.\n</home-session-state>")
     return prompt, memory_receipt, learning_receipt
 
 
@@ -118,8 +82,7 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
         try:
             if _command(user, home, session, egin_session, terminal, actions, agent):
                 continue
-            if _review_input(user, home, session, agent, actions, terminal,
-                             guidance=_VERIFICATION_GUIDANCE):
+            if _review_input(user, home, session, agent, actions, terminal):
                 continue
             if user == "/hub-inbox":
                 queued = _hub_inbox(home, session, egin_session, terminal)

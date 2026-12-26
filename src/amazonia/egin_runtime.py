@@ -31,17 +31,19 @@ from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .route_context import pin, session_ceiling, with_ceiling
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
+from .model_profiles import home_prompt, short_turn_note
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
 PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
 R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
+# The R37 Home prompt: instructions.md alone, for every model (guidance then rode on each user
+# message). Frozen in tests/r38/fixtures/home_prompt_r37.md; kept for the P3.5 migration.
+R37_HOME_PROMPT_SHA256 = "6de103879ed659fd8a8d03642cbb9499f50fbd19f5b898b523ce6fb2b06dfba6"
 
 
 def _turn_guidance(selection, steps):
-    if parse_model(selection)[1] != "nemotron-3-super-120b-a12b":
-        return ""
-    text = AGENT.joinpath("bounded_turn.md").read_text(encoding="utf-8").strip()
-    return text if steps <= 3 else text.splitlines()[0]
+    """Per-turn Home text: only the short-turn note of a family profile; see model_profiles."""
+    return short_turn_note(selection, steps)
 
 
 def endpoint_url(selection):
@@ -148,7 +150,9 @@ class EginSession:
         self.selection = selection
         self.home_chat = not instructions.strip()
         base = AGENT.joinpath("instructions.md").read_text(encoding="utf-8").strip()
-        self.instructions = base + ("\n\n" + instructions.strip() if instructions.strip() else "")
+        # Home guidance is chosen by model family and sent once, in the system prompt. Other
+        # sessions (workers, investigations, probes, benchmarks) bring their own instructions.
+        self.instructions = home_prompt(base, selection) if self.home_chat else base + "\n\n" + instructions.strip()
         self.functions, self.runner = tuple(functions), runner
         self.local_session = local_session
         self.review_steering = review_steering

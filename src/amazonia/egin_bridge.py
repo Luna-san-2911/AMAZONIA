@@ -171,13 +171,13 @@ class Capabilities:
                 if ignored is not None:
                     self.ignored_arguments.append(ignored)
                 if self.task is not None:
-                    observe_tool(self.task, name, args, error=public_error(exc)["code"])
+                    observe_tool(self.task, name, args, error=public_error(exc)["code"], ran=True)
                 if ticket:
                     ticket("failed", public_error(exc)["code"])
                 notify_progress(self.progress, "tool_failed", name)
                 raise
             if self.task is not None:
-                observe_tool(self.task, name, args)
+                observe_tool(self.task, name, args, result=result)
             if ticket:
                 # The receipt digests the tool's own result, the same as for a call with {}.
                 ticket("returned", digest(result))

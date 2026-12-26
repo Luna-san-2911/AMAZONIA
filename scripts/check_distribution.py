@@ -14,7 +14,7 @@ def payload(source):
                      if p.is_file() and "__pycache__" not in p.parts)
     expected = {p.relative_to(source).as_posix(): p.read_bytes() for p in paths}
     required = {"egin_runtime.py", "egin_install.py", "egin_bridge.py", "core_tools.py",
-                "project_worker.py", "agent/agent.toml", "agent/instructions.md",
+                "project_worker.py", "agent/agent.toml", "agent/instructions.md", "agent/profiles/generic.md",
                 "hub_ui/index.html", "hub_ui/hub.js", "hub_ui/hub.css",
                 "patches/egin-no-runtime-download.patch"}
     for name in required:

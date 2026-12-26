@@ -128,7 +128,9 @@ def _commit(owner, state, result, log):
     except Exception as exc:
         log.finish("failed", result=result, reason=type(exc).__name__)
         raise
-    log.finish(state["status"], result=result)
+    log.finish(state["status"], result=result,
+               failed_execution=bool(state["task"].get("reply_after_failed_execution"))
+               if state["status"] == "done" else None)
     return answer
 
 
