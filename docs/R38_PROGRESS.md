@@ -742,3 +742,67 @@ Open:
   scratch run.
 - The local install has no `model_contexts` record yet. After the upgrade, setup or
   model-check must run once before new chats get 131k.
+
+## P3.2 Valid choices in the schemas (43de8eb)
+
+Binding-breaking: this changes the Home tool definitions (specs), which are part of the binding.
+It does not reach main without P3.5.
+
+What changed:
+- `action_schema.action` is now a sorted enum of the 40 dispatchable action names, plus
+  `""`. The names come from a leaf module, `action_names.py`; `action_dispatch` raises at
+  import if its handler keys differ from it.
+- An unknown name sent to `action_schema` or `propose` gets one curated error: the field,
+  the allowed names, did-you-mean, and the `/ssh-connect` hint. It never echoes the model's
+  value. The error comes from a general bridge hook (`invalid_argument`) that can only
+  reword an error the schema has already raised, never accept a value.
+- `inspect_status`, `read_context`, `software_context`, `skill_library` and `action_history`
+  state their per-scope fields in a "By scope:" section. The reviewer checked every statement
+  against the code.
+- A capability without a docstring is refused (this matters under `python -OO`). 18
+  test-only fixture capabilities got docstrings.
+- Tool names, parameter names, types, required fields and approval fingerprints are
+  unchanged (the fingerprint pinned at `003f0a41`).
+
+Metrics:
+- Home specs grew from 3,105 to 4,936 bytes (+59%): the enum adds 803 bytes and the scope
+  text about 1,030. That is about 2% of the 32k input budget and under 1% at 131k. The bound
+  is pinned at 5,430 bytes.
+- The specs digest went from `fc5ab395` to `8b272f41`. The previous specs are frozen in
+  `tests/r38/fixtures/home_specs_r37.json`; that file plus the current identity reproduces a
+  previous-release checkpoint's binding exactly.
+- The pin test was renamed `test_home_binding_inputs_are_pinned`. It still asserts that the
+  instructions digest `e0a6212c` is unchanged.
+
+Evidence:
+- `tests/r38/test_r38_schema_choices.py`: 48 tests fail on the old code. The 6 that pass are
+  invariant checks: fixture digest, determinism, structure, binding inputs, fingerprint and
+  size.
+- Determinism holds across three hash seeds in subprocesses.
+- Gates:
+  - full suite: 1262 passed, 67 skipped;
+  - native: 647 passed;
+  - architecture check, CI ruff, compileall and full ruff on touched files: clean.
+  - One earlier run had a `test_hub` loopback flake that passed on rerun.
+
+Reviews:
+- No HIGH.
+- MEDIUM, fixed:
+  - the SSH hint was unreachable through the enum;
+  - "same curated error" was false;
+  - the strict xfail was replaced by an inline `pytest.raises` with a `TODO(P3.5)`.
+- MEDIUM, moved into the P3.5 plan text:
+  - the R36/PR33 migration path also breaks;
+  - every new action is binding-breaking;
+  - the release order.
+- LOW, fixed:
+  - trimmed text;
+  - exact "By scope:" text tests;
+  - the test rename;
+  - the leaf module;
+  - durable-only ARCHITECTURE wording;
+  - the docstring guard.
+
+Open:
+- Until P3.5 lands, the previous-release NaviGator fixture test asserts "binding changed".
+- Every Home checkpoint of the previous release is refused until P3.5.
