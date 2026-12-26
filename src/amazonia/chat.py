@@ -94,6 +94,8 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
         print("Set AMAZONIA_MODEL to a configured provider:model, or use --model.", file=sys.stderr)
         return 2
     from .egin_runtime import EginSession, model_settings, verified_binary
+    # Credential and route check only: the context ceiling is pinned per checkpoint in
+    # EginSession.turn, so no store is consulted here on purpose.
     model_settings(model)
     verified_binary(home.store)
     actions = Actions(home)

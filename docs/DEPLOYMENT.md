@@ -83,6 +83,47 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   connectivity—it **does not** validate the user's API key. A transient
   provider/network failure is a warning, not proof of invalid credentials.
   **No model inference or potentially billable request is sent during setup.**
+- The context step shows the route's context limit and input budget for a new session.
+  Every route uses the shipped 32,768 tokens, except NaviGator Nemotron
+  (`nemotron-3-super-120b-a12b` at the NaviGator base URL). For that route only, the step
+  reads the context length from the route's own `/v1/models`: `max_input_tokens` (LiteLLM
+  gateways; NaviGator reports `max_input_tokens: 262144` and no `max_model_len`) or
+  `max_model_len` (vLLM), the smaller if a row has both. The request refuses redirects,
+  sends the key only to that HTTPS base URL, and uses an 8-second timeout for each socket
+  operation. This is the only part of the context step that contacts the provider, and
+  only for NaviGator Nemotron; it uses the route's key and calls no model. The value and
+  the field it came from are stored, without the key, as `model_contexts` in Home state.
+  Both setup and `amazonia model-check --allow-external` refresh it and report the value,
+  the field and the outcome: raised to 131,072, kept at 32,768, or probe failed with the
+  previous record kept. Re-running `amazonia setup` is the free refresh; `model-check`
+  also runs its synthetic model check, which is a model call that may be charged. A failed
+  request or a list without a usable value keeps the previous record; only a valid
+  reported number replaces it, so a smaller one lowers it. The ceiling stays at 131,072
+  even though NaviGator reports 262,144: that is the size the P2.2 traces support, and
+  it leaves a safety margin below what the gateway advertises.
+- The record affects new sessions only. When a session's checkpoint is created it pins
+  its ceiling (`context_ceiling`): 131,072 (`context_limit = context_focus = 131072`) if
+  the record reported at least that much, otherwise 32,768. Every later turn of that
+  session uses the pin, whatever the record says. A checkpoint without a pin, such as an
+  existing NaviGator Nemotron chat from R37 or earlier, keeps 32,768 and its binding, so
+  it is not stranded; start a new session with `amazonia chat --new-session` to use
+  131,072. A new 131,072 session has a different Egin binding from a 32,768 one on the
+  same route. A valid pin is honoured even if a later release changes or drops the route's
+  ceiling; a pin that is not a plausible integer blocks the session as a corrupt
+  checkpoint instead of silently changing its binding. A session pinned at 131,072 cannot
+  be opened by an earlier release (its binding differs), so downgrading needs a new
+  session. No other route's settings or binding change. A local `runtime/context_limits`
+  entry can still only lower the limit. P3.5 still covers the other binding changes of
+  this release.
+- The input budget counts 3 bytes per token for every session at 32,768 tokens, as
+  before (about 82,000 bytes for Home chat; compaction starts at about 17,500 tokens of
+  ordinary text). A session with a raised ceiling counts 1.75 bytes per token: 218,079
+  bytes for Home chat at 131,072 tokens, after the 4,096-token reply reserve, about 3,100
+  bytes of tool definitions and 1,024 bytes of slack. Numeric data averaging at least
+  1.75 bytes per token (P2.2 measured about 1.8) then fills the budget and tool
+  definitions with at most about 126,400 tokens, below the 126,976 left after the
+  reply reserve (about 122,900 tokens at 1.8). Per-message formatting tokens are not
+  counted separately. The budget is not part of the binding.
 - Existing cloud keys can be reused from the operating system's credential
   vault and are shown only as **configured**, not as authenticated. Local
   Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.

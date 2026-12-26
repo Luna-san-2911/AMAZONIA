@@ -68,6 +68,10 @@ Guided setup asks about each optional step and skips it when you press Enter. It
 Docker or contacts a cluster without your yes, explains supervised mode and workspace autonomy
 (the sandbox is free and offline; paid model calls still cost), shows the route's context limit,
 and ends with a summary of every step after verification. Run it again at any time.
+Every route uses a 32,768-token context except NaviGator Nemotron: new sessions on it use 131,072
+when its model list reports at least that much, as recorded by setup or model-check. For that
+route only, the setup context step contacts the provider's `/v1/models` with the route's key
+(no model call) ([details](docs/DEPLOYMENT.md#local-account-setup-and-readiness)).
 
 | Provider | How |
 |---|---|

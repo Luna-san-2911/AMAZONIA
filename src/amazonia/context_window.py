@@ -18,8 +18,12 @@ def limits(store, selection, settings, specs):
     reserve = configured.get("reply_tokens", min(4096, limit // 5))
     if type(reserve) is not int or not 256 <= reserve <= limit // 2:
         raise Blocked("Invalid response reserve")
-    # Approximate bytes per token, leaving headroom for provider-specific formatting.
-    return limit, (limit - reserve) * 3 - len(canonical(specs)) - 1024
+    # Approximate bytes per token, leaving headroom for provider-specific formatting: 3 for
+    # the shipped ceiling. A raised per-route ceiling (route_context) counts 1.75, so numeric
+    # data averaging at least 1.75 bytes per token (R38 P2.2 measured about 1.8) fills the
+    # budget without exceeding the limit minus the reply reserve. The budget is not in the binding.
+    numerator, denominator = (7, 4) if ceiling > _DEFAULT else (3, 1)
+    return limit, (limit - reserve) * numerator // denominator - len(canonical(specs)) - 1024
 
 
 def switch_scope(store, session, state, project):

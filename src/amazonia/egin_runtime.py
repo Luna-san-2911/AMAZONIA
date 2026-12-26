@@ -28,6 +28,7 @@ from .telemetry import report_event
 from .skill_assets import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
+from .route_context import pin, session_ceiling, with_ceiling
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
 
@@ -54,7 +55,10 @@ def endpoint_url(selection):
 
 
 def model_settings(selection):
-    """Return non-secret settings and a separate process-only credential map."""
+    """Return non-secret settings and a separate process-only credential map.
+
+    The shipped context ceiling applies here; EginSession.turn raises it per checkpoint
+    (route_context), so callers without a checkpoint keep 32,768."""
     provider, model = parse_model(selection)
     from .providers import byok_route, credential_name, credential_scope
     scope = credential_scope(selection)
@@ -190,13 +194,17 @@ class EginSession:
                                            if getattr(fn, "replay_safe_read", False)}
                             if resume_slice else None)
         caps.receipt = self._tool_receipt
-        window = limits(self.store, self.selection, settings, caps.specs)
-        identity = [EGIN_REVISION, binary_sha, self.selection, settings]
-        binding = digest([*identity, self.instructions, caps.specs])
         with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
+            # The context ceiling is pinned per checkpoint; see route_context.
+            ceiling = session_ceiling(self.store, self.selection, state)
+            settings = with_ceiling(settings, ceiling)
+            window = limits(self.store, self.selection, settings, caps.specs)
+            identity = [EGIN_REVISION, binary_sha, self.selection, settings]
+            binding = digest([*identity, self.instructions, caps.specs])
             if state is None:
                 state = new_checkpoint(binding)
+                pin(state, self.selection, ceiling)
             if state.get("binding") != binding:
                 if not self.home_chat or not _upgrade_home_prompt(
                         state, identity, caps.specs, self.instructions, binding):

@@ -104,11 +104,33 @@ def mock_provider():
     from types import SimpleNamespace
 
     replies, requests, answers = deque(), [], {}
-    mock = SimpleNamespace(url=None, replies=replies, requests=requests, answers=answers, usage=None)
+    # GET /v1/models answers ``models``: a JSON value, an int HTTP status, a str redirect
+    # target or raw bytes. ``model_requests`` keeps (path, Authorization header) per GET.
+    mock = SimpleNamespace(url=None, replies=replies, requests=requests, answers=answers, usage=None,
+                           models=None, model_requests=[])
 
     class Provider(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
+
+        def do_GET(self):
+            mock.model_requests.append((self.path, self.headers.get("Authorization")))
+            reply = mock.models
+            if self.path != "/v1/models" or reply is None or isinstance(reply, int):
+                self.send_error(reply if isinstance(reply, int) else 404)
+                return
+            if isinstance(reply, str):
+                self.send_response(302)
+                self.send_header("Location", reply)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            data = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
         def do_POST(self):
             if self.path != "/v1/chat/completions":

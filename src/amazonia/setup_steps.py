@@ -2,13 +2,15 @@
 
 Each step is skippable and safe to re-run, and returns one status: done, skipped,
 "pending: <reason>" or "failed: <reason>". Nothing here starts Docker, contacts a
-cluster without the operator's yes, or calls a model. `ask` is the setup's yes/no
+cluster without the operator's yes, or calls a model; the context step reads only the
+model list of a route with a raised ceiling (route_context). `ask` is the setup's yes/no
 prompt; the autonomy grant needs the typed word from workspace_mode instead.
 """
 from __future__ import annotations
 
 import shutil
 import subprocess
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from .banner_text import clean, rows, section, state_flag
 from .chat_banner import route, sandbox
 from .context_compaction import TRIGGER
 from .context_window import limits
+from .route_context import CEILINGS, new_session_ceiling, refresh, with_ceiling
 from .skill_assets import AGENT
 from .storage import Blocked
 from .workspace_mode import current, grant, mode_rows
@@ -133,13 +136,31 @@ def _tool_specs():
     return Capabilities(create_tools(None, None, "setup")).specs
 
 
+def _observe_context(store, model, say) -> None:
+    """For a route with a raised ceiling only: read its context length from its model list."""
+    if model not in CEILINGS:
+        return
+    say(f"Reading this route's context length from its model list (/v1/models): new sessions use "
+        f"{CEILINGS[model]:,}")
+    say("tokens only if the provider reports at least that much. No model is called.")
+    for line in textwrap.wrap(clean(refresh(store, model)["message"], 400), 92):
+        say(line)
+
+
 def context_step(store, model, say=print) -> str:
-    """Read-only: the route's context limit and estimated input budget."""
+    """The route's context limit and estimated input budget for a new session.
+
+    Only for a route with a raised ceiling (route_context.CEILINGS) does this read the
+    route's own model list and record the reported length; for every other route it is
+    read-only.
+    """
     if not model:
         say("No model configured yet; the context limit is shown once a model is chosen.")
         return "skipped: no model configured"
     try:
-        settings = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
+        _observe_context(store, model, say)
+        shipped = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
+        settings = with_ceiling(shipped, new_session_ceiling(store, model))
         limit, budget = limits(store, model, settings, _tool_specs())
     except EXPECTED as exc:
         say("Context limit unavailable: " + clean(exc, 200))
@@ -147,8 +168,14 @@ def context_step(store, model, say=print) -> str:
     for row in rows("Model", section(route, model)):
         say(row)
     say(f"AMAZONIA uses up to {limit:,} tokens of context on this route (the model may support more).")
-    say(f"Estimated input budget: about {budget:,} bytes of text per step (roughly {budget // 3:,}")
-    say("tokens), after the reply reserve and the tool definitions.")
+    if settings is shipped:
+        say(f"Estimated input budget: about {budget:,} bytes of text per step (roughly {budget // 3:,}")
+        say("tokens), after the reply reserve and the tool definitions.")
+    else:
+        say(f"Estimated input budget for new sessions: about {budget:,} bytes of text per step, after")
+        say("the reply reserve and the tool definitions. It counts 1.75 bytes per token so that")
+        say("numeric data fits; ordinary text has fewer tokens per byte, so compaction starts")
+        say("well before the limit. Existing sessions keep the limit they started with.")
     say(f"When the conversation passes {round(TRIGGER * 100)}% of that budget, earlier steps are replaced by a")
     say("short summary of your requests, recent receipts and excerpts; the full messages are")
     say("archived in your Home state and can be read back.")
