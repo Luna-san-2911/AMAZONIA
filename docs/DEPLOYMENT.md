@@ -245,6 +245,70 @@ Before ANY real cluster launch:
 8. Pin and audit optional external tool versions before enabling Evolution,
    Entire ingestion or scientific illustration generation.
 
+### Model key on compute nodes (R38 P5.1)
+
+Release note: inside a generated batch job, a model key in an environment variable is no
+longer used. Create the key file below before running cluster jobs. The error names any
+ignored variable.
+
+Every SLURM submission (jobs and the Remote bootstrap) uses `sbatch --export=NONE`, so
+the job does not inherit the submitting shell's variables. AMAZONIA does not put the key
+in sbatch arguments or the job script, so neither the job environment nor the copy of it
+SLURM may record should hold the key. SLURM's accounting and site prolog behaviour have
+not been verified on HiPerGator (P5.6). The job script sets only:
+
+- `HOME` and `PATH`, if SLURM left them unset, and `TMPDIR`, if SLURM set it;
+- `AMAZONIA_IN_JOB=1`, which marks the batch step path;
+- `AMAZONIA_MODEL_KEY_FILE` (a path) and the proxy and CA settings `HTTPS_PROXY`,
+  `HTTP_PROXY`, `NO_PROXY` (either case), `SSL_CERT_FILE`, `SSL_CERT_DIR` and
+  `REQUESTS_CA_BUNDLE`, each only when set in the Remote's own shell. A proxy URL with
+  `user:password@` is refused;
+- `AMAZONIA_INPUTS` where the step needs it;
+- then `SLURM_EXPORT_ENV=ALL`, so `srun` steps inside the job inherit this environment.
+
+Script variable names containing KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL are refused.
+This is a check on names only. It does not inspect values.
+
+On the batch step path (`AMAZONIA_IN_JOB=1` inside a SLURM job), each Egin turn reads the
+key from a key file and passes it to the Egin child only in its process environment
+(`AMAZONIA_EGIN_MODEL_KEY`). The key is not on argv, in the job script, in checkpoints or
+in step logs. Environment variables and the OS keyring are ignored there. Setup and
+probe commands in a job treat a missing or unsafe key file as "no key". `SLURM_JOB_ID`
+alone does not select this path.
+
+Create the files yourself on the cluster, over your own SSH login. AMAZONIA does not copy
+keys to the cluster:
+
+```bash
+mkdir -p ~/.amazonia && chmod 700 ~/.amazonia
+umask 077; cat > ~/.amazonia/model-key     # paste the NaviGator key, Enter, Ctrl-D
+chmod 600 ~/.amazonia/model-key
+```
+
+- `model-key` holds the NaviGator key only. Every other credential uses its own file in
+  the same directory, `model-key.<credential name>`, for example
+  `model-key.OLLAMA_API_KEY`, or `model-key.AMAZONIA_BYOK_<hash>_API_KEY` for another BYOK
+  gateway. The missing-file error prints the exact name. One provider never receives
+  another provider's key.
+- For another directory, export `AMAZONIA_MODEL_KEY_FILE=/absolute/path/model-key` in
+  the shell that runs the Remote. A leading `~` is expanded once, the same way for the
+  script and the reader. The path, never the key, is written into each job script.
+- Each file must be a regular file (not a symlink), owned by you, with no group or other
+  permission bits, holding one key on one line (at most 4 KiB). The check reads mode
+  bits only: POSIX ACLs and filesystem-specific permissions are not checked. A refused
+  file stops the step before any model call, with the fix (`chmod 600 …`,
+  `chmod 700 <dir>`, or the `umask 077; cat > …` command). Fix it and resume.
+- To rotate a key, overwrite the file. The next turn uses the new key.
+
+HiPerGator assumptions, pending admin answers (P5.6):
+- `$HOME` is visible from compute nodes with POSIX modes honoured. If it is not, or the
+  admins prefer `/blue`, use `/blue/<group>/<user>/.amazonia/model-key` with a 0700
+  directory. Check that `/blue` group ACLs do not widen access (`getfacl`).
+- Jobs start with `--export=NONE`, so `module load` and the login shell's profile are
+  not inherited. The Remote uses the absolute venv Python, so no module is needed.
+- The bootstrap may still use the bare `python3`: older Host records are not migrated,
+  and the bootstrap job sets a `PATH` fallback.
+
 The project deliberately fails closed on unsupported host profiles, ambiguous
 submission outcomes, stale owner locks, unknown artifacts and unverified
 scientific acceptance. No scripts should be run on HiPerGator merely because

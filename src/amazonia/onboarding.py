@@ -63,10 +63,11 @@ def ensure_credential(provider: str) -> bool:
         return True
     existing = read_credential(provider)
     if existing:
-        source = "environment variable" if os.environ.get(key) else "operating system credential vault"
+        from .providers import credential_source
+        source = credential_source(provider)
         print(f"{key} already configured via {source}; the value is hidden.")
-        if os.environ.get(key):
-            print("To change this key, update the environment variable outside AMAZONIA.")
+        if source != "operating system credential vault":
+            print("To change this key, update the " + source + " outside AMAZONIA.")
             print("Reusing the existing key for this setup.")
         elif input("Replace the saved API key? [y/N]: ").strip().lower() in {"y", "yes"}:
             replacement = getpass.getpass(f"New {key}: ").strip()

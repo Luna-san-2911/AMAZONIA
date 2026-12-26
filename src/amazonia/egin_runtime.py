@@ -69,7 +69,10 @@ def model_settings(selection):
     provider, _ = parse_model(selection)
     from .providers import credential_name, credential_scope
     scope = credential_scope(selection)
-    credential = "ollama-local" if provider == "ollama-local" else read_credential(scope)
+    from .cluster_key import in_job
+    # The batch step path reports why a key file was refused instead of "no key" (P5.1).
+    credential = ("ollama-local" if provider == "ollama-local"
+                  else read_credential(scope, step=True) if in_job() else read_credential(scope))
     if not credential:
         raise Blocked("Configure " + credential_name(scope) + " with amazonia setup")
     return definition_settings(selection), {"AMAZONIA_EGIN_MODEL_KEY": credential}

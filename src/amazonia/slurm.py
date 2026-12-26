@@ -161,7 +161,9 @@ class Slurm:
                 "--ntasks=1", f"--cpus-per-task={resources.cpus}",
                 f"--mem={resources.memory_mb}M", f"--time={resources.minutes}",
                 f"--partition={resources.partition}", f"--chdir={cwd}",
-                f"--output={log}", f"--error={log}", "--no-requeue"]
+                f"--output={log}", f"--error={log}", "--no-requeue",
+                # Only the variables the generated script sets reach the job (P5.1).
+                "--export=NONE"]
         if resources.account:
             argv.append(f"--account={resources.account}")
         if resources.qos:
@@ -233,13 +235,25 @@ class Slurm:
         self.query(["scancel", job_id(jid)])
 
 
+BASE_ENVIRONMENT = [
+    'export HOME="${HOME:-$(cd ~ && pwd)}"',
+    'export PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}"',
+    'if [ -n "${TMPDIR:-}" ]; then export TMPDIR; fi']
+# After the explicit exports: srun steps inside the job inherit this environment
+# instead of the --export=NONE that sbatch put in SLURM_EXPORT_ENV.
+INHERIT_STEPS = "export SLURM_EXPORT_ENV=ALL"
+
+
 def write_script(path: Path, argv: list[str], *, exports: dict[str, str] | None = None):
     if not argv or any(not isinstance(x, str) or "\0" in x for x in argv):
         raise ValueError("Nonempty argv required")
-    lines = ["#!/bin/bash", "set -euo pipefail", "umask 077"]
-    for k, v in (exports or {}).items():
-        if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", k):
+    from .cluster_key import refuse_secret_export, script_exports
+    # Jobs run with --export=NONE: set a minimal, explicit, non-secret environment.
+    lines = ["#!/bin/bash", "set -euo pipefail", "umask 077", *BASE_ENVIRONMENT]
+    for k, v in {**script_exports(), **(exports or {})}.items():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
             raise ValueError("Invalid variable name")
+        refuse_secret_export(k)
         lines.append(f"export {k}={shlex.quote(v)}")
-    lines.append("exec " + shlex.join(argv))
+    lines += [INHERIT_STEPS, "exec " + shlex.join(argv)]
     atomic_bytes(path, ("\n".join(lines) + "\n").encode())

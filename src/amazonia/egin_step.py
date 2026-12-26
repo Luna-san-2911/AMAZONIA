@@ -22,7 +22,12 @@ from .telemetry import report_event
 
 MAX_TRACE = 16_000_000
 _ENVIRONMENT = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
-                "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL"}
+                "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL",
+                # P5.1: proxy and CA settings the model call needs behind a site proxy.
+                "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+                "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE"}
+
+_PROXIES = {"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
 
 
 class _StoppedStep(Blocked):
@@ -98,6 +103,9 @@ class DispatchMarker:
 def step_environment(credentials, url, token):
     """Pass only portable process variables, the model credential and the bridge token."""
     env = {k: v for k, v in os.environ.items() if k.upper() in _ENVIRONMENT}
+    for k in [k for k in env if k.upper() in _PROXIES]:
+        if "@" in env[k] and k.upper() != "NO_PROXY":
+            del env[k]  # a proxy URL with userinfo carries a credential
     env.update(credentials, AMAZONIA_EGIN_BRIDGE_TOKEN=token, AMAZONIA_EGIN_BRIDGE_URL=url)
     return env
 
