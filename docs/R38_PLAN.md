@@ -157,7 +157,8 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
     migrate: they are listed for `sessions --archive`. Queued `turn_continuation` slices must
     not fail silently.
   - Release gate: P3.2 and P3.5 reach main together, in one PR; P3.2 never merges alone.
-- [ ] P3.6 Run B5 again (third run). Phase 3 must not regress against P2.1.
+- [~] P3.6 Run B5 again (third run). Phase 3 must not regress against P2.1.
+  - Script note: the P3.6 benchmark change alters the script digests, so b5-base2, b5-after and b5-after2 can take no further runs; all three were checked complete with nothing to replace.
   - Compare against both b5-after (P2.1) and b5-after2 (P2.3).
   - The run store must carry the NaviGator `model_contexts` record (P3.1 review M3), and
     the check must assert `context_ceiling == 131072` in the pilot checkpoint. Otherwise
