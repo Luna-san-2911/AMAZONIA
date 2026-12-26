@@ -133,7 +133,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - The global `agent.toml` and the other routes stay unchanged.
 - [x] P3.2 (43de8eb; ships only with P3.5) List the valid choices in the schemas: action names in `action_schema`, and
   conditional fields stated in descriptions.
-- [ ] P3.3 Guidance appears once, in the system prompt, through model-family profiles
+- [x] P3.3 (d4763a2; ships only with P3.5) Guidance appears once, in the system prompt, through model-family profiles
   instead of the exact route URL (`chat.py:48` `_home_guidance`) or model name (`egin_runtime.py:38` `_turn_guidance`).
   - Also from b5-after2: the reporting guidance tells the model to state the outcome of its
     last execution, and to keep a working result instead of replacing it with an untested

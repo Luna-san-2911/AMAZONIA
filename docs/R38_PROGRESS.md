@@ -806,3 +806,82 @@ Reviews:
 Open:
 - Until P3.5 lands, the previous-release NaviGator fixture test asserts "binding changed".
 - Every Home checkpoint of the previous release is refused until P3.5.
+
+## P3.3 Model-family profiles and the failed-execution flag (d4763a2)
+
+Binding-breaking for Home chats: the Home instructions change. This ships only with P3.5.
+
+What changed:
+- The Home system prompt is `instructions.md` + REPORTING_GUIDANCE + a family profile from
+  `agent/profiles/`.
+  - The family is resolved from the model name only; the only family with its own profile
+    is `nemotron`, and everything else is `generic`.
+  - A listed family whose profile file is missing raises.
+  - The prompt is the same on Windows and Linux (CRLF is normalized; tested).
+- The static `<home-verification-guidance>` block no longer goes with every user message
+  or approval follow-up.
+  - The saved-SSH state stays per message, as `<home-session-state>`.
+  - So does the short-turn line, for nemotron turns of 3 steps or fewer.
+- REPORTING_GUIDANCE now covers `failed`, and asks the model to state the outcome of its
+  last execution and to keep a working result rather than replace it with an untested one.
+- The flag `reply_after_failed_execution`:
+  - What counts as failed:
+    - a returned top-level int `exit_code`/`returncode` that is non-zero;
+    - a null exit code, unless the status is idle, starting or running;
+    - an approved action's receipt that failed or needs reconciliation, or reports
+      `passed: false` or a non-zero exit;
+    - a later raise from the tool that produced the execution.
+  - Where it shows: task state, the step log, `amazonia trace`, and the Home chat line "Note:
+    the last execution in this turn failed; the reply may overstate success."
+  - The reply text is never altered.
+
+Metrics (Nemotron Home):
+- System prompt: 2,435 -> 4,627 bytes.
+- Static text per user message: 2,042 -> 0 bytes.
+- Over a 20-turn chat: about 43.3 KB -> 4.6 KB of guidance stored in the history.
+- For the generic family: 39.3 KB -> 4.4 KB.
+
+Binding:
+- Every Home checkpoint changes. The previous prompt is frozen in
+  `tests/r38/fixtures/home_prompt_r37.md` as `R37_HOME_PROMPT_SHA256 6de10387`. The reviewer
+  checked it independently against `git archive` of cf1747d.
+- New instruction digests: generic `4631eacf`, nemotron `a9e20a11`.
+- Unchanged: specs `8b272f41`, fingerprint `003f0a41`, and non-Home sessions.
+
+B5:
+- Both arms send byte-identical prompts and messages before and after
+  (`scratchpad/b5_view.py`). `start_turn` adds per-turn guidance only for Home chat.
+- Consequence for P3.6: it can measure the flag (B5's `run_solution` returns `exit_code`), but
+  not the new reporting sentence, which is Home-only.
+- Conservative decision: keep it out of `instructions.md`. Putting it there would change
+  every worker and investigation binding, and P3.5 migrates only Home.
+
+Evidence:
+- `tests/r38/test_r38_profiles.py`: 32 tests failed on the old code; 6 invariants passed.
+- Gates:
+  - full suite: 1325 passed, 68 skipped;
+  - native: 711 passed;
+  - architecture check, CI ruff, compileall and ruff on touched files: clean.
+
+Reviews:
+- No HIGH.
+- MEDIUM, fixed:
+  - the flag could not reach real Home turns (now it reads approved-action receipts);
+  - Home-only guidance (recorded above);
+  - `verify_r20` and `verify_r23` were broken or invalidated (both repaired; R20 is marked
+    not directly comparable);
+  - a running diagnostic counted as failed;
+  - a raise after a success escaped the flag.
+- My own M3 premise, that B5 lost per-turn guidance, was wrong. Non-Home sessions never
+  received it.
+- LOW, fixed:
+  - running steps record None;
+  - the family table now lists only families that have files;
+  - new tests: CRLF, continuation slice, old trace records;
+  - the docs were made verifiable.
+
+Open:
+- The flag ignores exit codes nested deeper than a receipt's `result`.
+- Hub-queued continuations do not show the notice; it is in the step log and trace.
+- The wheel build was not run locally (no setuptools offline); CI's distribution check covers
+  the profile packaging.
