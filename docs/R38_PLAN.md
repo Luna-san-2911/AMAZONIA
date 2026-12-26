@@ -173,9 +173,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - show the summary after verification
   - add a terminal-only `/mode` command
 - [x] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases. (c2cbd5b)
-- [~] P4.4 `amazonia sessions` flags stranded and stuck checkpoints and offers reconcile
+- [x] P4.4 (5e814f9) `amazonia sessions` flags stranded and stuck checkpoints and offers reconcile
   or archive.
-- [ ] P4.5 Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.
+- [~] P4.5 Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.
   - `amazonia install` downloads and verifies against the pinned sha256, with cargo as a
     fallback.
 - [ ] P4.6 Read-only local inspection, as a `propose` action:

@@ -1035,3 +1035,21 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
 - The full harness still does not beat the minimal arm: 12 vs 13 valid and 5 vs 7 above median. The gap is pizza plus one spaceship sample, and the difference is within noise at n=15.
 - Confound: b5-after and b5-after2 ran at 32k with no output cap. This run changes the context, the output cap, the profiles (P3.3) and the schema enums (P3.2) together, so it cannot attribute the gain to any one of them.
 - Open: the full arm on pizza (text and tabular). Two runs exhausted the budget without a valid submission; check their traces before claiming the full harness helps on harder tasks.
+
+## P4.4 stuck-session listing (5e814f9)
+
+- Audit: before this change `amazonia sessions` showed only the migration status. It did
+  not show blocked queue rows, an unfinished SSH check, an unresolved code task or
+  investigation, a proposal that needs reconciling, or a leftover legacy lock.
+- Change: each row now has `attention` flags and one exact `next` command (plus `in` when the command is typed in the chat). A count goes to stderr, and `--stuck` filters.
+  - Listing stays read-only and the stdout JSON shape is unchanged.
+  - An uncertain chat gets the read-only `amazonia trace` first, with reconcile-then-archive in `why`.
+  - The queue-lock probe creates nothing.
+  - Unknown blocked reasons get `/work`.
+- Evidence: 16 new tests in tests/r38/test_r38_session_attention.py. Full suite 1501 passed
+  / 73 skipped; native 865 passed; arch, ruff and compile clean.
+- Review: the first round found one HIGH (uncertain chats were sent to `--archive`) and
+  four MEDIUMs, all fixed. The re-review approved, and its LOW cleanups were applied.
+- Open: `clock_moved_backwards` maps to `/resume`, which may stop again until the clock is fixed.
+  Listing still creates per-chat interactive lock files through `is_active`, as P3.5 already did.
+  Commit 3f4198c accidentally included an early P4.4 DEPLOYMENT.md edit; it is completed here.
