@@ -885,3 +885,79 @@ Open:
 - Hub-queued continuations do not show the notice; it is in the step log and trace.
 - The wheel build was not run locally (no setuptools offline); CI's distribution check covers
   the profile packaging.
+
+## P3.4 Output cap and cut outputs, without an Egin rebuild (76da3f7)
+
+Decision (conservative, loop rule 8): the Egin binary is unchanged in R38. Its sha256 is part of
+every session's binding on every route. Rebuilding it would strand far more than P3.5 migrates,
+and would need new binaries everywhere.
+
+Plan items:
+- Model-list lookup: it is already never made in AMAZONIA's configuration. The existing
+  PATCHES entry covers `run.rs:452`, and `vision`, `review` and `helper` are false.
+  - Verified natively: with HTTP(S)_PROXY pointed at a recording proxy that refuses
+    everything, the proxy saw nothing and the mock saw only chat completions.
+  - Positive control: with external mode off, Egin went to `api.you.com`.
+  - For a bare model id, Egin's lookup targets the You.com router, not Vercel.
+  - Guards: the PATCHES entry, the `agent.toml` flags, and no `deadline` (which keeps the
+    low-effort `reasoning_effort` retry off).
+- `reasoning_effort` and sampling: not set. The Nemotron profile needs none.
+- Connect timeout: deferred. It would need a new binary. Today a hung connect is bounded by
+  the turn deadline (600 s by default for Home); the step ends as `process_timeout` with a safe
+  checkpoint and continues with `/resume-turn`. Egin itself retries failed calls for up to
+  600 s.
+
+What changed:
+- `max_tokens = 8192` for NaviGator Nemotron through route settings, pinned per session as
+  `output_limit` beside `context_ceiling`.
+  - New sessions always pin it. Unpinned checkpoints get no cap and keep their binding.
+  - A corrupt pin is Blocked.
+  - Other routes are byte-identical.
+  - B5 runs use a fresh store, so P3.6 runs get the cap.
+- The input budget reserves `max(reserve, max_tokens)`:
+  - 32k: 67,768 bytes (was 80,056 without the cap). Compaction now starts around 14.9k
+    prose tokens, down from about 17.6k. A 60 KB Home request still fits.
+  - 131k: 209,080 bytes.
+- Cut outputs: an assistant event with usage.completion at or above the pin counts as cut,
+  because Egin discards `finish_reason`.
+  - A cut final reply leaves the turn `unverified`.
+  - A cut tool call that Egin still dispatched (blank arguments become `{}`; a provider may
+    re-close cut JSON) is flagged as `cut_tool_call_dispatched` (tool names only). It makes
+    the turn `blocked` when the tool is not a replay-safe read.
+  - The model gets one fixed note to split large content.
+  - Home chat notices; the step log and trace record cuts everywhere.
+
+Evidence:
+- B5 data: the largest normal completion is 3,969 tokens, reasoning included. Completion is
+  at least reasoning in all 4,902 events, with a median reasoning share of 0.71. Only 5 events
+  reached 8,192, all runaways of 62,965 tokens or more.
+- Tests: `tests/r38/test_r38_route_output.py` (31 of 34 failed on the old code; 3 guards
+  passed) and `tests/r38/test_r38_output_cuts.py` (8 of 15 fail with the fixes disabled; the
+  rest are negative cases).
+- Natively confirmed: a cut tool call with invalid JSON is not dispatched; a cut call with
+  blank arguments is dispatched and gets flagged and blocked; the provider receives exactly one
+  note.
+- Gates:
+  - full suite: 1372 passed, 72 skipped (one flake on the first run; a clean rerun);
+  - native: 762 passed;
+  - architecture check, CI ruff, compileall and ruff on touched files: clean.
+
+Reviews:
+- No HIGH.
+- MEDIUM, fixed:
+  - the docs overstated Egin's refusal of cut tool calls (cut dispatches are now detected and
+    flagged);
+  - the model was never told its output was cut;
+  - the input budget had no room for the cap.
+- LOW, fixed:
+  - detection relies on reported usage;
+  - the evidence comment on `OUTPUT_LIMITS`;
+  - accurate connect-timeout wording;
+  - notices appear in Home chat only;
+  - approval phase precedence;
+  - the `deadline` guard.
+
+Open:
+- Detection needs reported usage; a provider that sends none (completion 0) is never flagged.
+- Hub and workers show cut and failed-execution flags only in the step log and trace.
+- The connect timeout waits for a release that changes the binary anyway.

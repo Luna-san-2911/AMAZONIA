@@ -138,7 +138,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - Also from b5-after2: the reporting guidance tells the model to state the outcome of its
     last execution, and to keep a working result instead of replacing it with an untested
     one. Acceptance: a test in which a final reply after a failed last run is flagged.
-- [ ] P3.4 Egin patch:
+- [x] P3.4 (76da3f7; no binary change, connect timeout deferred) Egin patch:
   - skip the Vercel model-list lookup when `context_limit` is set
   - add an HTTP connect timeout
   - `reasoning_effort` / sampling only if the profile needs them
