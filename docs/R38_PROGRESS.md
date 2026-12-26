@@ -609,3 +609,66 @@ Open:
 - 262,144 is less than the 1M the owner quoted. AMAZONIA's ceiling for the route stays
   131,072 as planned.
 - The P3.1 reviewer flagged this assumption before the call.
+
+## P2.3 measured: b5-after2 (frozen 7f60a80) vs b5-after (8cd02d6) vs b5-base2 (799b3e7)
+
+All 30 runs completed with no failures. Limits, tasks, samples, binary and benchmark tool
+scripts were the same as the two earlier plans. Rates are shown with 95% Wilson intervals.
+Paired tests are exact McNemar tests on the 15 (competition, sample) pairs. The analysis
+script is in the session scratchpad (`p23/compare.py`) and is read-only.
+
+| measure | full base2 | full after | full after2 | minimal base2 | minimal after | minimal after2 |
+|---|---|---|---|---|---|---|
+| valid submission | 8/15 [0.30,0.75] | 9/15 [0.36,0.80] | 7/15 [0.25,0.70] | 10/15 [0.42,0.85] | 5/15 [0.15,0.58] | 12/15 [0.55,0.93] |
+| valid and not trivial | 7/15 [0.25,0.70] | 6/15 [0.20,0.64] | 7/15 [0.25,0.70] | 7/15 [0.25,0.70] | 3/15 [0.07,0.45] | 12/15 [0.55,0.93] |
+| above median | 2/15 [0.04,0.38] | 2/15 [0.04,0.38] | 2/15 [0.04,0.38] | 3/15 [0.07,0.45] | 1/15 [0.01,0.30] | 6/15 [0.20,0.64] |
+| 60-step budget exhausted | 6/15 | 4/15 | 0/15 | 11/15 | 8/15 | 1/15 |
+| done without valid | 5/15 | 4/15 | 8/15 | 3/15 | 4/15 | 2/15 |
+| run_solution accepted/calls | 2/424 | 3/406 | 67/85 | 2/506 | 3/453 | 72/100 |
+| runs that ran own solution | 2/15 | 3/15 | 15/15 | 2/15 | 3/15 | 15/15 |
+| median model calls | 44 | 46 | 14 | 60 | 60 | 20 |
+| median wall s | 72 | 82 | 37 | 84 | 86 | 51 |
+
+Mechanism: P2.3 worked as intended.
+- `run_solution` calls accepted: about 1% before (2-3 of 400-500), 72-75% after.
+- Every run executed its own solution at least once (before: 2-3 of 15).
+- Budget exhaustion fell from 4-11 runs to 0-1.
+- Median model calls fell from 44-60 to 14-20.
+- Median wall time fell from 72-86 s to 37-51 s.
+
+Outcomes:
+- Minimal arm:
+  - non-trivial valid submissions: 3 -> 12 against b5-after (+9/-0, p=0.004), and 7 -> 12
+    against the baseline (+5/-0, p=0.06);
+  - above the median: 1 -> 6 (p=0.06).
+- Full arm: no change.
+  - valid: 9 -> 7 (+2/-4, p=0.69);
+  - non-trivial: 6 -> 7 (p=1.0);
+  - above the median: 2 -> 2.
+- Full against minimal in b5-after2: minimal leads, 12 against 7 non-trivial (+1/-6,
+  p=0.125). That is not significant, but it points the wrong way for the full harness, and
+  it is reported as such.
+
+Why the full arm did not improve:
+- 7 of its 15 runs (minimal: 3) had a run with exit 0 that wrote a submission. The model then
+  rewrote `solution.py` to "improve" it. The last run failed or wrote no submission, and the
+  model ended `done` with a final reply describing success.
+- Typical attempt sequences are `[(0, True), (1, False)]` and
+  `[(0, True), (0, False) x9]`.
+- No run did this in either earlier plan, because almost no run could execute.
+- All 3 nomad runs and all 3 pizza runs in the full arm ended this way or with no valid output.
+- Two causes are separable:
+  - the benchmark tool layer keeps only the last attempt's output;
+  - the model reports success after a failed last attempt.
+
+  The first is benchmark-specific and stays unchanged for comparability. The second is a
+  general reliability problem for AMAZONIA: the final reply contradicts the last tool
+  result.
+
+Decisions:
+- P3.3 acceptance gains a check: the reporting guidance tells the model to state the outcome
+  of its last execution and to keep a working result rather than replace it with an untested
+  one. `failed` is added to REPORTING_GUIDANCE as planned.
+- P3.6 must compare against both b5-after and b5-after2.
+- P3.6 must make the benchmark run store carry the route's `model_contexts` record (P3.1
+  review M3). Otherwise the third run measures 32k, not the raised context.
