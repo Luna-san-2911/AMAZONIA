@@ -152,7 +152,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   - add sandbox, autonomy, SSH and context steps
   - show the summary after verification
   - add a terminal-only `/mode` command
-- [~] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases.
+- [x] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases. (c2cbd5b)
 - [ ] P4.4 `amazonia sessions` flags stranded and stuck checkpoints and offers reconcile
   or archive.
 - [ ] P4.5 Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.

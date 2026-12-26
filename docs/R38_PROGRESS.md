@@ -446,3 +446,63 @@ Decisions for phase 3:
 - Benchmark: the B5 tools (`read_public`, `write_solution`, `run_solution`) live in the
   benchmark scripts; changing them breaks comparability with P2.1, so only harness-level
   fixes (P2.3) are measured, under a fresh plan.
+
+## P4.3 One `/resume` (c2cbd5b)
+
+What changed:
+- `chat_resume.py` (319 lines): `/resume` surveys local records for this chat, in order:
+  an unfinished SSH check, the model turn, approved coding tasks at a safe checkpoint, then
+  unsettled investigations. It also lists what needs attention and is never retried here: an
+  uncertain, stopped or blocked turn, and any proposal still `executing` or
+  `needs_reconciliation`. `/resume <id>` dispatches directly; `/resume-turn`,
+  `/resume-code` and `/resume-investigation` remain as aliases.
+- `resume_rules.py` (90 lines): the acceptance predicates moved out of `actions.py`,
+  `verification.py`, `egin_checkpoint.py` and `chat_banner.py`. The functions that resume call
+  them.
+- Safety:
+  - A lone SSH check or turn runs at once, also without a terminal, as at HEAD; neither has
+    a recorded effect to repeat, and `test_ssh_onboarding.py` relies on it.
+  - A coding task or investigation needs `/resume <id>` or a y/N confirmation in a terminal
+    naming the ID. With several candidates and no terminal, nothing runs.
+  - Every displayed field goes through `clean()`.
+- `tests/test_upgrade.py`: the PR 33 legacy in-flight checkpoint is checked through `/resume`
+  (listed, not run, provider request count unchanged), then through `/resume-turn`.
+
+Evidence:
+- `tests/r38/test_r38_resume.py`: 54 tests. Of the 52 in the first fix round, 49 failed on
+  HEAD source. The 3 that passed are guards: the aliases and the literal truth tables of
+  `resume_code` (24 rows) and `resume_investigation` (20 rows), which hold at HEAD and now.
+- A reviewer fuzzed the refactored predicates against HEAD: 72,701 cases, 0 differences.
+- Gates:
+  - full suite: 1101 passed, 66 skipped, plus the known `test_learning` "0s/1s ago" timing
+    flake, which fails 3 in 12 on HEAD too and passed 3/3 on rerun;
+  - native: 486 passed;
+  - architecture check and the CI ruff gate: clean;
+  - ruff on touched files: no new findings.
+- `test_upgrade.py` could not run locally (it builds PR 33 wheels, which needs network). The
+  implementer simulated it with the real `chat()` and the installed Egin; CI's Linux
+  integration job is the real check.
+
+Reviews:
+- Round 1:
+  - HIGH: `test_upgrade.py` would fail in CI.
+  - MEDIUM: an executing code task was hidden.
+  - MEDIUM: a bare `/resume` ran a `needs_reconciliation` proposal.
+  - 5 LOW.
+  - All fixed.
+- Round 2, fresh reviewer: no HIGH.
+  - MEDIUM: a bare `/resume` still runs a lone SSH check or turn without a TTY. Decision: keep
+    HEAD's behaviour (the conservative option for compatibility, since no step that may have
+    acted is retried) and document the exception in ARCHITECTURE.
+  - LOWs fixed by the lead:
+    - narrowed the `resume_rules` docstring;
+    - a blocked turn now gets a `/work` row;
+    - the sort no longer crashes on mixed timestamp types;
+    - the ARCHITECTURE warning now applies only to executing or needs-reconciliation
+      proposals;
+    - 2 tests added.
+
+Open:
+- `test_offered_*_are_exactly_those_resume_*_accepts` partly checks the code against itself
+  (the literal tables are the independent check).
+- A blank answer at a prompt resumes nothing.
