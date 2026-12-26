@@ -598,3 +598,14 @@ Open:
 - Decision (conservative, loop rule 8): the benchmark extracts its source from the frozen
   commit, so phase 3 work may proceed in the working tree while it runs. The phase 3 release
   and P3.6 wait for the b5-after2 result.
+
+## P3.1 note: what NaviGator's /v1/models reports (one authorized GET, 2026-12-25)
+
+`GET https://api.navigator.ai.ufl.edu/v1/models` returns one row:
+`{"id": "nemotron-3-super-120b-a12b", "object": "model", "created": 1677610602, "owned_by": "openai", "mode": "completion", "max_input_tokens": 262144, "max_output_tokens": 262144}`.
+
+- There is no `max_model_len`. This is a LiteLLM-style gateway, so P3.1 reads
+  `max_input_tokens` (and `max_model_len` where a vLLM server reports it).
+- 262,144 is less than the 1M the owner quoted. AMAZONIA's ceiling for the route stays
+  131,072 as planned.
+- The P3.1 reviewer flagged this assumption before the call.
