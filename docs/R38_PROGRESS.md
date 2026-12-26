@@ -1053,3 +1053,16 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
 - Open: `clock_moved_backwards` maps to `/resume`, which may stop again until the clock is fixed.
   Listing still creates per-chat interactive lock files through `is_active`, as P3.5 already did.
   Commit 3f4198c accidentally included an early P4.4 DEPLOYMENT.md edit; it is completed here.
+
+## P4.5 prebuilt Egin binaries (8a11a67)
+
+- Change: a hash-pinned download with cargo fallback, an `egin-binaries.yml` release workflow, and `scripts/pin_egin_binaries.py`.
+  - An existing verified binary is never replaced by default. P3.5 migration does not cover a binary sha change, so replacing it would strand every chat.
+  - The pin table ships empty: binaries can only be pinned after the first tag build (two-step release, see DEPLOYMENT.md).
+- Evidence: 23 tests against a loopback server. Full suite 1524 passed / 73 skipped;
+  native 897 passed; arch, ruff and compile clean. Egin uses rustls, so the CI libssl `ldd` check should pass.
+- Review: no HIGH. Four MEDIUMs (reinstall could delete a working binary, tag-pinned actions,
+  .sha256 adding no authenticity, warnings on stdout) and five LOWs were all fixed. Provenance is now
+  checked with `gh attestation verify`. The fixes were not re-reviewed, as no HIGH was found.
+- Open: the workflow has never run on GitHub (manylinux steps, the Windows `container: ""`).
+  The repo must be public, or assets downloadable, for installs to use them.

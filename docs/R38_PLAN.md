@@ -175,10 +175,10 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [x] P4.3 One `/resume` that picks the right kind. Keep the old commands as aliases. (c2cbd5b)
 - [x] P4.4 (5e814f9) `amazonia sessions` flags stranded and stuck checkpoints and offers reconcile
   or archive.
-- [~] P4.5 Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.
+- [x] P4.5 (8a11a67) Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.
   - `amazonia install` downloads and verifies against the pinned sha256, with cargo as a
     fallback.
-- [ ] P4.6 Read-only local inspection, as a `propose` action:
+- [~] P4.6 Read-only local inspection, as a `propose` action:
   - registered roots only
   - deny-list for `.ssh`, `.env` and credentials
   - resolve junctions before checking the root
