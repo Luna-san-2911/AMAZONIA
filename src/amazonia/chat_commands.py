@@ -18,6 +18,7 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("/mode                         Show supervised mode or workspace autonomy")
         terminal.line("/mode autonomy                Turn on workspace autonomy (type autonomy to confirm)")
         terminal.line("/mode supervised              Turn off workspace autonomy")
+        terminal.line("/mode inspect [off]           Let local file inspection run without a y/N (type inspect)")
         terminal.line("/monitor                      Show saved campaigns, model usage and action outcomes")
         terminal.line("/ssh-list                     List saved SSH profiles")
         terminal.line("/ssh-connect <alias>          Connect to a saved host")
@@ -39,7 +40,7 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         # Operator-typed only: Hub texts go to the model path, never to this parser.
         from .workspace_mode import command
         return command(user, home.store, getattr(agent, "selection", None)
-                       or getattr(home, "active_model", None), terminal)
+                       or getattr(home, "active_model", None), terminal, session=session)
     if user == "/monitor":
         from .session_registry import list_sessions
         from .supervision import campaigns, outcomes, session_metrics

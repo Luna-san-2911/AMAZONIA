@@ -162,6 +162,9 @@ def describe(record: dict, *, brief: bool = False) -> str:
     elif action == "browser_check":
         rows += ["Run project JavaScript in disposable sandboxed Chromium contexts at desktop and mobile sizes.",
                  "Save local screenshots. Approved files and interaction " + json.dumps(payload, sort_keys=True)]
+    elif action == "inspect_local":
+        rows += [f"Read only: {payload.get('project') or 'registered root'} / {payload['path']} "
+                 f"(offset {payload['offset']})", "The model receives the contents as untrusted data."]
     elif action == "visual_review":
         rows += [f"Artifact: {payload['project']} / {payload['path']} (page {payload['page']})",
                  f"Destination: {payload['endpoint']} · {payload['model']}",

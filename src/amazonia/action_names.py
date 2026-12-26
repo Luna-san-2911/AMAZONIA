@@ -20,6 +20,7 @@ ACTION_NAMES = (
     "evaluate_learning_update",
     "import_engine_evidence",
     "import_entire_evidence",
+    "inspect_local",
     "install_software",
     "investigate_code",
     "investigate_dossier",

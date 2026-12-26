@@ -63,6 +63,49 @@ def set_workspace(store: Store, enabled: bool) -> dict:
     return record
 
 
+LOCAL_INSPECTION_SCOPE = "read-only inspect_local under registered project roots, deny-list applied"
+LOCAL_INSPECTION_DAYS = 30
+
+
+def _inspection_digest(record):
+    return digest(["local_inspection", LOCAL_INSPECTION_SCOPE, record.get("granted_at"),
+                   record.get("expires_at"), record.get("session")])
+
+
+def local_inspection_grant(store: Store, now=None) -> dict | None:
+    """The terminal-made grant that lets inspect_local run without a y/N; None when absent or expired.
+
+    The digest detects a damaged or hand-edited record; it is not a signature, so anyone who
+    can write the state directory could forge one. The state directory is the trust boundary.
+    """
+    record = store.get("autonomy", "local_inspection")
+    if record is None or record == {"mode": "supervised"}:
+        return None
+    if (not isinstance(record, dict) or record.get("mode") != "local_inspection"
+            or record.get("scope") != LOCAL_INSPECTION_SCOPE
+            or not isinstance(record.get("expires_at"), (int, float))
+            or record.get("digest") != _inspection_digest(record)):
+        raise Blocked("Local inspection grant is invalid; reinstall it from the terminal")
+    if (time.time() if now is None else now) >= record["expires_at"]:
+        return None
+    return record
+
+
+def set_local_inspection(store: Store, enabled: bool, session: str = "") -> dict:
+    """Terminal-only (/mode inspect): install or remove the local inspection grant."""
+    if type(enabled) is not bool or not isinstance(session, str):
+        raise ValueError("enabled must be a boolean and session a string")
+    if not enabled:
+        store.put("autonomy", "local_inspection", {"mode": "supervised"})
+        return {"mode": "supervised"}
+    granted = time.time()
+    record = {"mode": "local_inspection", "scope": LOCAL_INSPECTION_SCOPE, "granted_at": granted,
+              "expires_at": granted + LOCAL_INSPECTION_DAYS * 86_400, "session": session}
+    record["digest"] = _inspection_digest(record)
+    store.put("autonomy", "local_inspection", record)
+    return record
+
+
 def status(store: Store) -> dict:
     limits, grant = workspace_limits(store)
     return {"mode": "workspace" if grant else "supervised", "grant": grant, "limits": asdict(limits),
