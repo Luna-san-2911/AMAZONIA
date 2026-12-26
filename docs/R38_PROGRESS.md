@@ -990,3 +990,12 @@ Open:
   - An uncertain step can only be reconciled by the previous release (old chats) or
     by /work and /resume (current chats).
   - session_archive.py is at 362 lines.
+
+## P3.6 launch (b5-after3)
+
+- The benchmark scripts were extended in b1eba19 (review: one HIGH, wrong-pin runs counted
+  as valid, fixed and re-reviewed clean). Plan b5-after3 was frozen at source 31e94d5 with
+  `model_context_pins` {context_ceiling 131072, output_limit 8192} from one authorized
+  NaviGator `/v1/models` probe. Both arms get the record, so the comparison stays
+  instructions-only. Note that b5-after and b5-after2 ran at 32k.
+- Launched 2026-12-26 14:27 via run-b5.ps1; the first full run (spaceship s1) scored 0.81264, bronze, in 9 model calls.
