@@ -33,6 +33,8 @@ def parse():
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     egin.add_argument("--reinstall", action="store_true",
                       help="Replace a verified binary; chats bound to the old binary digest stop working")
+    egin.add_argument("--prebuilt", type=Path, help=argparse.SUPPRESS)  # P5.2: staged by Home
+    egin.add_argument("--no-build", action="store_true", help=argparse.SUPPRESS)
     check = sub.add_parser("model-check", help="Test one Egin model using a synthetic tool call")
     check.add_argument("model")
     check.add_argument("--allow-external", action="store_true", help="Allow potentially billable external inference")
@@ -327,9 +329,8 @@ def main():
             from .installation import install
             return install(args.state, with_evolution=args.with_evolution)
         if args.command == "install-egin":
-            from .egin_install import install_egin
-            print(json.dumps(install_egin(Store(args.state), reinstall=args.reinstall)))
-            return 0
+            from .remote_egin import cli_install
+            return cli_install(args)
         if args.command == "ssh":
             from .ssh_onboarding import check_remote, setup_remote
             if args.check is not None:

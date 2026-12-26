@@ -231,7 +231,7 @@ print(str(target))
         return target
 
     def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict,
-                  bundle: dict, dependency: dict | None = None):
+                  bundle: dict, dependency: dict | None = None, egin: dict | None = None):
 
         # Bootstrap resource request is explicitly approved before this method.
         # No network or environment installation is done on the login node.
@@ -257,6 +257,7 @@ print(str(target))
         if not roots:
             raise ValueError("Authorized project roots required")
         from .bootstrap_package import staged_relative_path
+        from .remote_egin import install_lines
         packages, checks = [], []
         wheels = [bundle, dependency] if dependency is not None else [bundle]
         for wheel in wheels:
@@ -298,6 +299,7 @@ print(str(target))
             f'printf %s {shlex.quote(canonical(config).decode())} | '
             f'{shlex.quote(self.host.python)} -m amazonia.cli _configure --state {shlex.quote(self.host.state)}',
             f'{shlex.quote(self.host.python)} -m amazonia.cli _discover --state {shlex.quote(self.host.state)}',
+            *install_lines(self.host.python, self.host.state, egin),
             "",
         ])
         if self.host.execution_backend == "tmux":

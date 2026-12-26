@@ -1,6 +1,7 @@
 """Home-side registry, explicit approvals, and acknowledged knowledge transfer."""
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 from dataclasses import asdict, replace
@@ -114,13 +115,22 @@ class Home:
                 row["status"] = "stage_uncertain"
                 self.store.put("hosts", host.id, row)
             raise
+        from .remote_egin import home_asset, stage
+        try:  # optional: without it the Remote keeps the install-egin path
+            staged_egin = stage(connection, home_asset(self.store))
+        except Exception as exc:
+            print("Prebuilt Egin not staged (" + str(exc) + ")", file=sys.stderr, flush=True)
+            staged_egin = None
         with self.store.transaction("hosts"):
             row.update(status="bootstrap_intent", staged_package=staged,
                        staged_dependency=staged_dependency)
+            if staged_egin is not None:
+                row["staged_egin"] = staged_egin
             self.store.put("hosts", host.id, row)
         try:
             job = connection.bootstrap(resources=resources, roots=roots,
-                                       policy=policy, bundle=bundle, dependency=dependency)
+                                       policy=policy, bundle=bundle, dependency=dependency,
+                                       **({"egin": staged_egin} if staged_egin else {}))
         except Exception:
             with self.store.transaction("hosts"):
                 row["status"] = "bootstrap_uncertain"
@@ -165,9 +175,11 @@ class Home:
                             install = "ready"
                         elif current and current.get("host") == row["host"]:
                             install = current.get("status")
+                from .remote_egin import reconcile
+                egin = reconcile(self.store, host.id, row["host"], status)
                 result.append({"host": host.id, "reachable": True, "revision": host.revision,
                                "role": "Remote", "headquarters": self.headquarters["id"],
-                               "status": status, "installation": install,
+                               "status": status, "installation": install, **egin,
                                **({"resource_enforcement": row.get("policy", {}).get("resource_enforcement", "advisory")}
                                   if host.execution_backend == "tmux" else {})})
             except (Blocked, OSError) as exc:

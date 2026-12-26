@@ -665,7 +665,22 @@ The listed values are examples; do not copy them into production unchanged.
 The Remote profile's runtime core does not require the model harness,
 Obsidian, ShinkaEvolve or Entire for ordinary deterministic campaign execution.
 Optional coding steps require the pinned Egin binary and provider configuration.
-Install Egin once in an authorized compute allocation with
+
+**Prebuilt Egin in the bootstrap.** When `PINS` has an entry for the Egin revision and
+`x86_64-unknown-linux-gnu` and the Remote reports `uname -m` = `x86_64`, Home downloads
+the asset, checks it against the pin and sends it over the existing SSH alias to
+`<root>/packages/<revision>/egin-<rev12>-x86_64-unknown-linux-gnu`. Nodes need no internet
+access. The bootstrap allocation runs `install-egin --prebuilt PATH --no-build`, which
+accepts only that location, re-hashes the file against the pin in the Remote's own wheel,
+runs `--version`, keeps an already verified binary and never runs Cargo. The file is
+deleted afterwards. Neither the model key nor the bridge token is involved. The outcome
+is recorded on the Remote and reconciled into the Home host row. `amazonia hosts` shows
+`egin: installed` with the sha256, or `egin: missing` with the reason (sha mismatch, no
+pin for the platform, a binary that fails `--version` because of an old glibc) and the
+next step. A failed staging or install never fails the bootstrap. Without a pin, or on
+another architecture, nothing is sent and the bootstrap is unchanged.
+
+When `hosts` shows `egin: missing`, install Egin once in an authorized compute allocation with
 `amazonia install-egin --state /path/to/remote/state`, using that Remote's
 installed Python environment. Confirm Rust/Cargo, Git and download access
 or register an independently reviewed patched binary with its SHA256.

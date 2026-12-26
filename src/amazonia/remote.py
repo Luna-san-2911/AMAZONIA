@@ -188,6 +188,8 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         status = summary(store, scheduler=scheduler)
         from .project_authorization import project_summary
         status["autonomous_projects"] = project_summary(store)
+        from .remote_egin import node_status
+        status["egin"] = node_status(store)
         return status
     if op == "project_start":
         from .project_runtime import register_project, launch_project

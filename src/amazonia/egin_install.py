@@ -1,6 +1,7 @@
 """Build and install the pinned Egin executable with a restricted tool boundary."""
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -12,6 +13,7 @@ from . import egin_prebuilt
 from .egin_runtime import EGIN_REVISION, verified_binary
 from .storage import Blocked, Store, checksum, atomic_bytes
 
+_NAME = "egin.exe" if os.name == "nt" else "egin"
 EGIN_SOURCE = "https://github.com/zaidmukaddam/egin.git"
 
 # An external-tools-only agent must not merely hide the built-in tools.
@@ -138,14 +140,25 @@ STRANDED = ("Warning: the Egin binary digest changed from {old} to {new}. Chats 
             "with amazonia sessions and archive them, or open them with the old binary.")
 
 
-def install_egin(store: Store, *, reinstall: bool = False) -> dict:
+def install_egin(store: Store, *, reinstall: bool = False, prebuilt: Path | None = None,
+                 build: bool = True) -> dict:
     """Install the reviewed revision: a hash-pinned prebuilt binary, else a Cargo build.
 
     This is an explicit operator installation. No model invocation or API
     credential is required. No Rust build tree is retained after success.
     An already verified binary is kept unless reinstall is set, because a new
     binary digest changes the binding of every saved Egin checkpoint.
+    prebuilt is a binary Home transferred (P5.2) and is deleted afterwards whatever the
+    outcome. With build=False an unusable prebuilt raises Blocked instead of running Cargo.
     """
+    try:
+        return _install_egin(store, reinstall, prebuilt, build)
+    finally:
+        if prebuilt is not None and (prebuilt.is_symlink() or prebuilt.is_file()):
+            prebuilt.unlink()
+
+
+def _install_egin(store: Store, reinstall: bool, prebuilt: Path | None, build: bool) -> dict:
     if store.get("host", "config"):
         from .discovery import compute_only
         compute_only()
@@ -159,7 +172,7 @@ def install_egin(store: Store, *, reinstall: bool = False) -> dict:
                 return {"path": str(path), "sha256": sha, "revision": EGIN_REVISION}
             except (Blocked, OSError, subprocess.SubprocessError):
                 pass
-        record = _install(store)
+        record = _install(store, prebuilt, build)
         old = previous.get("sha256")
         if old and old != record["sha256"]:
             print(STRANDED.format(old=old[:12], new=record["sha256"][:12]), file=sys.stderr, flush=True)
@@ -178,7 +191,7 @@ def _publish(store: Store, destination: Path, env, expected: str | None = None) 
     return record
 
 
-def _install(store: Store) -> dict:
+def _install(store: Store, prebuilt: Path | None = None, build: bool = True) -> dict:
     folder = store.root / "runtime" / "egin"
     folder.mkdir(parents=True, exist_ok=True)
     if folder.is_symlink():
@@ -195,7 +208,10 @@ def _install(store: Store) -> dict:
     # match the pin and run here.
     staged = folder / (".staged-" + name)
     staged.unlink(missing_ok=True)
-    sha = egin_prebuilt.fetch(staged)
+    if prebuilt is not None:
+        sha, reason = _take(prebuilt, staged)
+    else:
+        sha, reason = egin_prebuilt.fetch(staged), "no verified prebuilt download"
     if sha:
         try:
             subprocess.run([str(staged), "--version"], cwd=folder, env=env,
@@ -203,14 +219,32 @@ def _install(store: Store) -> dict:
             if checksum(staged) != sha:
                 raise OSError("staged Egin digest changed")
         except (OSError, subprocess.SubprocessError):
-            # Verified bytes that do not run here (for example a newer glibc): use Cargo.
-            print("Prebuilt Egin does not run on this machine; building from source",
-                  file=sys.stderr, flush=True)
+            # Verified bytes that do not run here (for example a newer glibc).
+            reason = "the prebuilt binary does not run on this machine (glibc?)"
             staged.unlink(missing_ok=True)
         else:
             os.replace(staged, destination)
             return _publish(store, destination, env, expected=sha)
+    if not build:
+        raise Blocked("Prebuilt Egin not installed: " + reason)
+    print("Prebuilt Egin not used (" + reason + "); building from source", file=sys.stderr, flush=True)
     return _build(store, folder, destination, env)
+
+
+def _take(source: Path, staged: Path) -> tuple[str | None, str]:
+    """Copy a transferred binary to staging only if it matches this host's own pin."""
+    entry = egin_prebuilt.pinned()
+    if entry is None:
+        return None, "no prebuilt pin for this platform and Egin revision"
+    if source.is_symlink() or not source.is_file():
+        return None, "the transferred binary is missing"
+    data = source.read_bytes()
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        return None, "the transferred binary's sha256 differs from the pin"
+    atomic_bytes(staged, data)
+    if os.name != "nt":
+        staged.chmod(0o700)
+    return entry["sha256"], ""
 
 
 def _build(store: Store, folder: Path, destination: Path, env) -> dict:
