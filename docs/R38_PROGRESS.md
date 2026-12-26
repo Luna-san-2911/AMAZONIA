@@ -1099,3 +1099,21 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
     are not in Egin's CREDENTIALS scrub list. This is LOW today: external tool style means no
     bash, and the only MCP connection is URL-only. Patch it in the next pinned binary and add guard tests.
   - Whether HiPerGator $HOME or /blue works for the key file is still open (P5.6).
+
+## P5.2 Remote prebuilt Egin (e152e97)
+
+- Change:
+  - Home verifies the pinned Linux binary and transfers it over SSH.
+  - The bootstrap allocation re-verifies it and installs it, never falling back to cargo there.
+  - The outcome is shown in `hosts`.
+  - With no pin, the bootstrap is byte-identical to before.
+- Evidence: 20 tests. Full suite 1650 passed / 76 skipped; native 1058 passed; arch, ruff and compile clean.
+- Review: no HIGH. Four MEDIUMs, all fixed:
+  - a failed install was hidden behind a successful bootstrap
+  - cargo could run inside a time-limited allocation
+  - a staging error blocked the bootstrap
+  - `--prebuilt` deleted any path it was given
+- Open:
+  - Nothing has run on a real cluster.
+  - A real-size SSH transfer is untested.
+  - `cli.py` and `remote.py` are at 398 lines.

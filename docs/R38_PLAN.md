@@ -189,8 +189,8 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 - [x] P5.1 (99bf1d1) NaviGator key delivery to compute nodes: a 0600 key file read at step time, and
   `sbatch --export=NONE` plus explicit variables.
-- [~] P5.2 The Remote bootstrap uses the prebuilt Linux Egin binary.
-- [ ] P5.3 `answer` directive, alongside pause and resume, recorded as a researcher event.
+- [x] P5.2 (e152e97) The Remote bootstrap uses the prebuilt Linux Egin binary.
+- [~] P5.3 `answer` directive, alongside pause and resume, recorded as a researcher event.
   Check whether it affects the grant fingerprint.
 - [ ] P5.4 A status/answer command on the login node, usable over plain SSH or Open
   OnDemand.
