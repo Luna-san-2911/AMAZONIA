@@ -3,6 +3,10 @@
 Sorted, because `action_schema.action` lists them as an enum and the specs are an Egin
 binding input that must be identical in every process. action_dispatch checks at import
 that its handlers are exactly these names.
+
+Adding, removing or renaming an action changes the Home specs, so it is binding-breaking:
+freeze the previous specs in agent/previous/ and add a row to home_migration.DEFINITIONS,
+or every saved Home chat is refused.
 """
 
 ACTION_NAMES = (

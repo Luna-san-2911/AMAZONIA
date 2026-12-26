@@ -7,7 +7,9 @@ in the terminal (covered_routes). Every tick re-checks the route before a slice 
 import time
 
 from . import covered_routes
+from .session_registry import refuse_unfinished
 from .storage import Blocked, digest, ident, local_lock
+from .egin_runtime import DefinitionChanged
 from .turn_continuation import resume
 
 
@@ -47,6 +49,15 @@ def _still_covered(store, session, cost):
         return False
 
 
+def _next_step(store, session):
+    """What `amazonia sessions` says to do about this chat (session_status.next_step)."""
+    from .session_status import next_step, survey
+    try:
+        return next_step(survey(store, session)[0]["migration"], session)
+    except (Blocked, OSError, ValueError, IndexError, KeyError, TypeError):
+        return "amazonia sessions --session " + session
+
+
 def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
     """Reserve the whole slice before dispatch and never refund uncertain work."""
     if operation != "enqueue" and any(value is not None for value in (steps, seconds, hours)):
@@ -54,6 +65,8 @@ def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
     session = ident(session)
     store = home.store
     with local_lock(store.root / "queue_locks" / (session + ".lock"), "Queue owner is busy"):
+        if operation != "show":
+            refuse_unfinished(store, session)  # an archive or restore of this chat did not finish
         row = store.get("turn_queue", session)
 
         def save(status, reason):
@@ -110,6 +123,12 @@ def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
         try:
             result = resume(home, session, steps=1, seconds=slice_seconds,
                             expected_checkpoint=row["checkpoint"])
+        except DefinitionChanged:
+            # Refused at the binding check, before any step: the reservation is returned.
+            row["steps_left"] += 1
+            row["seconds_left"] += slice_seconds
+            row["next"] = _next_step(store, session)
+            return save("blocked", "checkpoint_cannot_migrate")
         except (Blocked, OSError, ValueError):
             return save("blocked", "slice_failed_requires_reconciliation")
         if result["status"] == "completed":

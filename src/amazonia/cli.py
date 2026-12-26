@@ -56,6 +56,16 @@ def parse():
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
+    sessions.add_argument("--archive", nargs="?", const="", metavar="SESSION",
+                          help="Move aside a chat that cannot migrate (dry run unless --yes)")
+    sessions.add_argument("--all-unmigratable", action="store_true", help="With --archive: every such chat")
+    sessions.add_argument("--include-uncertain", action="store_true",
+                          help="With --all-unmigratable: also chats whose last step may have had an effect")
+    sessions.add_argument("--restore", metavar="ARCHIVE_ID", help="Put an archived chat back (dry run unless --yes)")
+    sessions.add_argument("--force", action="store_true",
+                          help="With --archive SESSION: archive an idle chat that could run, to free its name")
+    sessions.add_argument("--archived", action="store_true", help="List archived chats")
+    sessions.add_argument("--yes", action="store_true", help="Archive or restore instead of reporting")
     trace = sub.add_parser("trace", help="Show per-step timing, tokens, tool errors and context, read-only")
     trace.add_argument("session", help="Home session ID or Egin checkpoint ID (see amazonia sessions)")
     trace.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -204,14 +214,13 @@ def _internal_command(args):
 
 
 def _inspect(args):
-    """Read-only local inspection: sessions and per-step traces."""
+    """Local inspection: sessions with their migration status, per-step traces; and the session archive."""
     if args.command == "trace":
         from .trace import trace_command
         print(trace_command(args.state, args.session, as_json=args.json, last=args.last))
-    else:
-        from .session_registry import list_sessions
-        print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
-    return 0
+        return 0
+    from .sessions_cli import cli
+    return cli(Store(args.state), args)
 
 
 def main():

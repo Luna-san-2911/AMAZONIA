@@ -14,8 +14,14 @@ def _review_input(user, home, session, agent, actions, terminal):
     from .presentation import exact_parameters
     pending = actions.pending(session)
     selection = None
-    if user.lower() in {"yes", "approve", "proceed"} and len(pending) == 1:
+    own = [rec for rec in pending if not rec.get("archived_chat")]
+    if user.lower() in {"yes", "approve", "proceed"} and len(pending) == 1 and own:
         selection = pending[0]["id"]
+    elif user.lower() in {"yes", "approve", "proceed"} and pending and not own:
+        # A proposal from an archived chat under this name is never taken by a bare yes.
+        terminal.line(f"The pending proposal is from archived chat {pending[0]['archived_chat']}; "
+                      "review it with details <id> and approve it with approve <id>.", style="yellow")
+        return True
     elif user.startswith("approve "):
         selection = user.split(maxsplit=1)[1]
     elif user.startswith("reject "):
@@ -39,9 +45,11 @@ def _review_input(user, home, session, agent, actions, terminal):
 
 def _approve(selection, home, session, agent, actions, terminal):
     from .presentation import describe, trusted_qc_review
+    from .session_registry import predecessor_proposals
     rec = actions.get(selection, session)
     if rec["status"] != "pending":
         raise Blocked("This proposal is no longer pending. Use /work " + selection + " to review it.")
+    archived_chat = predecessor_proposals(home.store, session).get(rec["id"])
     # Always present the exact record again. The model cannot
     # simulate this input or call execute() from a tool.
     terminal.line("Review requested action", style="bold yellow")
@@ -49,10 +57,17 @@ def _approve(selection, home, session, agent, actions, terminal):
     if rec["action"] == "accept_campaign":
         terminal.line(trusted_qc_review(home, rec))
     terminal.line("Exact approval fingerprint: " + rec["fingerprint"])
+    if archived_chat:
+        terminal.line(f"From archived chat {archived_chat}, not proposed in this chat.", style="yellow")
     if input(f"Authorize {rec['action']} ({selection})? [y/N] ").strip().lower() != "y":
         print("Not executed.")
         return
     follow_up = _execute(rec, selection, session, actions, terminal)
+    if archived_chat:
+        # This chat's model did not propose it: the receipt is shown, no model turn follows.
+        terminal.line(f"No model follow-up: the proposal is from archived chat {archived_chat}. "
+                      f"/work {selection} shows its receipt.", style="dim")
+        return
     _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal)
 
 

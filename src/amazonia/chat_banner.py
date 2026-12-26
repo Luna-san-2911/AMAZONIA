@@ -148,20 +148,30 @@ def stopped(store, state) -> str:
 
 
 def turn(store, *, session, egin_session=None, ssh_unfinished=False) -> list[str]:
+    from .archive_text import reconcile_hint
+    from .session_registry import ARCHIVE, uncertain_predecessors
     state, kind = _turn(store, session, egin_session)
+    archived = [f"archived chat {_clean(key, 44)} may have had an effect in its last step; to reconcile it, "
+                + reconcile_hint({**(store.get(ARCHIVE, key) or {}), "archive_id": _clean(key, 44)},
+                                 _clean(session, 60)) for key in uncertain_predecessors(store, session)[-1:]]
     if kind == "unfinished":
-        return ["last turn unfinished: " + ("/resume-turn" if ssh_unfinished else "/resume")]
+        return ["last turn unfinished: " + ("/resume-turn" if ssh_unfinished else "/resume")] + archived
     if kind == "stopped":
-        return [stopped(store, state)]
-    return [TURN[kind]] if kind in TURN else []
+        return [stopped(store, state)] + archived
+    return ([TURN[kind]] if kind in TURN else []) + archived
 
 
 def approvals(store, session) -> list[str]:
     rows = [row for row in store.items("proposals")
             if isinstance(row, dict) and row.get("session") == session]
+    from .session_registry import predecessor_proposals
     pending = sum(row.get("status") == "pending" for row in rows)
     uncertain = [_clean(row.get("id"), 40) for row in rows if row.get("status") == "needs_reconciliation"]
     text = f"{pending} pending: type pending to review" if pending else "none pending"
+    tagged = predecessor_proposals(store, session) if rows else {}
+    archived = sum(row.get("status") == "pending" and row.get("id") in tagged for row in rows)
+    if archived:
+        text += f" ({archived} from an archived chat: approve <id> only)"
     if uncertain:
         shown = uncertain[0] if len(uncertain) == 1 else "<id>"
         verb = "needs" if len(uncertain) == 1 else "need"

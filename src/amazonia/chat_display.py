@@ -34,6 +34,9 @@ def _display_proposals(terminal, pending):
     terminal.line("Pending approval", style="bold yellow")
     for rec in pending:
         terminal.line(describe(rec, brief=True))
+        if rec.get("archived_chat"):
+            terminal.line(f"  from archived chat {rec['archived_chat']}: approve it only with approve <id>; "
+                          "no model follow-up after it runs", style="yellow")
     terminal.line("details <id>   approve <id>   reject <id>", style="dim")
 
 

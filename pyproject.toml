@@ -29,7 +29,7 @@ entire-agent-amazonia = "amazonia.entire_agent:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-amazonia = ["patches/*.patch", "hub_ui/*.html", "hub_ui/*.css", "hub_ui/*.js", "agent/*.toml", "agent/*.md", "agent/profiles/*.md", "agent/connections/*.toml", "agent/evals/*.toml",
+amazonia = ["patches/*.patch", "hub_ui/*.html", "hub_ui/*.css", "hub_ui/*.js", "agent/*.toml", "agent/*.md", "agent/profiles/*.md", "agent/previous/*.json", "agent/connections/*.toml", "agent/evals/*.toml",
             "agent/skills/*/SKILL.md", "agent/skills/*/references/*", "agent/skills/*/scripts/*",
             "agent/skills/obsidian_upstream/LICENSE"]
 

@@ -113,8 +113,8 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   checkpoint instead of silently changing its binding. A session pinned at 131,072 cannot
   be opened by an earlier release (its binding differs), so downgrading needs a new
   session. No other route's settings or binding change. A local `runtime/context_limits`
-  entry can still only lower the limit. P3.5 still covers the other binding changes of
-  this release.
+  entry can still only lower the limit. The Home prompt and specs changes of this release
+  are migrated as described under "Upgrade from R37".
 - Output cap (R38 P3.4): a new NaviGator Nemotron session also pins `output_limit` =
   8,192 and sends it to Egin as `max_tokens`, with or without a `model_contexts` record
   (P2.2: 8,192 would have cut none of 2,941 normal calls; three runaway outputs of
@@ -282,6 +282,105 @@ AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 ```
 
 In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](AUDIT.md)
+
+### Upgrade from R37 (Home chats)
+
+R38 changes the Home tool specs and the Home system prompt, both part of every Home chat's
+Egin binding. The Egin binary, worker, investigation and benchmark sessions are unchanged.
+
+1. Before upgrading, finish or reconcile running turns. After upgrading, run
+   `amazonia sessions`: each chat has a `migration` field and its queue row's status
+   (`queue`), and nothing is changed.
+   - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
+     PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
+     old binding and system message stay in `previous_definition`, the history is kept.
+     Old NaviGator Nemotron chats keep 32,768 tokens and no output cap; only new chats get
+     the raised limits.
+   - `current` / `migrated`: runs as is.
+   - `in_flight`: its last step died before any recorded effect intent. It is never
+     migrated; archive it, or open it with the previous release to recover the step.
+   - `in_flight_uncertain`: its last step may have had an effect (an effect intent was
+     recorded, or the release recorded none). Reconcile it in the previous release, which can
+     run it, before you archive it; in this release `/work` only shows the step and its
+     receipts.
+   - `in_flight_current` / `in_flight_uncertain_current`: a chat of this release whose step
+     died in flight. `/resume` recovers it (check an uncertain one with `/work` first); the
+     previous release refuses it. It is archived only when named, never by
+     `--all-unmigratable`; once archived, its entry is marked `current` and its warning and the
+     new chat's hint say: restore it, then `/work` and `/resume` in this release.
+   - `not_migratable` (a known definition in a status that does not migrate, such as a
+     paused PR #33 chat or a stopped turn), `unknown_definition` (another release, binary
+     or route settings) and `unreadable`: cannot run under this release. `/resume` does not
+     offer such a turn; it lists it with the archive hint.
+   - `unverifiable`: the Egin binary is not verified; run `amazonia install` first.
+     Setting `AMAZONIA_EGIN_BIN`/`AMAZONIA_EGIN_SHA256` to another binary makes every saved
+     chat `unknown_definition`, because the binary digest is part of every binding: do not
+     archive in that state. `--all-unmigratable` refuses while either variable is set, and
+     when every judged chat is `unknown_definition`; name a chat to archive it anyway.
+   - `archive_pending`: an archive was interrupted; run the same `--archive ... --yes` again.
+   - `restore_pending`: a restore was interrupted; run the same `--restore <id> --yes` again.
+   - `definition_unavailable`: the packaged previous Home definitions are missing or changed;
+     reinstall AMAZONIA. A queued slice on such a chat stops as `blocked` with its reservation
+     returned.
+2. `amazonia sessions --archive <session>` or `--archive --all-unmigratable` reports what
+   would move; add `--yes` to move it. `--all-unmigratable` skips `in_flight_uncertain` chats
+   unless `--include-uncertain` is given; naming such a chat archives it. Only the records
+   keyed by the chat's name move into `archived_sessions/<id>`: the interactive record, queue
+   row, Hub steering message, project focus and the memory and learning receipts, each as its
+   exact bytes (base64) with its SHA-256, so an unreadable record moves and comes back
+   unchanged. The entry also records the IDs of the proposals under the name, and the time, the reason, the old checkpoint ID and, for an in-flight chat, the
+   interrupted step ID and the tool calls that started and never finished (tool name and
+   start time only).
+   - The Egin records (checkpoint, effect intents, step log) and tool receipts stay in place
+     under the old checkpoint ID as evidence; `amazonia trace <session>` still reads them.
+   - Proposals stay in place, so a new chat with that name still lists unresolved approvals.
+     One the entry links, or one created before the new chat's record (or without a valid
+     time), is shown as "from archived chat <archive id>" in the pending list, `/work`,
+     `/resume` and the banner. A bare `yes` never approves it (use `approve <id>`), `/resume`
+     never resumes it, and after it runs only its receipt is shown: the new chat's model gets
+     no follow-up turn for it. The new chat's banner and `/resume` also name an archived chat
+     whose last step may have had an effect. `ssh_verification` stays too: it is a
+     replayable, store-only check of a saved SSH profile that the new chat may continue.
+   - Every step holds the chat's session, queue, checkpoint and Hub inbox locks. The entry is
+     written first (`pending`); while it is pending the chat, the Hub inbox and the queue refuse
+     with "finish it with amazonia sessions --archive <session> --yes" (the Hub checks again
+     under its inbox lock), and a re-run picks up the same entry, refreshes the copy of any
+     record that changed and finishes. Each record is removed only after its copy in the
+     entry is read back and verified; the interactive record moves last. A crash at any
+     write, in any archive or restore round, finishes on a re-run of the same command, under
+     these conditions: the re-run judges the chat again (an interrupted `--force` archive
+     needs the chat idle, else it is refused unchanged), and if a new chat was opened
+     under the name meanwhile (after a restore crashed before writing the interactive
+     record), archive that chat with `--force` first, then re-run the restore. In a bulk archive an open
+     chat, and any other per-chat error, skips that one chat; an archive of a named chat
+     raises instead. A second run changes nothing.
+3. The name then starts a fresh chat with a new checkpoint ID (an ID that has an archive
+   marker or Egin records is never reused), so the old and the new chat never share
+   receipts, intents or step logs. The interrupted turn is listed only in the archive
+   (`amazonia sessions --archived`). `--restore <id> --yes` puts the name-keyed records back
+   if the name is free: it refuses when any record under the name is not the archived copy,
+   and says how to free it. A newer chat under the name, even one that could run, is
+   archived first with `amazonia sessions --archive <session> --force --yes` (a named, idle
+   chat only: no step in flight, no open turn, not open in a terminal, no unfinished restore
+   of its own; `--all-unmigratable` never forces). Then run the restore. The new chat's banner
+   and `/resume` name both commands when the archived chat's last step may have had an effect.
+   Once a name has an archive entry, a later chat's new coding task IDs (worktrees and worker
+   runs) include its checkpoint ID, so it never resumes the archived chat's coding work; the
+   first chat under the name, and every never-archived name, keep their task IDs.
+   It marks the entry and the marker `restoring`, writes the interactive record first, so
+   from then on the chat, the Hub and the queue refuse with "run amazonia sessions --restore
+   <id> --yes again", then the other records, then marks both `restored`. A crash before the
+   interactive record is written leaves nothing under the name for a new chat to inherit.
+4. Downgrading needs the old checkout and wheel: a migrated chat has the R38 binding and
+   R37 refuses it. Restore an archived chat with R38 first, then open it with the old
+   release to reconcile it.
+
+The R37, R36 and PR #33 records used by the tests were written by those releases' own code:
+`tests/fixtures/r38_p35_generate.py` run on `git archive` of 61a2ebf, 746ccda and def6b7b.
+CI also installs a real R37 wheel, writes a settled and a paused chat with native Egin, and
+runs one migrated step for each after the upgrade (`tests/test_upgrade_r37.py`). Locally,
+without a wheel build, set `AMAZONIA_R37_SOURCE` to the `src` folder of
+`git archive 61a2ebf src` and `AMAZONIA_EGIN_TEST_STATE`.
 
 ### Verify an upgrade from PR #33
 

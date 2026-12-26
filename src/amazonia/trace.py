@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .step_log import (COUNTERS, NAMESPACE, clean_code, clean_reason, clean_status, clean_tool, native_context,
                        safe_name, tool_activity)
+from .session_registry import archived_checkpoint
 from .storage import Blocked, Store, ident
 
 TOKENS = ("prompt_tokens", "cached_tokens", "completion_tokens", "reasoning_tokens")
@@ -68,7 +69,7 @@ def resolve(store, session):
     """The checkpoint key of a Home session ID or of an Egin checkpoint ID."""
     ident(session)
     row = store.get("interactive_sessions", session)
-    alias = row.get("egin_id") if isinstance(row, dict) else None
+    alias = row.get("egin_id") if isinstance(row, dict) else archived_checkpoint(store, session)
     for key in ([alias] if isinstance(alias, str) else []) + [session]:
         if store.get(NAMESPACE, ident(key)) is not None or store.get("egin_sessions", key) is not None:
             return key

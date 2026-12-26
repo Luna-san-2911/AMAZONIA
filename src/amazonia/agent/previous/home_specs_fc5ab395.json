@@ -1,0 +1,264 @@
+[
+ {
+  "name": "inspect_status",
+  "description": "Read verified project, HPC, QC, activity or evolution status (no side effects).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "overview",
+      "host",
+      "campaign",
+      "input",
+      "scientific_qc",
+      "activity",
+      "evolution",
+      "autonomous_project"
+     ]
+    },
+    "host": {
+     "type": "string"
+    },
+    "campaign": {
+     "type": "string"
+    },
+    "key": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "scope"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "read_context",
+  "description": "Read bounded project notes, past evidence, research, or local preferences.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "projects",
+      "active_project",
+      "focus",
+      "brief",
+      "notes",
+      "dossiers",
+      "methods",
+      "method",
+      "preferences",
+      "memory_domains",
+      "entire_trail",
+      "learning",
+      "instincts",
+      "autonomous_projects",
+      "entire_history"
+     ]
+    },
+    "project": {
+     "type": "string"
+    },
+    "query": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "all",
+      "core",
+      "code",
+      "scout"
+     ]
+    }
+   },
+   "required": [
+    "scope"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "software_context",
+  "description": "Inventory software, group compatible requirements or validate a pinned recipe.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "inventory",
+      "environments",
+      "recipe"
+     ]
+    },
+    "host": {
+     "type": "string"
+    },
+    "tool_requirements": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {}
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "python_candidates": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "recipe": {
+     "anyOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "scope"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "skill_library",
+  "description": "Read skills or inspect the exact current skill/role revision for evolution.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "list",
+      "read",
+      "reference",
+      "asset"
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "reference": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "scope"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "action_schema",
+  "description": "Get the approved operation schema without exposing extra tools.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "propose",
+  "description": "Prepare an immutable terminal-approved action; NEVER execute it.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "parameters": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "action",
+    "parameters"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "action_history",
+  "description": "Inspect real action receipts, including pending, failed and approved outcomes.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "recent",
+      "result"
+     ]
+    },
+    "proposal_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "scope"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "review_science",
+  "description": "Request an independent Egin review of one previously approved project dossier.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string"
+    },
+    "dossier_id": {
+     "type": "string"
+    },
+    "question": {
+     "type": "string"
+    },
+    "method": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "include_abstracts": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project",
+    "dossier_id",
+    "question"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

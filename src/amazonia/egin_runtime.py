@@ -7,7 +7,6 @@ The caller owns authorization, callback scope, scientific QC, and promotion.
 from __future__ import annotations
 
 from contextlib import ExitStack
-import hashlib
 import hmac
 import json
 import os
@@ -32,13 +31,18 @@ from .route_context import OUTPUT_PIN, session_settings
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
 from .model_profiles import home_prompt, short_turn_note
+from .home_migration import upgrade as _upgrade_home_prompt
+# Re-exported: the previous Home prompt digests live in home_migration's table.
+from .home_migration import PR33_HOME_PROMPT_SHA256, R36_HOME_PROMPT_SHA256, R37_HOME_PROMPT_SHA256  # noqa: F401
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
-PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
-R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
-# The R37 Home prompt: instructions.md alone, for every model (guidance then rode on each user
-# message). Frozen in tests/r38/fixtures/home_prompt_r37.md; kept for the P3.5 migration.
-R37_HOME_PROMPT_SHA256 = "6de103879ed659fd8a8d03642cbb9499f50fbd19f5b898b523ce6fb2b06dfba6"
+UNMIGRATABLE = ("Egin session binding changed; reconcile with the pinned version or start a new session. "
+                "amazonia sessions shows why; amazonia sessions --archive <session> keeps the old "
+                "checkpoint and frees the name")
+
+
+class DefinitionChanged(Blocked):
+    """The checkpoint was saved under another definition and cannot migrate; nothing ran."""
 
 
 def _turn_guidance(selection, steps):
@@ -62,12 +66,19 @@ def model_settings(selection):
     The shipped context ceiling and no max_tokens apply here; EginSession.turn applies the
     checkpoint's pinned ceiling and output cap (route_context), so callers without a
     checkpoint keep 32,768 and no cap."""
-    provider, model = parse_model(selection)
-    from .providers import byok_route, credential_name, credential_scope
+    provider, _ = parse_model(selection)
+    from .providers import credential_name, credential_scope
     scope = credential_scope(selection)
     credential = "ollama-local" if provider == "ollama-local" else read_credential(scope)
     if not credential:
         raise Blocked("Configure " + credential_name(scope) + " with amazonia setup")
+    return definition_settings(selection), {"AMAZONIA_EGIN_MODEL_KEY": credential}
+
+
+def definition_settings(selection):
+    """The non-secret settings of model_settings, without reading any credential."""
+    provider, model = parse_model(selection)
+    from .providers import byok_route
     settings = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
     if settings.get("tool_style") != "external":
         raise Blocked("AMAZONIA requires Egin external-tools-only mode")
@@ -80,7 +91,7 @@ def model_settings(selection):
     else:
         settings.update(model=model, provider="anthropic" if provider == "anthropic" else "openai",
                         base_url=endpoint_url(selection))
-    return settings, {"AMAZONIA_EGIN_MODEL_KEY": credential}
+    return settings
 
 
 def verified_binary(store=None):
@@ -116,26 +127,6 @@ def _agent_folder(directory, settings, instructions):
 
 class TurnBudgetExhausted(Blocked):
     """A committed running turn has exhausted its bounded step or time budget."""
-
-
-def _upgrade_home_prompt(state, identity, specs, instructions, binding):
-    """Migrate a verified prior Home prompt: settled PR #33, or settled/paused R36; never in-flight."""
-    if state.get("status") not in ("done", "running") or state.get("inflight") or not state.get("messages"):
-        return False
-    first = state["messages"][0]
-    if first.get("role") != "system" or not isinstance(first.get("content"), str):
-        return False
-    prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
-    old = prompt.replace("\r\n", "\n") + "\n"
-    known = {R36_HOME_PROMPT_SHA256} | ({PR33_HOME_PROMPT_SHA256} if state["status"] == "done" else set())
-    if (not separator or hashlib.sha256(old.encode()).hexdigest() not in known
-            or state.get("binding") not in (digest([*identity, old, specs]),
-                                            digest([*identity, old.rstrip("\n"), specs]))):
-        return False
-    state["previous_definition"] = {"binding": state["binding"], "system_message": first}
-    state["messages"][0] = {**first, "content": instructions + separator + environment}
-    state["binding"] = binding
-    return True
 
 
 class EginSession:
@@ -209,10 +200,18 @@ class EginSession:
             if state is None:
                 state = {**new_checkpoint(binding), **pins}
             if state.get("binding") != binding:
-                if not self.home_chat or not _upgrade_home_prompt(
-                        state, identity, caps.specs, self.instructions, binding):
-                    raise Blocked("Egin session binding changed; reconcile with the pinned version "
-                                  "or start a new session")
+                # A known previous Home definition migrates (home_migration); nothing else does.
+                if not self.home_chat:
+                    raise DefinitionChanged("Egin session binding changed; reconcile with the pinned version "
+                                            "or start a new session")
+                try:
+                    migrated = _upgrade_home_prompt(state, identity, self.instructions, binding)
+                except DefinitionChanged:
+                    raise
+                except Blocked as exc:  # packaged previous specs missing or changed: before any step
+                    raise DefinitionChanged(UNMIGRATABLE + " " + str(exc)) from None
+                if not migrated:
+                    raise DefinitionChanged(UNMIGRATABLE)
             if state.get("inflight"):
                 recover_local_step(self, state, resume_slice)
             baseline_stats = state.get("stats", {})

@@ -15,6 +15,7 @@ def payload(source):
     expected = {p.relative_to(source).as_posix(): p.read_bytes() for p in paths}
     required = {"egin_runtime.py", "egin_install.py", "egin_bridge.py", "core_tools.py",
                 "project_worker.py", "agent/agent.toml", "agent/instructions.md", "agent/profiles/generic.md",
+                "agent/previous/home_specs_fc5ab395.json",
                 "hub_ui/index.html", "hub_ui/hub.js", "hub_ui/hub.css",
                 "patches/egin-no-runtime-download.patch"}
     for name in required:

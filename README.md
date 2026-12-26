@@ -94,7 +94,7 @@ amazonia chat --session blueberry
 | Command | Purpose |
 |---|---|
 | `amazonia chat --new-session` | Start an independent conversation |
-| `amazonia sessions` | List conversations without calling a model |
+| `amazonia sessions` | List conversations and their migration status without calling a model; `--archive` moves aside chats that cannot migrate |
 | `amazonia trace <session>` | Per-step time, tokens, tool error codes, context and replies that followed a failed execution, read-only |
 | `amazonia hub` | Browser view of chats, approvals, diffs and findings |
 | `amazonia projects --refresh` | Refresh authorized Remote projects |
@@ -123,7 +123,7 @@ python -m pip install --upgrade -e '.[agents]'
 amazonia install && amazonia setup
 ```
 
-Existing chats and cluster authorizations keep their pinned revisions. See the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
+Existing chats and cluster authorizations keep their pinned revisions. Settled and paused chats from the previous release adopt the new Home prompt on their next turn; run `amazonia sessions` to see which cannot (for example a turn interrupted mid-step) and `amazonia sessions --archive <session>` to set them aside. Downgrading needs the old checkout. See the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
 </details>
 
 <details>

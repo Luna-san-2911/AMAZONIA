@@ -61,9 +61,9 @@ class Actions:
         # Different conversations may use the same human task label.
         # Freeze a deterministic session-specific Git worktree identity
         # in the signed proposal; approved older proposals remain intact.
-        from .session_registry import scoped_code_task_id
+        from .session_registry import code_task_scope, scoped_code_task_id
         parameters = {**parameters, "task_id": scoped_code_task_id(
-            session, parameters["task_id"])}
+            session, parameters["task_id"], code_task_scope(self.store, session))}
         # Do not export scientific or coding prompts to external development history.
         if "capture_entire" in parameters:
             if parameters["capture_entire"] is not False:
@@ -207,13 +207,17 @@ class Actions:
         return rec
 
     def pending(self, session: str):
-        return [x for x in self.store.items("proposals")
-                if x["session"] == session and x["status"] == "pending"]
+        """Pending proposals; one from an archived chat under this name carries `archived_chat`."""
+        from .session_registry import tag_proposals
+        return tag_proposals(self.store, session, [x for x in self.store.items("proposals")
+                                                   if x["session"] == session and x["status"] == "pending"])
 
     def recent(self, session: str):
+        from .session_registry import tag_proposals
         rows = [row for row in self.store.items("proposals") if row["session"] == session]
         rows.sort(key=lambda row: row["created_at"], reverse=True)
-        return [{key: row[key] for key in ("id", "action", "status")} for row in rows[:20]]
+        return [{key: row[key] for key in ("id", "action", "status", "archived_chat") if key in row}
+                for row in tag_proposals(self.store, session, rows[:20])]
 
     def receipt(self, proposal_id: str, session: str):
         record = self.get(proposal_id, session)

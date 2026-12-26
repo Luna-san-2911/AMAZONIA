@@ -283,6 +283,8 @@ _HANDLERS = {
     "browser_check": _browser_check,
     "visual_review": _visual_review,
 }
+# A new action also needs an ACTION_NAMES entry, which changes the Home specs: see the
+# migration note in action_names and home_migration.DEFINITIONS.
 if set(_HANDLERS) != set(ACTION_NAMES):
     raise RuntimeError("Action handlers and action_names.ACTION_NAMES disagree")
 ACTIONS = frozenset(ACTION_NAMES)

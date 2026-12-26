@@ -403,27 +403,34 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
-def test_home_prompt_migration_requires_the_complete_prior_binding(monkeypatch, newline):
+def test_home_prompt_migration_requires_the_complete_prior_binding(newline):
+    """A settled PR #33 chat (written by def6b7b code, tests/fixtures/r38_p35_generate.py)."""
     import hashlib
     from copy import deepcopy
+    from pathlib import Path
     from amazonia import egin_runtime as runtime
-    from amazonia.storage import digest
-    old = "Known prior scope\nSecond line\n"
-    monkeypatch.setattr(runtime, "PR33_HOME_PROMPT_SHA256", hashlib.sha256(old.encode()).hexdigest())
-    identity, specs = ["revision", "binary", "model", {"tool_style": "external"}], ["read_context"]
-    first = {"role": "system", "content": old.strip().replace("\n", newline) + "\n\n# Environment\nWorkspace"}
-    original = {"binding": digest([*identity, old, specs]), "messages": [first, {"role": "assistant", "content": "prior turn"}],
-                "status": "done", "inflight": False}
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "r38-p35-pr33-home.json").read_text(encoding="utf-8"))
+    original = fixture["records"]["egin_sessions"][fixture["sessions"]["pr33-generic-settled"]["egin_id"]]
+    selection = fixture["sessions"]["pr33-generic-settled"]["selection"]
+    binary = hashlib.sha256(b"test-only binary placeholder").hexdigest()
+    identity = [runtime.EGIN_REVISION, binary, selection, runtime.definition_settings(selection)]
+    prompt, marker, environment = original["messages"][0]["content"].partition("\n\n# Environment\n")
+    original = deepcopy(original)
+    original["messages"][0]["content"] = prompt.replace("\n", newline) + marker + environment
+    first = original["messages"][0]
     for change in ({"status": "running"}, {"inflight": True}, {"binding": "different model or binary"}):
         state = deepcopy({**original, **change})
-        assert not runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
+        assert not runtime._upgrade_home_prompt(state, identity, "New scope", "next")
         assert state["messages"] == original["messages"]
     state = deepcopy(original)
-    assert not runtime._upgrade_home_prompt(state, identity, ["different_tools"], "New scope", "next")
-    assert runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
-    assert state["previous_definition"] == {"binding": original["binding"], "system_message": first}
+    assert not runtime._upgrade_home_prompt(state, [*identity[:3], {**identity[3], "context_limit": 1}],
+                                            "New scope", "next")
+    assert runtime._upgrade_home_prompt(state, identity, "New scope", "next")
+    assert state["previous_definition"]["binding"] == original["binding"] != state["binding"] == "next"
+    assert state["previous_definition"]["system_message"] == first
+    assert state["previous_definition"]["release"] == "PR33"
     assert state["messages"][1:] == original["messages"][1:]
-    assert state["messages"][0]["content"] == "New scope\n\n# Environment\nWorkspace"
+    assert state["messages"][0]["content"] == "New scope\n\n# Environment\n" + environment
 
 
 def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
