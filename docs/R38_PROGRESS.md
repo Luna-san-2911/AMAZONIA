@@ -672,3 +672,73 @@ Decisions:
 - P3.6 must compare against both b5-after and b5-after2.
 - P3.6 must make the benchmark run store carry the route's `model_contexts` record (P3.1
   review M3). Otherwise the third run measures 32k, not the raised context.
+
+## P3.1 Per-route context limit (2118600)
+
+What changed:
+- New module `route_context.py` (156 lines).
+  - It probes `/v1/models` only at setup (the context step) and from `model-check
+    --allow-external`, never during a turn.
+  - It reads `max_input_tokens` (NaviGator, LiteLLM-style) or `max_model_len` (vLLM), and
+    takes the smaller value when both are present.
+  - It stores `model_contexts/digest(selection)` with the reported value, the field and the
+    time. No secret is stored.
+  - The key is sent only to the route's own `/models` URL. Redirects are refused, each socket
+    operation has an 8 s timeout, and responses are capped at 4 MiB. Malformed HTTP and
+    deeply nested JSON become Blocked.
+- Which sessions are raised:
+  - A new NaviGator Nemotron checkpoint pins `context_ceiling` from the record: 131,072 when
+    the reported value is at least 131,072, otherwise 32,768.
+  - Later turns use the pin, whatever the record says now.
+  - Unpinned checkpoints use 32,768.
+  - A corrupt pin is Blocked rather than silently changing the binding.
+- Budget:
+  - A raised session budgets 1.75 bytes per token: 218,079 bytes at 131k, about 126.4k tokens
+    of numeric data at 1.75 B/token, inside the 126,976 tokens left after the reply reserve.
+  - Every other session keeps 3 bytes per token. A 60 KB prose request on 32k routes is still
+    accepted (tested).
+- Setup and model-check report the outcome: raised, kept, or probe failed with the record
+  kept.
+
+Binding:
+- Unchanged for every other route (digests pinned from the pre-change code).
+- Unchanged for every existing NaviGator checkpoint. This is tested on
+  `tests/fixtures/r38-p31-previous-release-navigator-home.json`, generated at 575dd04 by
+  `tests/fixtures/r38_p31_generate.py`.
+- Only new NaviGator Nemotron sessions after a sufficient record get a new binding, so nothing
+  is stranded.
+- The pin test `test_phase_one_keeps_the_home_binding_inputs` passes unmodified.
+
+Evidence:
+- One authorized GET to NaviGator (recorded above) showed it reports `max_input_tokens:
+  262144`, not `max_model_len`. The first implementation would never have raised the limit.
+- 60 tests in `tests/r38/test_r38_route_context.py`. Against HEAD source: 15 failed, 27
+  errors, 6 passed. The 6 that pass are the "unchanged" guards.
+- Gates:
+  - full suite: 1198 passed, 67 skipped;
+  - native: 583 passed;
+  - architecture check, the CI ruff gate, compileall and full ruff on touched files: clean.
+
+Reviews:
+- Round 1, two HIGH, both fixed:
+  - a later probe flipped live sessions' bindings and stranded them;
+  - NaviGator does not report `max_model_len`.
+
+  Two MEDIUM, both fixed:
+  - the 1.75 budget had been applied to every route;
+  - the docs overstated "cannot overflow".
+- Round 2, no HIGH. MEDIUM, all fixed:
+  - only a pin matching the current CEILINGS was honoured;
+  - there was no previous-release fixture.
+
+  Also from round 2: P3.6 must carry the record into the benchmark run store. This was added
+  to the plan.
+
+Open:
+- A record never expires (L5).
+- A concurrent refresh can make a new session pin 32k (L6, rare).
+- The previous-release fixture test uses the fake step runner, because the real NaviGator URL
+  is part of the binding. Native Egin accepted a raised 131k configuration in the reviewer's
+  scratch run.
+- The local install has no `model_contexts` record yet. After the upgrade, setup or
+  model-check must run once before new chats get 131k.
