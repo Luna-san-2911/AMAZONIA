@@ -999,3 +999,39 @@ Open:
   NaviGator `/v1/models` probe. Both arms get the record, so the comparison stays
   instructions-only. Note that b5-after and b5-after2 ran at 32k.
 - Launched 2026-12-26 14:27 via run-b5.ps1; the first full run (spaceship s1) scored 0.81264, bronze, in 9 model calls.
+
+## P3.6 results: b5-after3 (source 31e94d5, 131k context, 8192 output cap, both arms)
+
+All 30 runs completed between 14:27 and 14:57. No run was flagged wrong_context, and every checkpoint pinned 131072/8192.
+
+| arm | valid (of 15) | above median | budget hit (60 calls) |
+|---|---|---|---|
+| full, base2 / after / after2 / **after3** | 8 / 9 / 7 / **12** | 2 / 2 / 2 / **5** | 6 / 4 / 0 / **2** |
+| minimal, base2 / after / after2 / **after3** | 10 / 5 / 12 / **13** | 3 / 1 / 6 / **7** | 11 / 8 / 1 / **0** |
+
+Paired by task (valid, full vs minimal):
+
+| task | full | minimal |
+|---|---|---|
+| leaf | 3/3 | 3/3 |
+| nomad | 3/3 | 3/3 |
+| spaceship | 3/3 | 3/3 |
+| spooky | 3/3 | 3/3 |
+| pizza | 0/3 | 1/3 |
+
+Pizza full: two runs used all 60 calls, and one ended at 40 calls with model_status `running` and no submission.
+
+Above median, full vs minimal:
+
+| task | full | minimal |
+|---|---|---|
+| nomad | 3 | 3 |
+| spaceship | 2 | 3 |
+| pizza | 0 | 1 |
+
+Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky mean: full 0.618, minimal 0.593 (lower is better).
+
+- Phase 3 does not regress against P2.1. The full arm goes from 9 (after) and 7 (after2) valid to 12, and from 2 to 5 above median.
+- The full harness still does not beat the minimal arm: 12 vs 13 valid and 5 vs 7 above median. The gap is pizza plus one spaceship sample, and the difference is within noise at n=15.
+- Confound: b5-after and b5-after2 ran at 32k with no output cap. This run changes the context, the output cap, the profiles (P3.3) and the schema enums (P3.2) together, so it cannot attribute the gain to any one of them.
+- Open: the full arm on pizza (text and tabular). Two runs exhausted the budget without a valid submission; check their traces before claiming the full harness helps on harder tasks.

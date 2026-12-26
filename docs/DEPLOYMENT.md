@@ -290,7 +290,12 @@ Egin binding. The Egin binary, worker, investigation and benchmark sessions are 
 
 1. Before upgrading, finish or reconcile running turns. After upgrading, run
    `amazonia sessions`: each chat has a `migration` field and its queue row's status
-   (`queue`), and nothing is changed.
+   (`queue`), and nothing is changed. Each chat also has `attention` (stranded or stuck:
+   a checkpoint this release cannot run, an unfinished SSH check, coding task or
+   investigation, a proposal to reconcile, a blocked or interrupted queue row, an older
+   release's checkpoint lock) and `next`, the one command to run (a `/` command is typed in
+   the chat that `in` opens). A summary line on stderr counts them; `--stuck` lists only
+   those. Nothing is retried, reconciled or unlocked by the listing.
    - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
      PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
      old binding and system message stay in `previous_definition`, the history is kept.
