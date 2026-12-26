@@ -24,13 +24,13 @@ from .covered_routes import cloud_offload, endpoint_host, free_route
 from .project_authorization import ACTIVE
 from .providers import CLOUD_URL, NAVIGATOR_URL, parse_model
 from .readable_outputs import when
+from .resume_rules import checkpoint_turn, ssh_unfinished as _unfinished_ssh
 from .skill_assets import AGENT
 from .storage import Blocked, ident
 
 NAMES = {"ollama-local": "Ollama (local)", "ollama-cloud": "Ollama Cloud",
          "openai": "OpenAI", "anthropic": "Anthropic"}
 GATEWAYS = {urlsplit(NAVIGATOR_URL).hostname: "NaviGator"}
-UNFINISHED_SSH = {"blocked", "running"}
 # Owners whose dispatch or controller state must be reconciled before they count as active.
 DISPATCH = {"dispatch_intent", "dispatch_uncertain"}
 RUNNING = ACTIVE - DISPATCH - {"unresolved"}
@@ -100,6 +100,11 @@ def _checkpoint(store, session, egin_session):
     return key, state if isinstance(state, dict) else None
 
 
+def _turn(store, session, egin_session):
+    """(checkpoint, kind) by resume_rules.turn_kind, the rule `/resume` also uses."""
+    return checkpoint_turn(store, checkpoint_key(store, session, egin_session))
+
+
 def _limit(store, model):
     """The limit context_window.limits would apply, read without credentials."""
     configured = store.get("runtime", "context_limits", {}).get(model, {})
@@ -125,33 +130,26 @@ def context(store, *, model, session, egin_session=None) -> list[str]:
     return [limit_text + "  |  new session"]
 
 
-def _recoverable(store, key, state) -> bool:
-    """Mirror egin_checkpoint.recover_local_step: only a step with no recorded effect intent."""
-    step = state.get("local_inflight_step")
-    intent = store.get("egin_effect_intents", key, {})
-    return (state.get("status") == "running" and isinstance(step, str) and len(step) == 32
-            and isinstance(intent, dict) and intent.get("step") != step)
+TURN = {
+    "interrupted": "last turn interrupted before any recorded effect: /resume-turn",
+    "uncertain": "last step may have had an effect: needs reconciliation (/work shows it; do not retry)",
+    "blocked": "last turn blocked by a failed tool: /work",
+}
+
+
+def stopped(store, state) -> str:
+    """A turn start_turn and resume_budget both refuse; `/resume` shows the same text."""
+    return (f"last turn stopped ({_clean(state.get('status'), 24)}) and cannot continue  |  start a new "
+            f"chat with amazonia chat --new-session{_state(store)} (/work shows it)")
 
 
 def turn(store, *, session, egin_session=None, ssh_unfinished=False) -> list[str]:
-    key, state = _checkpoint(store, session, egin_session)
-    if not state:
-        return []
-    status = state.get("status")
-    task = state.get("task")
-    if state.get("inflight"):
-        if _recoverable(store, key, state):
-            return ["last turn interrupted before any recorded effect: /resume-turn"]
-        return ["last step may have had an effect: needs reconciliation (/work shows it; do not retry)"]
-    if status == "running":
+    state, kind = _turn(store, session, egin_session)
+    if kind == "unfinished":
         return ["last turn unfinished: " + ("/resume-turn" if ssh_unfinished else "/resume")]
-    if status not in (None, "idle", "done"):
-        # start_turn and resume_budget both refuse these checkpoints.
-        return [f"last turn stopped ({_clean(status, 24)}) and cannot continue  |  start a new chat with "
-                f"amazonia chat --new-session{_state(store)} (/work shows it)"]
-    if isinstance(task, dict) and task.get("phase") == "blocked":
-        return ["last turn blocked by a failed tool: /work"]
-    return []
+    if kind == "stopped":
+        return [stopped(store, state)]
+    return [TURN[kind]] if kind in TURN else []
 
 
 def approvals(store, session) -> list[str]:
@@ -222,7 +220,7 @@ def cluster(store) -> list[str]:
 
 def _ssh_check(store, session):
     saved = store.get("ssh_verification", ident(session))
-    if isinstance(saved, dict) and saved.get("status") in UNFINISHED_SSH:
+    if _unfinished_ssh(saved):
         return _clean(saved.get("alias"), 60)
     return None
 

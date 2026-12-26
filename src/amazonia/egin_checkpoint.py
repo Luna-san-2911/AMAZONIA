@@ -9,6 +9,7 @@ import time
 import uuid
 
 from .context_window import prepare_step, switch_scope
+from .resume_rules import local_step_recoverable
 from .storage import Blocked, digest, ident
 from .task_runtime import task_state
 
@@ -22,11 +23,8 @@ def recover_local_step(owner, state, resume_slice):
     """Release a local step that ended before any recorded effect intent; never replay blindly."""
     if resume_slice:
         raise Blocked("In-flight checkpoint requires interactive reconciliation")
-    interrupted = state.get("local_inflight_step")
     recorded = owner.store.get("egin_effect_intents", owner.session, {})
-    if (not owner.local_session or not isinstance(interrupted, str) or len(interrupted) != 32
-            or state.get("status") != "running" or not isinstance(recorded, dict)
-            or recorded.get("step") == interrupted):
+    if not owner.local_session or not local_step_recoverable(state, recorded):
         raise Blocked("Interrupted Egin step requires reconciliation; never replay blindly")
     state.update(inflight=False, remaining=max(0, state["remaining"] - 1),
                  last_recovery={"reason": "local_owner_terminated"})

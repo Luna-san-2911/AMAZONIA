@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from time import time
 
+from .resume_rules import ssh_unfinished
 from .ssh_sessions import SSHCheckFailed
 from .storage import Blocked, digest, ident
 
@@ -82,7 +83,7 @@ def verify_ssh(home, session, alias, *, resume=False, progress=None):
     """Check one profile interactively, persisting intent before opening SSH."""
     alias = ident(alias)
     previous = home.store.get("ssh_verification", ident(session), {}) if session is not None else {}
-    if resume and (previous.get("alias") != alias or previous.get("status") not in {"blocked", "running"}):
+    if resume and (previous.get("alias") != alias or not ssh_unfinished(previous)):
         raise Blocked("No unfinished SSH verification for this profile")
     profile = home.ssh_sessions.profile(alias)
     binding = digest(asdict(profile)) if profile else None

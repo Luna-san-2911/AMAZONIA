@@ -17,6 +17,8 @@ from .models import Campaign, Resources
 from .remote_transport import Host
 
 from .action_dispatch import ACTIONS, dispatch_action
+from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
+                           investigation_settled)
 
 
 class Actions:
@@ -262,8 +264,7 @@ class Actions:
         if not rec or rec["session"] != session:
             raise ToolError("UNKNOWN_PROPOSAL", "Unknown proposal in this conversation", retryable=True,
                             field="proposal_id", suggested_tools=("action_history",))
-        body = {k: rec[k] for k in ("action", "parameters", "session")}
-        if digest(body) != rec["fingerprint"]:
+        if not intact(rec):
             raise Blocked("Proposal changed")
         return rec
 
@@ -292,13 +293,9 @@ class Actions:
     def resume_code(self, key, session):
         """Resume only a committed pre-test boundary or recover a lost result."""
         rec = self.get(key, session)
-        if (rec["action"] != "code_task" or not rec.get("started_at")
-                or rec["status"] not in {"executing", "needs_reconciliation"}):
+        if not code_interrupted(rec):
             raise Blocked("Only an interrupted approved coding task can be resumed")
-        params = rec["parameters"]
-        work_id = "w-" + digest([params["project"], params["task_id"]])[:40]
-        prior = self.store.get("worker_runs", work_id, {})
-        if prior.get("status") not in {"ready_to_verify", "completed", "checking", "model_turn"}:
+        if code_checkpoint(self.store, rec) is None:
             raise Blocked("No safe coding checkpoint; reconcile the interrupted effect")
         if rec.get("task"):
             advance(rec["task"], "recovering")
@@ -307,10 +304,9 @@ class Actions:
     def resume_investigation(self, key, session):
         """Continue a batch covered by the original terminal authorization."""
         rec = self.get(key, session)
-        if (rec["action"] not in {"investigate_code", "investigate_dossier"} or rec["status"] not in {
-                "executing", "needs_reconciliation", "completed"} or not rec.get("started_at")):
+        if not investigation_accepted(rec):
             raise Blocked("Only an approved investigation can be resumed")
-        if rec.get("result", {}).get("status") in {"completed", "partial", "cancelled"}:
+        if investigation_settled(rec):
             return self.receipt(key, session)["result"]
         return self._finish(rec)
 
