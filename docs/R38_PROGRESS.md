@@ -1083,3 +1083,19 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - Inspected page content is stored in proposal receipts, because action_history needs it.
   - The grant digest is not a MAC.
   - The symlink-escape test runs only on Linux CI.
+
+## P5.1 cluster key delivery (99bf1d1)
+
+- Before: sbatch was called without `--export`, so the login environment, including any
+  exported key, went into every job and into SLURM's environment record. After: `--export=NONE`, and each
+  credential is read from its own checked key file at step time.
+- Evidence: 22 tests (2 POSIX-only, run on Linux CI). Full suite 1630 passed / 76 skipped;
+  native 1012 passed; arch, ruff and compile clean. Binding-safe.
+- Review: the first round found one HIGH (inside a job every provider received the NaviGator
+  key) and four MEDIUMs (interactive allocations broke setup, no hint for an ignored env var,
+  SLURM_EXPORT_ENV, lost proxy/CA settings). All fixed; the re-review found none left.
+- Open:
+  - Egin's host children would inherit AMAZONIA_EGIN_MODEL_KEY and the bridge token, which
+    are not in Egin's CREDENTIALS scrub list. This is LOW today: external tool style means no
+    bash, and the only MCP connection is URL-only. Patch it in the next pinned binary and add guard tests.
+  - Whether HiPerGator $HOME or /blue works for the key file is still open (P5.6).
