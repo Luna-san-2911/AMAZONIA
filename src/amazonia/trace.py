@@ -81,6 +81,7 @@ def resolve(store, session):
 def _logged_row(step, known):
     usage, native, context = _dict(step, "usage"), _dict(step, "native_context"), _dict(step, "context")
     changed, flagged = step.get("system_message_changed"), step.get("reply_after_failed_execution")
+    cut = _number(step.get("output_truncated"))
     return {"step": _number(step.get("step")), "started_at": _number(step.get("started_at")),
             "started": _iso(_number(step.get("started_at"))), "duration_ms": _number(step.get("duration_ms")),
             "model_ms": _number(step.get("model_ms")), "status": clean_status(step.get("status")),
@@ -96,7 +97,10 @@ def _logged_row(step, known):
             "unsafe_dispatches": _number(step.get("unsafe_dispatches")),
             "ignored_arguments": _ignored(step.get("ignored_arguments")),
             "system_message_changed": changed if isinstance(changed, bool) else None,
-            "reply_after_failed_execution": flagged if isinstance(flagged, bool) else None}
+            "reply_after_failed_execution": flagged if isinstance(flagged, bool) else None,
+            "output_truncated": cut,
+            "cut_tool_calls_dispatched": (_list(step.get("cut_tool_calls_dispatched"), lambda name: clean_tool(name, known))
+                                          if isinstance(step.get("cut_tool_calls_dispatched"), list) else None)}
 
 
 def _call_row(number, event):
@@ -176,6 +180,8 @@ def _logged_totals(rows):
             "system_message_comparable_steps": sum(row["system_message_changed"] is not None for row in rows),
             "ignored_argument_calls": sum(row["ignored_arguments"] or 0 for row in rows),
             "replies_after_failed_execution": sum(row["reply_after_failed_execution"] is True for row in rows),
+            "truncated_outputs": sum(row["output_truncated"] or 0 for row in rows),
+            "cut_tool_calls_dispatched": sum(len(row["cut_tool_calls_dispatched"] or []) for row in rows),
             **_http_totals(rows)}
 
 
@@ -278,6 +284,8 @@ def _logged_text(t):
             f"Ignored arguments: {t['ignored_argument_calls']} call{'' if t['ignored_argument_calls'] == 1 else 's'} "
             "to tools without parameters had their arguments ignored",
             f"Replies after a failed last execution: {t['replies_after_failed_execution']}",
+            f"Model outputs cut off at the output cap: {t['truncated_outputs']}; cut tool calls that still "
+            f"ran: {t['cut_tool_calls_dispatched']}",
             f"HTTP: final status of model calls Egin gave up on: {statuses} "
             f"(429: {t['steps_ended_by_429']}, 5xx: {t['steps_ended_by_5xx']})",
             f"Note: {OUTAGE} ({t['process_timeout_steps']} process_timeout steps here)"]

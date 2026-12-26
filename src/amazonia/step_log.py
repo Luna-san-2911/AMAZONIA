@@ -4,7 +4,8 @@ One bounded record per completed, stopped or failed `egin step`: wall time, Egin
 usage counters and model-call time, tool names and error codes from closed sets, the count
 and identifier-like names of stray keys a tool without parameters ignored, context
 preparation, the final HTTP status of a model call Egin gave up on, a digest of the system
-message, and whether the final reply followed a failed last execution. No message content, tool argument values or outputs, paths or provider error
+message, whether the final reply followed a failed last execution, how many model outputs used the
+session's whole output cap (cut off), and the names of tools whose cut calls still ran. No message content, tool argument values or outputs, paths or provider error
 text is stored. The record is written after the checkpoint, and a failure to write it is
 reported and never fails the turn.
 """
@@ -16,6 +17,7 @@ import time
 
 from .storage import digest
 from .telemetry import report_event
+from .route_context import cut_dispatches, output_cut
 from .tool_errors import CODES
 
 NAMESPACE = "egin_step_log"
@@ -195,8 +197,10 @@ def scan_output(response):
 class StepLog:
     """Record one entry per native step. `context` is filled by prepare_step(observe=...)."""
 
-    def __init__(self, store, session, tools=(), ignored=None):
+    def __init__(self, store, session, tools=(), ignored=None, output_limit=None):
         self.store, self.session, self.tools = store, session, frozenset(tools)
+        # The checkpoint's pinned output cap (route_context); None counts no cut outputs.
+        self.output_limit = output_limit
         # The bridge's ignored-argument records (Capabilities.ignored_arguments), appended per call.
         self.ignored = ignored
         self.context, self._start = {}, None
@@ -250,6 +254,10 @@ class StepLog:
                 "tools": tools, "tool_results": results, "error_codes": errors,
                 "context": dict(self.context) or None, "native_context": native_context(events),
                 "http_status": http_status(events),
+                "output_truncated": None if self.output_limit is None else
+                sum(output_cut(event, self.output_limit) for event in events),
+                "cut_tool_calls_dispatched": None if self.output_limit is None else
+                [clean_tool(name, self.tools) for name in cut_dispatches(events, self.output_limit)],
                 "ignored_arguments": None if ignored is None else [
                     {**entry, "tool": PREFIX + entry["tool"]} for entry in self.ignored[ignored:]],
                 "system_message_digest": system_digest((result or {}).get("messages")) or system}

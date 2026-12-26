@@ -115,15 +115,56 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   session. No other route's settings or binding change. A local `runtime/context_limits`
   entry can still only lower the limit. P3.5 still covers the other binding changes of
   this release.
-- The input budget counts 3 bytes per token for every session at 32,768 tokens, as
-  before (about 82,000 bytes for Home chat; compaction starts at about 17,500 tokens of
-  ordinary text). A session with a raised ceiling counts 1.75 bytes per token: 218,079
-  bytes for Home chat at 131,072 tokens, after the 4,096-token reply reserve, about 3,100
-  bytes of tool definitions and 1,024 bytes of slack. Numeric data averaging at least
-  1.75 bytes per token (P2.2 measured about 1.8) then fills the budget and tool
-  definitions with at most about 126,400 tokens, below the 126,976 left after the
-  reply reserve (about 122,900 tokens at 1.8). Per-message formatting tokens are not
-  counted separately. The budget is not part of the binding.
+- Output cap (R38 P3.4): a new NaviGator Nemotron session also pins `output_limit` =
+  8,192 and sends it to Egin as `max_tokens`, with or without a `model_contexts` record
+  (P2.2: 8,192 would have cut none of 2,941 normal calls; three runaway outputs of
+  63k–243k tokens took 27% of model time). A checkpoint without that pin, including a
+  P3.1 checkpoint created before this change, sends no `max_tokens` and keeps its binding;
+  a pin that is not a plausible integer blocks the session. No other route gets a cap,
+  `reasoning_effort` or sampling settings; those are added only for a model profile that
+  needs them. `agent.toml` sets no `deadline`, so Egin's low-effort retry of a slow call
+  stays off.
+- Cut outputs. Egin does not keep the provider's `finish_reason`, so AMAZONIA treats a
+  model output whose reported completion tokens reach the cap as cut off. Detection
+  depends on the provider reporting usage (NaviGator does, with reasoning counted in
+  completion tokens); without it a cut is not seen. What happens to a cut output:
+  - Egin refuses a tool call whose arguments are not valid JSON before anything is
+    dispatched. It runs blank arguments as `{}`, and a provider may re-close cut
+    arguments into valid JSON, so a cut call can still run. AMAZONIA then records the
+    tool names (never arguments) as `cut_tool_calls_dispatched` on the turn's task. The
+    turn is `unverified`, or `blocked` when the tool is not a replay-safe read: its
+    effect may not be what was intended, so check `/work` and the result.
+  - A cut final reply is flagged (`reply_truncated`) and the turn stays `unverified`,
+    never `completed`. Both outrank `awaiting_approval`; a pending proposal is still
+    listed.
+  - The next step tells the model once, in a note marked for Egin (never the system
+    prompt, so the binding is unchanged), that its output reached the 8,192-token limit
+    and to split large content.
+  - The notices for cut outputs and for a reply after a failed execution appear in Home
+    chat only. The step log and `amazonia trace` record them for every session
+    (`output_truncated`, `cut_tool_calls_dispatched`).
+- Egin's own model-list lookup (`model_info`: the You.com router list for a bare model ID,
+  the Vercel AI Gateway list for gateway/OpenAI IDs) never runs in AMAZONIA: the
+  external-mode patch skips it in the turn loop, and `agent.toml` keeps `vision`,
+  `review` and `helper` off, which closes the other paths. Tests assert both, and a native
+  test runs a step through a recording proxy that sees no request.
+- Egin's HTTP client has no connect timeout of its own. Adding one would change the
+  binary and so the binding of every session on every route, so it is deferred. Egin
+  itself retries a failed model call (including a failed connect) for up to 600 s. A hung
+  connection is bounded by the turn deadline: each `egin step` process gets the turn's
+  remaining time (600 s by default for a Home turn) and is killed when it runs out. The
+  step then ends as `process_timeout` with the checkpoint safe, and the turn continues
+  with `/resume-turn`.
+- The input budget counts 3 bytes per token at 32,768 tokens and 1.75 bytes per token
+  for a raised ceiling, after the reply reserve (4,096 tokens, or the session's output
+  cap when larger), the tool definitions (about 4,900 bytes for Home) and 1,024 bytes of
+  slack. For Home chat on NaviGator Nemotron with the 8,192 cap that is 67,768 bytes at
+  32,768 tokens (80,056 without the cap; a 60 KB request still fits) and 209,080 bytes at
+  131,072 tokens (216,248 without the cap). At 32k, compaction starts at about 17,600 tokens of
+  ordinary text (4 bytes per token), about 14,900 with the cap. Numeric data averaging at least 1.75 bytes per token (P2.2
+  measured about 1.8) then fills a capped 131k budget and the tool definitions with at
+  most about 122,300 tokens, below the 122,880 left after the reserve. Per-message
+  formatting tokens are not counted separately. The budget is not part of the binding.
 - Existing cloud keys can be reused from the operating system's credential
   vault and are shown only as **configured**, not as authenticated. Local
   Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.

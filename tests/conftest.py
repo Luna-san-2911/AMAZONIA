@@ -95,7 +95,9 @@ def mock_provider():
 
     A reply is final text, a (tool, args) call, a list of calls, an int HTTP
     error status, or a float number of seconds to stall before a 503. Set
-    ``usage`` to an OpenAI usage object to report it on every streamed reply.
+    ``usage`` to an OpenAI usage object to report it on every streamed reply, and
+    ``finish`` to override the finish_reason of every streamed reply (e.g. "length").
+    ``paths`` keeps (method, path) of every request, chat completions included.
     """
     import json
     from collections import deque
@@ -107,13 +109,14 @@ def mock_provider():
     # GET /v1/models answers ``models``: a JSON value, an int HTTP status, a str redirect
     # target or raw bytes. ``model_requests`` keeps (path, Authorization header) per GET.
     mock = SimpleNamespace(url=None, replies=replies, requests=requests, answers=answers, usage=None,
-                           models=None, model_requests=[])
+                           models=None, model_requests=[], finish=None, paths=[])
 
     class Provider(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
         def do_GET(self):
+            mock.paths.append(("GET", self.path))
             mock.model_requests.append((self.path, self.headers.get("Authorization")))
             reply = mock.models
             if self.path != "/v1/models" or reply is None or isinstance(reply, int):
@@ -133,6 +136,7 @@ def mock_provider():
             self.wfile.write(data)
 
         def do_POST(self):
+            mock.paths.append(("POST", self.path))
             if self.path != "/v1/chat/completions":
                 self.send_error(400)
                 return
@@ -181,6 +185,7 @@ def mock_provider():
                 self.end_headers()
                 self.wfile.write(data)
                 return
+            finish = mock.finish or finish
             chunks = [{"id": "mock", "object": "chat.completion.chunk", "created": 1,
                        "model": "fixture", "choices": [{"index": 0, "delta": part, "finish_reason": stop}]}
                       for part, stop in ((delta, None), ({}, finish))]

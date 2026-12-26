@@ -347,12 +347,16 @@ def test_a_session_keeps_its_pinned_ceiling_when_the_record_changes(tmp_path, ke
     assert store.get("egin_sessions", "pinned")["context_usage"]["limit_tokens"] == 131072
 
 
-def test_a_checkpoint_without_a_pin_keeps_its_binding(tmp_path, keys, binary):
+def test_a_checkpoint_without_a_pin_keeps_its_binding(tmp_path, keys, binary, monkeypatch):
     store = Store(tmp_path / "state")
     seen = []
+    # R37-shaped: no pin. P3.4 pins an output cap on new sessions too, so create it without one.
+    shipped = route_context.OUTPUT_LIMITS
+    monkeypatch.setattr(route_context, "OUTPUT_LIMITS", {})
     state = _turn(store, NAVIGATOR, seen)
+    monkeypatch.setattr(route_context, "OUTPUT_LIMITS", shipped)
     binding = state["binding"]
-    # R37-shaped: no pin. The binding is the pre-P3.1 one for the shipped settings.
+    # The binding is the pre-P3.1 one for the shipped settings.
     del state["context_ceiling"]
     store.put("egin_sessions", "pinned", state)
     session = EginSession(store, "x", NAVIGATOR, "Be helpful", [])

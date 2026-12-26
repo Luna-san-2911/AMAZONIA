@@ -28,7 +28,7 @@ from .telemetry import report_event
 from .skill_assets import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
-from .route_context import pin, session_ceiling, with_ceiling
+from .route_context import OUTPUT_PIN, session_settings
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
 from .model_profiles import home_prompt, short_turn_note
@@ -59,8 +59,9 @@ def endpoint_url(selection):
 def model_settings(selection):
     """Return non-secret settings and a separate process-only credential map.
 
-    The shipped context ceiling applies here; EginSession.turn raises it per checkpoint
-    (route_context), so callers without a checkpoint keep 32,768."""
+    The shipped context ceiling and no max_tokens apply here; EginSession.turn applies the
+    checkpoint's pinned ceiling and output cap (route_context), so callers without a
+    checkpoint keep 32,768 and no cap."""
     provider, model = parse_model(selection)
     from .providers import byok_route, credential_name, credential_scope
     scope = credential_scope(selection)
@@ -200,15 +201,13 @@ class EginSession:
         caps.receipt = self._tool_receipt
         with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
-            # The context ceiling is pinned per checkpoint; see route_context.
-            ceiling = session_ceiling(self.store, self.selection, state)
-            settings = with_ceiling(settings, ceiling)
+            # The context ceiling and output cap are pinned per checkpoint; see route_context.
+            settings, pins = session_settings(self.store, self.selection, state, settings)
             window = limits(self.store, self.selection, settings, caps.specs)
             identity = [EGIN_REVISION, binary_sha, self.selection, settings]
             binding = digest([*identity, self.instructions, caps.specs])
             if state is None:
-                state = new_checkpoint(binding)
-                pin(state, self.selection, ceiling)
+                state = {**new_checkpoint(binding), **pins}
             if state.get("binding") != binding:
                 if not self.home_chat or not _upgrade_home_prompt(
                         state, identity, caps.specs, self.instructions, binding):
@@ -226,7 +225,8 @@ class EginSession:
                 message = start_turn(self, state, message, timeout=timeout, max_steps=max_steps,
                                      steering_id=steering_id,
                                      guidance=lambda: _turn_guidance(self.selection, max_steps))
-            log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments)
+            log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments,
+                          output_limit=state.get(OUTPUT_PIN))
             prepared = prepare_task(self, state, message, timeout=timeout, max_steps=max_steps, window=window,
                                     observe=log.context)
             caps.task = state["task"]

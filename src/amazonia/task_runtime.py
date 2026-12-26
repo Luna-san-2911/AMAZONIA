@@ -136,7 +136,13 @@ def observe_tool(task, name, arguments, *, error=None, result=None, ran=False):
 
 
 def finish_turn(state, result):
-    """A model answer proves only that a reply was produced, never that an effect succeeded."""
+    """A model answer proves only that a reply was produced, never that an effect succeeded.
+
+    Cut outputs are flagged on the task before this runs (egin_step). A cut final reply
+    (`reply_truncated`) stays unverified with the reply criterion unmet; a turn in which a
+    cut tool call still ran is unverified, or blocked when it reached a tool that is not a
+    replay-safe read. These take precedence over awaiting_approval; a pending proposal is
+    still listed."""
     task = state["task"]
     if result["status"] != "done":
         if result["status"] != "running":
@@ -145,11 +151,14 @@ def finish_turn(state, result):
     done = [ev for ev in result["events"] if isinstance(ev, dict) and ev.get("type") == "done"]
     if not done or not isinstance(done[-1].get("text"), str):
         raise Blocked("Egin completion lacks a confirmed answer")
-    phase = "blocked" if task.get("last_failure") else "completed"
+    cut = bool(task.get("reply_truncated"))
+    phase = ("blocked" if task.get("last_failure") or task.get("cut_unsafe_dispatch") else
+             "unverified" if cut or task.get("cut_tool_calls_dispatched") else "completed")
     if task.get("last_execution", {}).get("failed"):
         # Flagged, never rewritten: the reply follows a failed last execution in this turn.
         task["reply_after_failed_execution"] = True
     if task.get("approval_pending") or task.get("last_success") == "propose":
         phase = "awaiting_approval" if phase == "completed" else phase
-    advance(task, phase, evidence="turn_reply", satisfied=["reply"])
+    advance(task, phase, evidence="turn_reply_truncated" if cut else "turn_reply",
+            satisfied=[] if cut else ["reply"])
     return done[-1]["text"]
