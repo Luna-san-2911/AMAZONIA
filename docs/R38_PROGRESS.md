@@ -586,3 +586,15 @@ Open:
 - Short secret-like key names fit the identifier pattern and can be stored in the step log.
   This follows the P1.2 precedent; the trace shows counts only.
 - The B5 effect is not measured yet: `b5-after2`.
+
+## b5-after2 launched (P2.3 measurement)
+
+- `b5-after2` was frozen with `--like b5-base2` at 7f60a80, the P2.3 source. It has the same
+  limits, tasks, samples and binary, and the same benchmark script digests. Docker Desktop was
+  started first (engine 29.10.2). The plan was launched detached with
+  `run-b5.ps1 -Plan b5-after2`.
+- The first run was full, spaceship, sample 1: a valid submission, above the median, with a
+  bronze medal, in 12 model calls. This is one run, not evidence of an improvement.
+- Decision (conservative, loop rule 8): the benchmark extracts its source from the frozen
+  commit, so phase 3 work may proceed in the working tree while it runs. The phase 3 release
+  and P3.6 wait for the b5-after2 result.
