@@ -2,7 +2,8 @@
 
 It never writes, takes no lock and prints no message content, tool arguments or outputs,
 provider error text or paths: only step numbers, times, counters, tool names from a closed
-set and error codes from a closed set.
+set, error codes from a closed set and the number of calls whose stray arguments a tool
+without parameters ignored.
 """
 from __future__ import annotations
 
@@ -54,6 +55,11 @@ def _list(values, clean):
     return [clean(v) for v in values] if isinstance(values, list) else []
 
 
+def _ignored(value):
+    """Calls whose stray arguments a tool without parameters ignored; None for an older record."""
+    return sum(isinstance(entry, dict) for entry in value) if isinstance(value, list) else None
+
+
 def _dict(row, key):
     return row.get(key) if isinstance(row.get(key), dict) else {}
 
@@ -88,6 +94,7 @@ def _logged_row(step, known):
             "http_status": _number(step.get("http_status")),
             "read_only_dispatches": _number(step.get("read_only_dispatches")),
             "unsafe_dispatches": _number(step.get("unsafe_dispatches")),
+            "ignored_arguments": _ignored(step.get("ignored_arguments")),
             "system_message_changed": changed if isinstance(changed, bool) else None}
 
 
@@ -166,6 +173,7 @@ def _logged_totals(rows):
             **{"native_" + k: sum(row["native_context"][k] for row in rows) for k in NATIVE},
             "system_message_changes": sum(row["system_message_changed"] is True for row in rows),
             "system_message_comparable_steps": sum(row["system_message_changed"] is not None for row in rows),
+            "ignored_argument_calls": sum(row["ignored_arguments"] or 0 for row in rows),
             **_http_totals(rows)}
 
 
@@ -265,6 +273,8 @@ def _logged_text(t):
     return [f"Reasoning stripped before the last request: {t['reasoning_bytes_stripped']} bytes",
             f"System message: changed in {t['system_message_changes']} of "
             f"{t['system_message_comparable_steps']} comparable steps",
+            f"Ignored arguments: {t['ignored_argument_calls']} call{'' if t['ignored_argument_calls'] == 1 else 's'} "
+            "to tools without parameters had their arguments ignored",
             f"HTTP: final status of model calls Egin gave up on: {statuses} "
             f"(429: {t['steps_ended_by_429']}, 5xx: {t['steps_ended_by_5xx']})",
             f"Note: {OUTAGE} ({t['process_timeout_steps']} process_timeout steps here)"]

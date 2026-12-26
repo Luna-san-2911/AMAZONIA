@@ -214,7 +214,7 @@ class EginSession:
                 message = start_turn(self, state, message, timeout=timeout, max_steps=max_steps,
                                      steering_id=steering_id,
                                      guidance=lambda: _turn_guidance(self.selection, max_steps))
-            log = StepLog(self.store, self.session, tools=caps.functions)
+            log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments)
             prepared = prepare_task(self, state, message, timeout=timeout, max_steps=max_steps, window=window,
                                     observe=log.context)
             caps.task = state["task"]

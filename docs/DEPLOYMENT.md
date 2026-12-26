@@ -289,8 +289,10 @@ The context record gives message and byte counts before and after, whether AMAZO
 and how many exchanges it dropped (`exchanges_dropped`), and the reasoning removed from replies
 before the last user request (`reasoning_stripped` rows, `reasoning_bytes_removed`, and
 `bytes_stripped` for the whole cut). The reasoning text itself stays in the checkpoint's
-`assistant` events. It holds no
-message text, tool arguments, outputs or paths. `amazonia trace <session> [--json]
+`assistant` events. For a tool without parameters that ignored stray arguments it keeps
+the number of keys and at most eight identifier-like key names (`ignored_arguments`; the names are
+model-supplied text), which trace counts. It holds no
+message text, tool argument values, outputs or paths. `amazonia trace <session> [--json]
 [--last N]` prints it read-only. Sessions without a log are reconstructed from the
 checkpoint with Egin's per-call model and tool times, but no step wall times. Egin
 retries 429 and 5xx inside a model call for up to 600 s without reporting a count, so

@@ -115,10 +115,23 @@ def worker_caps():
     return Capabilities([list_code, read_prerequisite_report, run_solution])
 
 
+# P2.3: a tool without parameters ignores these recorded stray arguments, runs and says so.
+NOTE = "run_solution takes no parameters; the arguments were ignored and it ran with none."
+ZERO_ARG = [
+    ("zero-arg-scope", "list_code", {"scope": ""}, "solution.py"),
+    ("zero-arg-content", "run_solution", {"content": ""}, {"status": "ran", "arguments_ignored": NOTE}),
+    ("zero-arg-limit", "run_solution", {"limit": "120"}, {"status": "ran", "arguments_ignored": NOTE}),
+]
+
+
+@pytest.mark.parametrize("tool,arguments,result", [c[1:] for c in ZERO_ARG], ids=[c[0] for c in ZERO_ARG])
+def test_recorded_zero_argument_call_runs(rpc_call, tool, arguments, result):
+    caps = worker_caps()
+    assert rpc_call(caps, tool, arguments) == (False, result)
+    assert caps.ignored_arguments == [{"tool": tool, "keys": 1, "names": list(arguments)}]
+
+
 WORKER = [
-    ("zero-arg-scope", "list_code", {"scope": ""}, "scope"),
-    ("zero-arg-content", "run_solution", {"content": ""}, "content"),
-    ("zero-arg-limit", "run_solution", {"limit": "120"}, "limit"),
     ("unknown-page_start", "read_prerequisite_report", {"page_start": "0", "task": "producer"}, "page_start"),
     ("string-for-integer", "read_prerequisite_report", {"page": "0", "task": "producer"}, "page"),
     ("missing-required-task", "read_prerequisite_report", {}, "task"),

@@ -3,7 +3,8 @@
 Errors are curated: they name schema fields and allowed values and never echo a
 model-supplied value or Python's own TypeError text. The one exception is an
 unknown parameter name, which is the model's own key: it is echoed as the field
-only when it is a short identifier (at most 32 characters).
+only when it is a short identifier (at most 32 characters). A tool without
+parameters ignores stray arguments instead (ignored_arguments).
 """
 import re
 
@@ -48,6 +49,24 @@ def _choices(schema):
     if "anyOf" in schema:
         return [value for option in schema["anyOf"] for value in _choices(option)]
     return list(schema.get("enum", ()))
+
+
+def ignored_arguments(tool, schema, args):
+    """For a tool without parameters, what a call's arguments carried that the tool ignores.
+
+    None when the arguments are checked as usual: the tool has parameters, or the value is
+    a non-empty non-object (a real mistake, rejected by check_arguments). Null and blank
+    strings carry nothing and count as no arguments. The record never holds a value: only
+    the number of keys and the first eight that are short identifiers.
+    """
+    if schema["properties"]:
+        return None
+    if args is None or (isinstance(args, str) and not args.strip()):
+        return {"tool": tool, "keys": 0, "names": []}
+    if not isinstance(args, dict) or not args:
+        return None
+    names = [key for key in args if isinstance(key, str) and _NAME.fullmatch(key)]
+    return {"tool": tool, "keys": len(args), "names": names[:8]}
 
 
 def check_arguments(tool, sig, schema, args):

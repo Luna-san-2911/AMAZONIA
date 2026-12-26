@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Union, get_args, get_origin, get_type_hints
 from .storage import Blocked, digest, ident
 from .task_runtime import observe_tool
-from .tool_arguments import check_arguments
+from .tool_arguments import check_arguments, ignored_arguments
 from .tool_errors import ToolError, hint, public_error
 
 MAX_TOOLS = 20
@@ -56,6 +56,13 @@ def _schema(annotation):
     raise TypeError("Unsupported Egin tool annotation: " + repr(annotation))
 
 
+def _note_ignored(name, result):
+    """Tell the model its arguments were ignored: one fixed key on a dict result, never a value."""
+    if not isinstance(result, dict) or "arguments_ignored" in result:
+        return result
+    return {**result, "arguments_ignored": f"{name} takes no parameters; the arguments were ignored and it ran with none."}
+
+
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
     def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
@@ -66,6 +73,8 @@ class Capabilities:
         self.before_unsafe = before_unsafe
         self.allowed_calls = allowed_calls
         self.receipt = None
+        # One entry per call whose stray arguments a tool without parameters ignored.
+        self.ignored_arguments = []
         for fn in functions:
             name = ident(fn.__name__)
             if name in self.functions:
@@ -114,9 +123,14 @@ class Capabilities:
                                 "slice may call only the allowed replay-safe reads.",
                                 allowed=sorted(n for n in self.allowed_calls if n in self.functions
                                                and getattr(self.functions[n][0], "replay_safe_read", False)))
+            ignored = ignored_arguments(name, schema, args)
+            if ignored is not None:
+                # Downstream (loop detection, receipts, progress) this is the call with {}.
+                args = {}
             failure = (self.task or {}).get("last_failure", {})
             if failure.get("count", 0) >= 2 and failure["key"] == digest([name, args]):
-                raise ToolError("NO_PROGRESS", "The same call failed twice. Inspect the evidence or change the arguments.",
+                advice = "or change the arguments" if schema["properties"] else "before calling it again"
+                raise ToolError("NO_PROGRESS", f"The same call failed twice. Inspect the evidence {advice}.",
                                 suggested_tools=tuple(n for n in ("action_schema", "search_code", "inspect_status")
                                                       if n in self.functions))
             try:
@@ -136,6 +150,8 @@ class Capabilities:
             try:
                 result = fn(**bound.arguments)
             except BaseException as exc:
+                if ignored is not None:
+                    self.ignored_arguments.append(ignored)
                 if self.task is not None:
                     observe_tool(self.task, name, args, error=public_error(exc)["code"])
                 if ticket:
@@ -145,8 +161,12 @@ class Capabilities:
             if self.task is not None:
                 observe_tool(self.task, name, args)
             if ticket:
+                # The receipt digests the tool's own result, the same as for a call with {}.
                 ticket("returned", digest(result))
             notify_progress(self.progress, "tool_finished", name)
+            if ignored is not None:
+                self.ignored_arguments.append(ignored)
+                result = _note_ignored(name, result)
             return result
 
 

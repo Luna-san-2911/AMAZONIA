@@ -1,9 +1,10 @@
 """Per-step native telemetry, kept beside the Egin checkpoint and never inside it.
 
 One bounded record per completed, stopped or failed `egin step`: wall time, Egin's own
-usage counters and model-call time, tool names and error codes from closed sets, context
+usage counters and model-call time, tool names and error codes from closed sets, the count
+and identifier-like names of stray keys a tool without parameters ignored, context
 preparation, the final HTTP status of a model call Egin gave up on, and a digest of the
-system message. No message content, tool arguments or outputs, paths or provider error
+system message. No message content, tool argument values or outputs, paths or provider error
 text is stored. The record is written after the checkpoint, and a failure to write it is
 reported and never fails the turn.
 """
@@ -194,8 +195,10 @@ def scan_output(response):
 class StepLog:
     """Record one entry per native step. `context` is filled by prepare_step(observe=...)."""
 
-    def __init__(self, store, session, tools=()):
+    def __init__(self, store, session, tools=(), ignored=None):
         self.store, self.session, self.tools = store, session, frozenset(tools)
+        # The bridge's ignored-argument records (Capabilities.ignored_arguments), appended per call.
+        self.ignored = ignored
         self.context, self._start = {}, None
 
     def _report(self, phase, exc):
@@ -208,7 +211,8 @@ class StepLog:
         """Note the step's start, Egin's counters and the system message before the call."""
         try:
             self._start = (time.time(), time.monotonic(), dict(state.get("stats") or {}),
-                           system_digest(payload.get("messages")), state.get("turn_event_start"))
+                           system_digest(payload.get("messages")), state.get("turn_event_start"),
+                           None if self.ignored is None else len(self.ignored))
         except Exception as exc:  # noqa: BLE001 - diagnostics must never fail a turn
             self._start = None
             self._report("begin", exc)
@@ -231,7 +235,7 @@ class StepLog:
             self.context, self._start = {}, None
 
     def _record(self, status, reason, events, result):
-        started, clock, stats, system, turn = self._start
+        started, clock, stats, system, turn, ignored = self._start
         tools, results, errors = tool_activity(events, self.tools)
         return {"started_at": round(started, 3), "ended_at": round(time.time(), 3),
                 "duration_ms": int((time.monotonic() - clock) * 1000), "model_ms": model_ms(events),
@@ -240,6 +244,8 @@ class StepLog:
                 "tools": tools, "tool_results": results, "error_codes": errors,
                 "context": dict(self.context) or None, "native_context": native_context(events),
                 "http_status": http_status(events),
+                "ignored_arguments": None if ignored is None else [
+                    {**entry, "tool": PREFIX + entry["tool"]} for entry in self.ignored[ignored:]],
                 "system_message_digest": system_digest((result or {}).get("messages")) or system}
 
     def _append(self, record):
