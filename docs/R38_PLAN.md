@@ -178,7 +178,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [x] P4.5 (8a11a67) Prebuilt hash-pinned Egin binaries for Windows and Linux from CI.
   - `amazonia install` downloads and verifies against the pinned sha256, with cargo as a
     fallback.
-- [~] P4.6 Read-only local inspection, as a `propose` action:
+- [x] P4.6 (2b3d3aa) Read-only local inspection, as a `propose` action:
   - registered roots only
   - deny-list for `.ssh`, `.env` and credentials
   - resolve junctions before checking the root
@@ -187,7 +187,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 5. Cluster readiness (code and fixtures only)
 
-- [ ] P5.1 NaviGator key delivery to compute nodes: a 0600 key file read at step time, and
+- [~] P5.1 NaviGator key delivery to compute nodes: a 0600 key file read at step time, and
   `sbatch --export=NONE` plus explicit variables.
 - [ ] P5.2 The Remote bootstrap uses the prebuilt Linux Egin binary.
 - [ ] P5.3 `answer` directive, alongside pause and resume, recorded as a researcher event.

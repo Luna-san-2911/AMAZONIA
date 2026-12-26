@@ -1066,3 +1066,20 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   checked with `gh attestation verify`. The fixes were not re-reviewed, as no HIGH was found.
 - Open: the workflow has never run on GitHub (manylinux steps, the Windows `container: ""`).
   The repo must be public, or assets downloadable, for installs to use them.
+
+## P4.6 local inspection (2b3d3aa)
+
+- Change: a new `inspect_local` propose action, with `local_inspection.py` (290 lines) and a terminal-only `/mode inspect` grant.
+  The specs digest moves 8b272f41 → 0aec9172 (4936 → 4952 bytes). 8b272f41 was never released, so no migration row is needed.
+  The R37/R36/PR33 rows migrate onto the new binding, as asserted natively.
+  The 003f0a41 fingerprint is unchanged.
+- Evidence: 85 tests. Full suite 1610 passed / 74 skipped; native 965 passed, with test_upgrade_r37 from source. Arch, ruff and compile clean.
+- Review: two rounds.
+  - Round 1 found one HIGH (content could close the untrusted marker) and three MEDIUM (deny-list gaps plus home/drive roots, check-then-open race, hardlinks).
+  - Round 2 found no HIGH and one MEDIUM: more key and secret suffixes needed denying.
+  - All findings fixed, along with the LOW ones (grant expiry and session binding, redaction, offset cap, roots must have .git).
+- Open:
+  - The deny-list is best-effort.
+  - Inspected page content is stored in proposal receipts, because action_history needs it.
+  - The grant digest is not a MAC.
+  - The symlink-escape test runs only on Linux CI.
