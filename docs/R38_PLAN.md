@@ -119,7 +119,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [x] P2.2 (trace analysis) Use the traces to fix the phase 3 settings: context budget, and whether a
   "take stock" note at continuation boundaries is needed.
 
-- [ ] P2.3 No-argument tools tolerate stray arguments (found in P2.2): Nemotron sends
+- [x] P2.3 (7f60a80; B5 re-run b5-after2 recorded separately) No-argument tools tolerate stray arguments (found in P2.2): Nemotron sends
   `{"filename": ""}`, `{"foo": "bar"}` and similar to tools that take no
   parameters; 1,779 of 1,789 `run_solution` calls were rejected. For a tool with no
   parameters, ignore the arguments object instead of rejecting it, and record that it

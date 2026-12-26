@@ -506,3 +506,83 @@ Open:
 - `test_offered_*_are_exactly_those_resume_*_accepts` partly checks the code against itself
   (the literal tables are the independent check).
 - A blank answer at a prompt resumes nothing.
+
+## P2.3 Tools without parameters ignore stray arguments (7f60a80)
+
+What changed:
+- `tool_arguments.ignored_arguments`: a tool whose schema has no properties now accepts any
+  of these and runs with `{}`:
+  - an arguments object with any keys;
+  - JSON null;
+  - a blank string.
+
+  Other non-objects (`"abc"`, a JSON-encoded string, a list, a number) are still rejected
+  with the existing message. Tools with parameters are unchanged.
+- `egin_bridge.invoke`: the arguments become `{}` after the call-budget and
+  TERMINAL_REQUIRED checks and before NO_PROGRESS. Loop detection, `observe_tool`,
+  `before_unsafe`, receipts and progress events therefore see the empty call.
+- The model is told what happened: a dict result gets a fixed `arguments_ignored` note
+  (never a value), added after the receipt digests the tool's own result.
+- No-parameter tools get a different NO_PROGRESS text: "...before calling it again" instead
+  of "change the arguments".
+- The step log (`ignored_arguments`: key count and at most eight identifier-like key names)
+  and `amazonia trace` (count per step, plus a total) record the ignored calls. Only calls
+  that actually ran are recorded.
+- Unchanged:
+  - tool schemas;
+  - approval fingerprints;
+  - the binding inputs (the pin test passes unmodified);
+  - revision checks.
+
+  Old receipts for no-parameter tools were already `digest({})`, because stray-argument
+  calls were rejected before a receipt was made.
+
+Audit:
+- None of the eight Home capabilities has zero parameters.
+- Bridge tools that do:
+  - `review_evidence`;
+  - `read_dossier_evidence`;
+  - `prerequisite_findings`;
+  - `evaluation_reference`;
+  - `inspect_project`;
+  - `render_evidence`;
+  - `list_code`;
+  - `check_approved_tests` (has effects: it uses up the diagnostic test round, the same as a
+    call with `{}`);
+  - the benchmark `run_solution` (also has effects).
+
+  The visual review's single-callback bridge has no step log, so its ignored arguments are
+  not recorded (documented).
+
+Evidence:
+- `tests/r38/test_r38_noarg_tools.py` has 36 tests. On the old code 24 of the first 29
+  failed; the 5 that passed are guards.
+- It includes a native end-to-end test: the installed Egin sends `{"filename": ""}` and an
+  object with a secret. The tool runs, the note appears, and the secret is not recorded.
+- Three P1.2 replay-error cases that required rejection on no-parameter tools were turned
+  into "runs and is recorded" cases.
+- Gates:
+  - full suite 1138 passed, 67 skipped;
+  - native 523 passed;
+  - architecture check clean;
+  - CI ruff gate clean;
+  - full ruff on touched files clean.
+
+Reviews:
+- Round 1: no HIGH.
+- MEDIUM, fixed:
+  - the model was not told its arguments were ignored (risky for `check_approved_tests`);
+  - the audit was incomplete.
+- LOW, fixed:
+  - a call cancelled in `before_unsafe` was counted as ignored;
+  - the NO_PROGRESS advice could not be followed for these tools;
+  - three ordering tests were added (call budget, continuation slice, `before_unsafe`);
+  - the docs overstated the recording.
+- The lead checked the round-2 diff and gates.
+
+Open:
+- Stringified JSON arguments (`"{}"`) are still rejected. Whether any of the 1,779 B5
+  rejections were strings shows in `b5-after2`.
+- Short secret-like key names fit the identifier pattern and can be stored in the step log.
+  This follows the P1.2 precedent; the trace shows counts only.
+- The B5 effect is not measured yet: `b5-after2`.
