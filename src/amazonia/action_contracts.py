@@ -147,10 +147,16 @@ def describe_action(action: str = "") -> dict:
         raise RuntimeError("Action schema and approved handler registry disagree")
     if action:
         if action not in ACTIONS:
-            from .tool_errors import ArgumentError
-            ssh = any(word in action.casefold() for word in ("ssh", "connect"))
-            raise ArgumentError("action", "Unknown action; choose one of the allowed actions." + (
-                " SSH sessions are opened by the operator with /ssh-connect; register_host registers a new Remote."
-                if ssh else ""), allowed=sorted(ACTIONS), value=action)
+            raise unknown_action(action)
         return {"action": action, "parameters": schemas[action]}
     return {"available_actions": sorted(ACTIONS)}
+
+
+def unknown_action(action):
+    """The curated error for an action name that is not approved; never echoes the name."""
+    from .action_names import ACTION_NAMES
+    from .tool_errors import ArgumentError
+    ssh = isinstance(action, str) and any(word in action.casefold() for word in ("ssh", "connect"))
+    return ArgumentError("action", "Unknown action; choose one of the allowed actions." + (
+        " SSH sessions are opened by the operator with /ssh-connect; register_host registers a new Remote."
+        if ssh else ""), allowed=ACTION_NAMES, value=action)

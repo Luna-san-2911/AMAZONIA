@@ -26,6 +26,7 @@ def test_scoped_tools_reject_fabricated_names_and_wrong_arguments():
     calls = []
 
     def inspect_status(scope: Literal["overview", "host"], limit: int = 5) -> dict:
+        """Fixture capability."""
         calls.append((scope, limit))
         return {"ok": True}
 
@@ -51,6 +52,7 @@ def test_progress_cannot_change_capability_results():
         raise OSError("display unavailable")
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         assert events[-1] == ("tool_started", "ping")
         if value == "error":
             raise Blocked("fixture failure")
@@ -66,6 +68,7 @@ def test_progress_cannot_change_capability_results():
 
 def test_mcp_bridge_requires_token():
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     with bridge(Capabilities([ping])) as (url, token):
@@ -93,6 +96,7 @@ def test_checkpoint_and_continuation(tmp_path, binary):
     requests = []
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def runner(argv, **kwargs):
@@ -124,6 +128,7 @@ def test_checkpoint_and_continuation(tmp_path, binary):
 
 def test_interrupted_step_never_replays(tmp_path, binary):
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     calls = []
@@ -148,6 +153,7 @@ def test_native_exit_without_unsafe_dispatch_retries_with_new_token(tmp_path, bi
 
     @replay_safe_read
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     attempts = []
@@ -182,6 +188,7 @@ def test_native_exit_after_dispatch_preserves_uncertain_effect(tmp_path, binary)
     calls = []
 
     def change() -> str:
+        """Fixture capability."""
         calls.append("effect")
         return "applied"
 
@@ -220,6 +227,7 @@ def test_terminated_local_owner_replays_only_a_step_without_uncertain_effect(tmp
 
         store = Store(Path(sys.argv[1]))
         def change() -> str:
+            """Fixture capability."""
             assert store.get("egin_effect_intents", "crash")["step"] == store.get(
                 "egin_sessions", "crash")["local_inflight_step"]
             store.put("fixture", "effect", {"count": 1})
@@ -245,6 +253,7 @@ def test_terminated_local_owner_replays_only_a_step_without_uncertain_effect(tmp
     assert store.get("egin_sessions", "crash")["inflight"]
 
     def change() -> str:
+        """Fixture capability."""
         pytest.fail("recovery reissued the capability")
 
     def resume(*args, **kwargs):
@@ -269,6 +278,7 @@ def test_reaped_timeout_can_resume_from_disk(tmp_path, binary):
     from amazonia.process import ProcessTimeout
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def timeout(*args, **kwargs):
@@ -296,6 +306,7 @@ def test_home_can_resume_an_exhausted_checkpoint_without_replaying(tmp_path, bin
     requests = []
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def runner(*args, **kwargs):
@@ -319,6 +330,7 @@ def test_home_can_resume_an_exhausted_checkpoint_without_replaying(tmp_path, bin
 
 def test_binary_digest_mismatch_blocks(tmp_path, binary):
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     binary.write_text("changed")
@@ -342,6 +354,7 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
     canary = tmp_path / "must-not-exist"
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         assert activity[-1] == ("tool_started", "ping")
         pings.append(value)
         return "pong"
@@ -457,6 +470,7 @@ def test_real_pinned_egin_byok_chat_tool_roundtrip(tmp_path, monkeypatch, mock_p
     pings = []
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         pings.append(value)
         return "pong"
 
@@ -484,6 +498,7 @@ def test_reviewed_steering_enters_next_native_step_once(tmp_path, monkeypatch, m
     acknowledgements = []
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         return value
 
     def review(last_id):
@@ -510,6 +525,7 @@ def test_r21_slice_caps_an_active_checkpoint_and_does_not_replay(tmp_path, binar
     requests = []
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def runner(*args, **kwargs):
@@ -543,9 +559,11 @@ def test_r21_restricted_capabilities_do_not_dispatch_unlisted_tools():
 
     @replay_safe_read
     def action_schema() -> str:
+        """Fixture capability."""
         return "schema"
 
     def propose() -> str:
+        """Fixture capability."""
         calls.append("proposed")
         return "pending"
 

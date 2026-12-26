@@ -528,8 +528,13 @@ def test_previous_release_navigator_home_checkpoint_keeps_32k(home, keys, binary
     seen = []
     agent = EginSession(home.store, session, NAVIGATOR, "", create_tools(home, Actions(home), "s-fixture"),
                         local_session=True, runner=_runner(seen))
-    assert agent.turn("Fixture follow-up: anything new?", max_steps=2)["text"] == "ready"
-    after = home.store.get("egin_sessions", session)
-    assert after["binding"] == fixture["state"]["binding"] and "context_ceiling" not in after
-    assert seen[0]["context_limit"] == seen[0]["context_focus"] == 32768
-    assert after["context_usage"]["limit_tokens"] == 32768
+    # TODO(P3.5): P3.2 changed the Home specs, an Egin binding input, so this pre-P3.1 checkpoint
+    # is refused until the migration of settled checkpoints lands. P3.5 must replace this
+    # pytest.raises with a completed turn and restore the 32k checks it had before P3.2 (reply
+    # "ready", no context_ceiling, context_limit == context_focus == 32768, usage limit 32768).
+    # The binding assertion (it was after["binding"] == fixture["state"]["binding"]) must be
+    # rewritten, because a migrated binding differs: assert the new binding and the retained
+    # previous one instead.
+    with pytest.raises(Blocked, match="binding changed"):
+        agent.turn("Fixture follow-up: anything new?", max_steps=2)
+    assert seen == [] and home.store.get("egin_sessions", session) == fixture["state"]

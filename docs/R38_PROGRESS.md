@@ -707,7 +707,7 @@ Binding:
   `tests/fixtures/r38_p31_generate.py`.
 - Only new NaviGator Nemotron sessions after a sufficient record get a new binding, so nothing
   is stranded.
-- The pin test `test_phase_one_keeps_the_home_binding_inputs` passes unmodified.
+- The pin test `test_phase_one_keeps_the_home_binding_inputs` (renamed `test_home_binding_inputs_are_pinned` in P3.2) passes unmodified.
 
 Evidence:
 - One authorized GET to NaviGator (recorded above) showed it reports `max_input_tokens:
