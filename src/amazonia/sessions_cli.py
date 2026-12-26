@@ -1,16 +1,20 @@
-"""`amazonia sessions`: the migration listing and the archive options (session_archive)."""
+"""`amazonia sessions`: the migration listing with what needs attention (session_attention), and
+the archive options (session_archive)."""
 from __future__ import annotations
 
 import json
+import sys
 
 from .session_archive import archive, archived, restore
-from .session_status import survey
+from .session_attention import listing, summary
 
 
 def cli(store, args):
     """`amazonia sessions` and its archive options; conflicting options are refused."""
     chosen = [name for name, on in (("--archive", args.archive is not None), ("--restore", bool(args.restore)),
                                     ("--archived", args.archived), ("--session", bool(args.session))) if on]
+    if args.stuck and (args.archive is not None or args.restore or args.archived):
+        raise ValueError("--stuck goes with the listing (and --session)")
     if len(chosen) > 1:
         raise ValueError("Use only one of " + ", ".join(chosen))
     if args.all_unmigratable and args.archive != "":
@@ -29,6 +33,9 @@ def cli(store, args):
     elif args.archived:
         result = archived(store)
     else:
-        result = survey(store, args.session)
+        result = listing(store, args.session)
+        print(summary(result, hint=not (args.stuck or args.session)), file=sys.stderr)
+        if args.stuck:
+            result = [row for row in result if row["attention"]]
     print(json.dumps(result, indent=2))
     return 0

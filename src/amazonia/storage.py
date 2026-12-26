@@ -137,8 +137,11 @@ def lock(path: Path, *, wait: float = 0) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def local_lock(path: Path, busy: str) -> Iterator[None]:
-    """A nonblocking local OS lease that disappears with its owning process."""
+def local_lock(path: Path, busy: str, *, create: bool = True) -> Iterator[None]:
+    """A nonblocking local OS lease that disappears with its owning process. Without create,
+    a missing lock file raises FileNotFoundError and nothing is created (a probe)."""
+    if not create and not path.parent.is_dir():
+        raise FileNotFoundError(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         info = path.lstat()
@@ -147,11 +150,11 @@ def local_lock(path: Path, busy: str) -> Iterator[None]:
     else:
         if path.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
             raise Blocked("Unsafe local lock path")
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (os.O_CREAT if create else 0) | os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(path, flags, 0o600)
     with os.fdopen(fd, "r+b", buffering=0) as handle:
         try:
-            if os.fstat(handle.fileno()).st_size == 0:
+            if create and os.fstat(handle.fileno()).st_size == 0:
                 handle.write(b"\0")
             handle.seek(0)
             if os.name == "nt":
@@ -187,6 +190,10 @@ class Store:
         with lock(self.root / "locks" / ident(name), wait=wait):
             yield
 
+    def legacy_checkpoint_lock(self, session) -> Path:
+        """The mkdir lock an older release held on a checkpoint; it is never removed automatically."""
+        return self.root / "locks" / ("egin-" + digest(session)[:32])
+
     @contextlib.contextmanager
     def checkpoint_ownership(self, session, local_session):
         lock_name = "egin-" + digest(session)[:32]
@@ -194,6 +201,6 @@ class Store:
                                 "This local Egin checkpoint is already in use") if local_session
                      else self.transaction(lock_name))
         with ownership:
-            if local_session and (self.root / "locks" / lock_name).exists():
+            if local_session and self.legacy_checkpoint_lock(session).exists():
                 raise Blocked("Legacy Egin lock is unresolved; reconcile before reopening the checkpoint")
             yield

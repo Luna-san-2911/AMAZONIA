@@ -290,12 +290,22 @@ Egin binding. The Egin binary, worker, investigation and benchmark sessions are 
 
 1. Before upgrading, finish or reconcile running turns. After upgrading, run
    `amazonia sessions`: each chat has a `migration` field and its queue row's status
-   (`queue`), and nothing is changed. Each chat also has `attention` (stranded or stuck:
-   a checkpoint this release cannot run, an unfinished SSH check, coding task or
-   investigation, a proposal to reconcile, a blocked or interrupted queue row, an older
-   release's checkpoint lock) and `next`, the one command to run (a `/` command is typed in
-   the chat that `in` opens). A summary line on stderr counts them; `--stuck` lists only
-   those. Nothing is retried, reconciled or unlocked by the listing.
+   (`queue`), and nothing is changed. Each chat also has `attention`, its stranded or stuck
+   states, and `next`, one command to run; a `/` command is typed in the chat that `in`
+   opens. Flagged: a checkpoint this release cannot run; an unfinished SSH check, coding
+   task or investigation; a proposal to reconcile; a blocked queue row, or one left
+   `running` while no slice holds its queue lock; an older release's checkpoint lock, which
+   is never removed automatically. A chat open in a terminal is running and its in-flight
+   step is not flagged. A chat whose last step may have had an effect under a previous
+   definition gets `amazonia trace <session>` (read-only): reconcile it with `/work` in the
+   previous release before `--archive`. A blocked queue row gets `/resume` only after a
+   limit, route or clock stop; any other reason gets `/work`. A summary line on stderr
+   counts the flagged chats; `--stuck` lists only those. The listing writes nothing.
+   Of the `next` commands, `amazonia trace`, `--archived` and `/work` only read;
+   `amazonia install` installs and verifies the pinned runtime; `--archive ... --yes` and `--restore ... --yes` move records; `/resume` runs the step;
+   `amazonia turn-queue show` marks a `running` row `blocked` (interrupted), refusing while
+   a slice holds the queue lock, and runs nothing; `amazonia chat --new-session` starts a
+   chat.
    - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
      PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
      old binding and system message stay in `previous_definition`, the history is kept.

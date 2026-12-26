@@ -65,6 +65,7 @@ def parse():
     sessions.add_argument("--force", action="store_true",
                           help="With --archive SESSION: archive an idle chat that could run, to free its name")
     sessions.add_argument("--archived", action="store_true", help="List archived chats")
+    sessions.add_argument("--stuck", action="store_true", help="List only chats that need attention")
     sessions.add_argument("--yes", action="store_true", help="Archive or restore instead of reporting")
     trace = sub.add_parser("trace", help="Show per-step timing, tokens, tool errors and context, read-only")
     trace.add_argument("session", help="Home session ID or Egin checkpoint ID (see amazonia sessions)")
