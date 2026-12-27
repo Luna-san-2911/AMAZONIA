@@ -6,7 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from . import __version__, PROTOCOL
+from . import __version__, PROTOCOL, remote_login
 from .storage import Blocked, Store
 
 
@@ -120,8 +120,8 @@ def parse():
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
                                  help="Stable ID for this conversation (default: default)")
-    session_options.add_argument("--new-session", action="store_true",
-                                 help="Generate an independent session ID for this terminal")
+    session_options.add_argument("--new-session", action="store_true", help="Generate an independent session ID for this terminal")
+    remote_login.add_parsers(sub)
     for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
@@ -149,6 +149,8 @@ def read_request():
 
 
 def _internal_command(args):
+    if args.command in {"remote-status", "remote-answer"}:
+        return remote_login.cli(args)
     from .remote import configure, config_for, dispatch, run_controller
     store = Store(args.state)
     if args.command == "_rpc":

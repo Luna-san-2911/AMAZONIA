@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 import time
 import unicodedata
+from collections.abc import Mapping
+from types import MappingProxyType
 
 from .project_authorization import TERMINAL, open_question
 from .project_events import _record_event
@@ -22,6 +24,12 @@ QUESTION_ID = re.compile(r"q-[0-9a-f]{20}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 AUTHORITY = ("Researcher answer to one question; the approved grant, its fingerprint and its "
              "scope are unchanged. A method or scope change still needs a new grant.")
+# Who wrote and who approved an answer, by channel. Home's answer is drafted in chat and
+# approved at the Home terminal; a login-node answer is typed by the account owner (P5.4).
+HOME = MappingProxyType({"drafted_by": "model", "approved_by": "researcher",
+                         "via": "trusted Home terminal approval"})
+LOGIN_NODE = MappingProxyType({"drafted_by": "researcher", "approved_by": "researcher",
+                               "via": "login-node terminal"})
 
 
 def clean_answer(text) -> str:
@@ -50,12 +58,15 @@ def prepare(home, parameters: dict) -> dict:
             "answer": clean_answer(parameters["answer"])}
 
 
-def answer(store: Store, project: str, question: str, text, *, scheduler=None) -> dict:
+def answer(store: Store, project: str, question: str, text, *, scheduler=None,
+           source: Mapping[str, str] = HOME) -> dict:
     """Record the answer, publish it as an event, then unblock the owner.
 
     The answer record is written first. A retry after an interruption completes the same
     answer; a different answer to an answered question is refused.
     """
+    if source not in (HOME, LOGIN_NODE):
+        raise ValueError("Unknown answer channel")
     question, text = check_question_id(question), clean_answer(text)
     grant = _load(store, project)
     lock = "autonomous-project-" + digest(grant.id)[:24]
@@ -71,14 +82,14 @@ def answer(store: Store, project: str, question: str, text, *, scheduler=None) -
             return _result(store, grant, question, scheduler)
         if existing and not (current and current["id"] == question and existing["text"] == text
                              and not existing.get("superseded")):
-            raise Blocked("This question is already answered")
+            raise Blocked(f"This question is already answered on the {_channel(existing)}; "
+                          "the recorded answer stands and was not changed. Check project "
+                          "status for the project's next question.")
         if not current or current["id"] != question:
             raise Blocked("No open question with this ID; check project status")
         record = existing or {"question": question, "project": grant.id,
                               "question_text": current["text"], "text": text,
-                              "by": "researcher", "drafted_by": "model",
-                              "approved_by": "researcher", "via": "trusted Home terminal approval",
-                              "answered_at": time.time()}
+                              "by": "researcher", **source, "answered_at": time.time()}
         store.put("researcher_answers", question, record)
     generation = row.get("resume_generation", 0) + 1
     _record_event(store, grant, "researcher_answered", {
@@ -94,6 +105,11 @@ def answer(store: Store, project: str, question: str, text, *, scheduler=None) -
             row.pop("reason", None)
             store.put("autonomous_projects", grant.id, row)
     return _result(store, grant, question, scheduler)
+
+
+def _channel(record) -> str:
+    via = record.get("via", "")
+    return "login-node terminal" if via == LOGIN_NODE["via"] else "Home terminal"
 
 
 def _result(store, grant, question, scheduler):
