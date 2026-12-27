@@ -43,7 +43,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[B]` blocked on a pe
   - `amazonia inspect add-root|remove-root|list`
   - Downloads only by default, through the Windows Known Folders lookup
   - the existing deny checks and junction resolution are kept
-- [ ] F1.4 Preflight refuses `register_project`, `register_remote_project`, `prepare_learning_update` and `learn_instinct` unless the user's current message asks for it. The refusal says "suggest this in text".
+- [x] F1.4 Preflight refuses `register_project`, `register_remote_project`, `prepare_learning_update` and `learn_instinct` unless the user's current message asks for it. The refusal says "suggest this in text".
 - [ ] F1.5 Pending proposals expire (default 24 h). Expired proposals show in `sessions`, and approving one fails closed.
 
 ## Phase 2. Replace prompts with controls
