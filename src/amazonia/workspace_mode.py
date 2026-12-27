@@ -19,7 +19,9 @@ from .storage import Blocked
 CONFIRM_WORD = "autonomy"
 GRANT_QUESTION = ("Type autonomy to turn on workspace autonomy for the offline Docker sandbox, "
                   "or press Enter to keep supervised mode")
-USAGE = "Use /mode, /mode autonomy or /mode supervised."
+USAGE = "Use /mode, /mode autonomy, /mode supervised, /mode inspect or /mode inspect off."
+INSPECT_QUESTION = ("Type inspect to let the model read files under registered project roots without "
+                    "asking each time (deny-list applies), or press Enter to keep asking")
 
 
 def mode_rows(store, model) -> list[str]:
@@ -69,11 +71,13 @@ def grant(store, model, say=print, confirm=confirmed) -> bool:
     return True
 
 
-def command(user, store, model, terminal) -> bool:
+def command(user, store, model, terminal, session="") -> bool:
     """Handle /mode typed at the trusted chat prompt; return False for any other input."""
     if user != "/mode" and not user.startswith("/mode "):
         return False
     choice = user[len("/mode"):].strip()
+    if choice in {"inspect", "inspect off"}:
+        return _inspect(choice == "inspect", store, terminal, session)
     if choice == "autonomy" and current(store) != "workspace":
         if not sys.stdin.isatty():
             raise Blocked("Change workspace autonomy from your own interactive terminal")
@@ -92,4 +96,23 @@ def command(user, store, model, terminal) -> bool:
     if not choice:
         terminal.line("/mode autonomy turns workspace autonomy on after you type autonomy; "
                       "/mode supervised turns it off.")
+    return True
+
+
+def _inspect(enabled, store, terminal, session) -> bool:
+    """/mode inspect: the only way to install the local inspection grant; Enter declines."""
+    if enabled:
+        if not sys.stdin.isatty():
+            raise Blocked("Grant local inspection from your own interactive terminal")
+        try:
+            answer = input(INSPECT_QUESTION + ": ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() != "inspect":
+            terminal.line("Local inspection not granted; each inspect_local still needs your approval.")
+            return True
+    autonomy.set_local_inspection(store, enabled, session)
+    terminal.line("Local inspection " + ("granted for 30 days: inspect_local runs without a y/N. "
+                                         "Turn it off with /mode inspect off." if enabled else
+                                         "off: each inspect_local needs your approval."))
     return True

@@ -138,6 +138,9 @@ class Actions:
                 raise ValueError("Explicit per-Git-project Entire capture permission required")
             if not self.store.get("projects", ident(parameters["project"])):
                 raise Blocked("Register the Git repository before enabling Entire capture")
+        elif action == "inspect_local":
+            from .local_inspection import prepare
+            parameters = prepare(self.store, parameters)
         elif action == "install_software":
             from .software import normalize
             if set(parameters) != {"recipe"}:

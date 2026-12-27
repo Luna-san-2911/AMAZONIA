@@ -160,6 +160,9 @@ def test_settled_and_paused_checkpoints_migrate(home, binary, keys, release, rou
         assert "<home-verification-guidance>" in json.dumps(before["messages"][1])
     # The new binding is the one a new chat on this route gets.
     caps = Capabilities(create_tools(home, Actions(home), "fixture"))
+    # The current specs, inspect_local included (P4.6), not the unreleased P3.2 specs.
+    assert digest(caps.specs) == "0aec9172ad97e13f041f9cf5dad32d7bb17dc99fe06a5d4dfbce04e0d5f83b43"
+    assert "inspect_local" in json.dumps(caps.specs)
     settings = definition_settings(selection)
     assert after["binding"] == digest([*identity(selection, binary)[:3], settings, session.instructions, caps.specs])
     # A second turn: the binding holds and nothing migrates again.

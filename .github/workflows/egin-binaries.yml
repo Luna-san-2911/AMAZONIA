@@ -1,0 +1,112 @@
+name: Egin binaries
+# Builds the patched Egin at the pinned revision with the installer's own Cargo path
+# (`cargo build --locked --release`), attests its build provenance and, on a version tag,
+# uploads the executables as release assets. Pin them afterwards with
+# scripts/pin_egin_binaries.py, which verifies the attestation (docs/DEPLOYMENT.md).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  # A fixed toolchain for the release binaries; local installs use the Cargo they have.
+  RUST_TOOLCHAIN: "1.100.1"
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux builds in manylinux_2_28 (AlmaLinux 8, glibc 2.28) so the executable needs
+          # no newer glibc than RHEL 8 provides; ubuntu-22.04 would require glibc 2.35.
+          - os: ubuntu-latest
+            container: quay.io/pypa/manylinux_2_28_x86_64
+            triple: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            container: ""
+            triple: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare the manylinux toolchain (git before checkout)
+        if: runner.os == 'Linux'
+        run: |
+          dnf install -y -q git perl openssl-devel pkgconfig binutils
+          git config --global --add safe.directory '*'
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.12"
+      - name: Select the pinned Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+          cargo --version
+      - name: Build the pinned Egin from source
+        run: |
+          python -m pip install -e .
+          # An empty pin table forces the Cargo path even if this release already pins assets.
+          python -c "import json, os, sys; from pathlib import Path; from amazonia.storage import Store; from amazonia import egin_install as i, egin_prebuilt as p; p.PINS.clear(); r = i.install_egin(Store(Path(sys.argv[1]))); print(json.dumps(r)); open(os.environ['GITHUB_ENV'], 'a').write('EGIN_BUILT=' + r['path'] + '\n')" "$RUNNER_TEMP/egin-state"
+      - name: Name the asset and print its sha256
+        id: asset
+        run: |
+          revision=$(python -c "from amazonia.egin_runtime import EGIN_REVISION; print(EGIN_REVISION[:12])")
+          name="egin-${revision}-${{ matrix.triple }}"
+          if [ "${{ runner.os }}" = "Windows" ]; then name="$name.exe"; fi
+          mkdir -p dist-egin
+          cp "$EGIN_BUILT" "dist-egin/$name"
+          python -c "import hashlib, sys; p = sys.argv[1]; print(hashlib.sha256(open(p, 'rb').read()).hexdigest() + '  ' + p.split('/')[-1])" "dist-egin/$name" | tee "dist-egin/$name.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Refuse non-manylinux shared libraries
+        if: runner.os == 'Linux'
+        run: |
+          binary="dist-egin/${{ steps.asset.outputs.name }}"
+          ldd "$binary"
+          if ldd "$binary" | grep -Eq 'libssl|libcrypto'; then
+            echo "::error::Egin links libssl/libcrypto, which manylinux does not guarantee"; exit 1
+          fi
+          echo "Highest glibc symbol version:"
+          objdump -T "$binary" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist-egin/${{ steps.asset.outputs.name }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.asset.outputs.name }}
+          path: dist-egin/*
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist-egin
+          merge-multiple: true
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat dist-egin/*.sha256
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --notes "Egin binaries; pin with scripts/pin_egin_binaries.py"
+          # No --clobber: this upload fails rather than replace an existing asset name.
+          gh release upload "$TAG" dist-egin/* -R "$GITHUB_REPOSITORY"

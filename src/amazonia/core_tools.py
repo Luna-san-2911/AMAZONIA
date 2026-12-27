@@ -92,6 +92,11 @@ def create_tools(home, actions, session):
             from .action_contracts import unknown_action
             raise unknown_action(action)
         rec = actions.propose(action, parameters, session)
+        from .local_inspection import auto_approve
+        ran = auto_approve(actions, rec, session)
+        if ran:
+            return {**ran, "fingerprint": rec["fingerprint"],
+                    "message": "Ran under the local inspection grant made in the terminal."}
         return {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
                 "message": "Proposed only. Wait for the terminal approval."}
 

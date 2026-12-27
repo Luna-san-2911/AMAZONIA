@@ -188,6 +188,22 @@ sign-in and token persistence are disabled on Windows rather than writing
 credentials with weakened permissions; provider keys and the authenticated
 local MCP bridge do not use that facility. Use `AMAZONIA_MODEL` or `--model`.
 
+A new `amazonia install` first tries a prebuilt Egin executable pinned in
+`amazonia.egin_prebuilt.PINS` for the Egin revision and platform (x86_64 Linux or
+Windows). The download must be HTTPS from GitHub release hosting and its sha256 must match
+the pin exactly; otherwise (no pin, unknown platform, download failure, mismatch, or a
+binary that does not run) the download is deleted and the Cargo build above is used. The
+prebuilt binary is downloaded and run under a staged name first, so a failed replacement
+leaves the current binary in place. Progress and warnings go to stderr.
+**An already verified Egin binary is never replaced by `amazonia install`.** Every Egin
+checkpoint is bound to the binary's sha256 and Rust builds are not reproducible, so a
+prebuilt binary has a different digest from a local Cargo build, and the Home migration
+(`home_migration.DEFINITIONS`) covers only prompt and spec changes under the same binary.
+`amazonia install-egin --reinstall` (or a repair after the binary went missing or changed)
+installs a new binary and prints a warning with the old and new digests: chats bound to the
+old binary then report `unknown_definition` in `amazonia sessions`; archive them with
+`amazonia sessions --archive`, or open them with the old binary.
+
 **Remote**: first configure a trusted SSH config alias and known_hosts in
 Home. Register a pinned AMAZONIA Git revision, approved project roots,
 account/QOS, partition ceilings and a user-owned state directory. Home builds
@@ -281,6 +297,31 @@ amazonia install
 AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 ```
 
+### Prebuilt Egin binaries (two-step release)
+
+The pin table cannot contain hashes before the binaries exist, so a release pins them in a
+second commit:
+
+1. Push the version tag. `.github/workflows/egin-binaries.yml` builds the patched Egin with
+   the installer's Cargo path (`cargo build --locked --release`, Rust pinned in the
+   workflow) on Windows and in a `manylinux_2_28` container (glibc 2.28, as on RHEL 8;
+   `ubuntu-22.04` would need glibc 2.35). The Linux job fails if the binary links
+   `libssl`/`libcrypto` and prints the highest glibc symbol it needs; a binary that still
+   does not run on a node is rejected by the installer, which then builds with Cargo. The
+   job attests build provenance for each binary, prints its sha256 and uploads
+   `egin-<rev12>-<triple>[.exe]` with a `.sha256` file as release assets. The `.sha256`
+   file only detects corruption in transit; it is not evidence of origin. The upload fails
+   rather than replace an asset that already exists under the same name.
+2. Run `python scripts/pin_egin_binaries.py <tag>`. It downloads the assets with `gh`,
+   verifies each attestation with `gh attestation verify --repo`, compares the digest with
+   the `.sha256` file and rewrites the `PINS` block in `src/amazonia/egin_prebuilt.py`.
+   Commit the table and release it in the next version; `--check` reports whether the
+   table is current. The repository must be public (or the assets otherwise downloadable
+   without credentials) for installs to download them; otherwise they fall back to Cargo.
+
+Existing installs keep their binary (see above); only new installs and explicit
+reinstalls use the prebuilt one.
+
 In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](AUDIT.md)
 
 ### Upgrade from R37 (Home chats)
@@ -290,12 +331,22 @@ Egin binding. The Egin binary, worker, investigation and benchmark sessions are 
 
 1. Before upgrading, finish or reconcile running turns. After upgrading, run
    `amazonia sessions`: each chat has a `migration` field and its queue row's status
-   (`queue`), and nothing is changed. Each chat also has `attention` (stranded or stuck:
-   a checkpoint this release cannot run, an unfinished SSH check, coding task or
-   investigation, a proposal to reconcile, a blocked or interrupted queue row, an older
-   release's checkpoint lock) and `next`, the one command to run (a `/` command is typed in
-   the chat that `in` opens). A summary line on stderr counts them; `--stuck` lists only
-   those. Nothing is retried, reconciled or unlocked by the listing.
+   (`queue`), and nothing is changed. Each chat also has `attention`, its stranded or stuck
+   states, and `next`, one command to run; a `/` command is typed in the chat that `in`
+   opens. Flagged: a checkpoint this release cannot run; an unfinished SSH check, coding
+   task or investigation; a proposal to reconcile; a blocked queue row, or one left
+   `running` while no slice holds its queue lock; an older release's checkpoint lock, which
+   is never removed automatically. A chat open in a terminal is running and its in-flight
+   step is not flagged. A chat whose last step may have had an effect under a previous
+   definition gets `amazonia trace <session>` (read-only): reconcile it with `/work` in the
+   previous release before `--archive`. A blocked queue row gets `/resume` only after a
+   limit, route or clock stop; any other reason gets `/work`. A summary line on stderr
+   counts the flagged chats; `--stuck` lists only those. The listing writes nothing.
+   Of the `next` commands, `amazonia trace`, `--archived` and `/work` only read;
+   `amazonia install` installs and verifies the pinned runtime; `--archive ... --yes` and `--restore ... --yes` move records; `/resume` runs the step;
+   `amazonia turn-queue show` marks a `running` row `blocked` (interrupted), refusing while
+   a slice holds the queue lock, and runs nothing; `amazonia chat --new-session` starts a
+   chat.
    - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
      PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
      old binding and system message stay in `previous_definition`, the history is kept.

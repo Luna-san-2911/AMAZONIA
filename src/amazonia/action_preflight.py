@@ -242,6 +242,11 @@ def _search(kind):
 
 
 # Actions left out have no local check before their first effect, or only Remote checks.
+def _inspect_local(home, store, p):
+    from .local_inspection import locate
+    require(locate, store, p)
+
+
 _CHECKS = {
     "accept_campaign": _host,
     "authorize_project": _authorize_project,
@@ -251,6 +256,7 @@ _CHECKS = {
     "evaluate_learning_update": _evaluate_learning_update,
     "import_engine_evidence": _import_evidence,
     "import_entire_evidence": _import_evidence,
+    "inspect_local": _inspect_local,
     "install_software": _install_software,
     "investigate_code": _investigate,
     "investigate_dossier": _investigate,

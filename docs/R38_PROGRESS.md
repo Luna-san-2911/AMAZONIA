@@ -1035,3 +1035,51 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
 - The full harness still does not beat the minimal arm: 12 vs 13 valid and 5 vs 7 above median. The gap is pizza plus one spaceship sample, and the difference is within noise at n=15.
 - Confound: b5-after and b5-after2 ran at 32k with no output cap. This run changes the context, the output cap, the profiles (P3.3) and the schema enums (P3.2) together, so it cannot attribute the gain to any one of them.
 - Open: the full arm on pizza (text and tabular). Two runs exhausted the budget without a valid submission; check their traces before claiming the full harness helps on harder tasks.
+
+## P4.4 stuck-session listing (5e814f9)
+
+- Audit: before this change `amazonia sessions` showed only the migration status. It did
+  not show blocked queue rows, an unfinished SSH check, an unresolved code task or
+  investigation, a proposal that needs reconciling, or a leftover legacy lock.
+- Change: each row now has `attention` flags and one exact `next` command (plus `in` when the command is typed in the chat). A count goes to stderr, and `--stuck` filters.
+  - Listing stays read-only and the stdout JSON shape is unchanged.
+  - An uncertain chat gets the read-only `amazonia trace` first, with reconcile-then-archive in `why`.
+  - The queue-lock probe creates nothing.
+  - Unknown blocked reasons get `/work`.
+- Evidence: 16 new tests in tests/r38/test_r38_session_attention.py. Full suite 1501 passed
+  / 73 skipped; native 865 passed; arch, ruff and compile clean.
+- Review: the first round found one HIGH (uncertain chats were sent to `--archive`) and
+  four MEDIUMs, all fixed. The re-review approved, and its LOW cleanups were applied.
+- Open: `clock_moved_backwards` maps to `/resume`, which may stop again until the clock is fixed.
+  Listing still creates per-chat interactive lock files through `is_active`, as P3.5 already did.
+  Commit 3f4198c accidentally included an early P4.4 DEPLOYMENT.md edit; it is completed here.
+
+## P4.5 prebuilt Egin binaries (8a11a67)
+
+- Change: a hash-pinned download with cargo fallback, an `egin-binaries.yml` release workflow, and `scripts/pin_egin_binaries.py`.
+  - An existing verified binary is never replaced by default. P3.5 migration does not cover a binary sha change, so replacing it would strand every chat.
+  - The pin table ships empty: binaries can only be pinned after the first tag build (two-step release, see DEPLOYMENT.md).
+- Evidence: 23 tests against a loopback server. Full suite 1524 passed / 73 skipped;
+  native 897 passed; arch, ruff and compile clean. Egin uses rustls, so the CI libssl `ldd` check should pass.
+- Review: no HIGH. Four MEDIUMs (reinstall could delete a working binary, tag-pinned actions,
+  .sha256 adding no authenticity, warnings on stdout) and five LOWs were all fixed. Provenance is now
+  checked with `gh attestation verify`. The fixes were not re-reviewed, as no HIGH was found.
+- Open: the workflow has never run on GitHub (manylinux steps, the Windows `container: ""`).
+  The repo must be public, or assets downloadable, for installs to use them.
+
+## P4.6 local inspection (2b3d3aa)
+
+- Change: a new `inspect_local` propose action, with `local_inspection.py` (290 lines) and a terminal-only `/mode inspect` grant.
+  The specs digest moves 8b272f41 → 0aec9172 (4936 → 4952 bytes). 8b272f41 was never released, so no migration row is needed.
+  The R37/R36/PR33 rows migrate onto the new binding, as asserted natively.
+  The 003f0a41 fingerprint is unchanged.
+- Evidence: 85 tests. Full suite 1610 passed / 74 skipped; native 965 passed, with test_upgrade_r37 from source. Arch, ruff and compile clean.
+- Review: two rounds.
+  - Round 1 found one HIGH (content could close the untrusted marker) and three MEDIUM (deny-list gaps plus home/drive roots, check-then-open race, hardlinks).
+  - Round 2 found no HIGH and one MEDIUM: more key and secret suffixes needed denying.
+  - All findings fixed, along with the LOW ones (grant expiry and session binding, redaction, offset cap, roots must have .git).
+- Open:
+  - The deny-list is best-effort.
+  - Inspected page content is stored in proposal receipts, because action_history needs it.
+  - The grant digest is not a MAC.
+  - The symlink-escape test runs only on Linux CI.

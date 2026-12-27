@@ -307,6 +307,8 @@ PARAMETERS = {
     "evaluate_learning_update": World.evaluate_learning_update,
     "import_engine_evidence": World.evidence,
     "import_entire_evidence": World.evidence,
+    "inspect_local": lambda w, ok: (w.tmp / ".git").mkdir(exist_ok=True) or {
+        "project": "repo-1", "path": "." if ok else "missing.txt"},
     "install_software": World.install_software,
     "investigate_code": World.investigate,
     "investigate_dossier": World.investigate,

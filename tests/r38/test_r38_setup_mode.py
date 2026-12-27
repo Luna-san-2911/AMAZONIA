@@ -480,7 +480,7 @@ def test_mode_autonomy_grants_the_cli_record_and_supervised_revokes(home, tmp_pa
 def test_mode_rejects_unknown_arguments_and_leaves_other_commands(home, monkeypatch):
     _answers(monkeypatch)
     handled, text = _mode(home, "/mode turbo")
-    assert handled and "Use /mode, /mode autonomy or /mode supervised" in text
+    assert handled and "Use /mode, /mode autonomy, /mode supervised" in text
     assert autonomy.workspace_grant(home.store) is None
     assert _mode(home, "/models")[0] is False
     shown = _mode(home, "/help")[1]

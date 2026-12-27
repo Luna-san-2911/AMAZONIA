@@ -31,6 +31,8 @@ def parse():
                          help="Install or upgrade the optional isolated ShinkaEvolve environment")
     egin = sub.add_parser("install-egin", help="Install the pinned Egin binary; on HPC use a compute allocation")
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    egin.add_argument("--reinstall", action="store_true",
+                      help="Replace a verified binary; chats bound to the old binary digest stop working")
     check = sub.add_parser("model-check", help="Test one Egin model using a synthetic tool call")
     check.add_argument("model")
     check.add_argument("--allow-external", action="store_true", help="Allow potentially billable external inference")
@@ -65,6 +67,7 @@ def parse():
     sessions.add_argument("--force", action="store_true",
                           help="With --archive SESSION: archive an idle chat that could run, to free its name")
     sessions.add_argument("--archived", action="store_true", help="List archived chats")
+    sessions.add_argument("--stuck", action="store_true", help="List only chats that need attention")
     sessions.add_argument("--yes", action="store_true", help="Archive or restore instead of reporting")
     trace = sub.add_parser("trace", help="Show per-step timing, tokens, tool errors and context, read-only")
     trace.add_argument("session", help="Home session ID or Egin checkpoint ID (see amazonia sessions)")
@@ -325,7 +328,7 @@ def main():
             return install(args.state, with_evolution=args.with_evolution)
         if args.command == "install-egin":
             from .egin_install import install_egin
-            print(json.dumps(install_egin(Store(args.state))))
+            print(json.dumps(install_egin(Store(args.state), reinstall=args.reinstall)))
             return 0
         if args.command == "ssh":
             from .ssh_onboarding import check_remote, setup_remote

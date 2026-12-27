@@ -99,6 +99,11 @@ def _set_visualization(home, store, action, p):
     return set_preferences(store, p["values"])
 
 
+def _inspect_local(home, store, action, p):
+    from .local_inspection import inspect
+    return inspect(store, p)
+
+
 def _install_software(home, store, action, p):
     from .software import install
     return install(store, p["recipe"])
@@ -251,6 +256,7 @@ _HANDLERS = {
     "evaluate_learning_update": _evaluate_learning_update,
     "import_engine_evidence": _import_evidence,
     "import_entire_evidence": _import_evidence,
+    "inspect_local": _inspect_local,
     "install_software": _install_software,
     "investigate_code": _investigate,
     "investigate_dossier": _investigate,
