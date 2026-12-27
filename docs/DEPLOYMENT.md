@@ -475,7 +475,14 @@ Egin binding. The Egin binary, worker, investigation and benchmark sessions are 
    `amazonia install` installs and verifies the pinned runtime; `--archive ... --yes` and `--restore ... --yes` move records; `/resume` runs the step;
    `amazonia turn-queue show` marks a `running` row `blocked` (interrupted), refusing while
    a slice holds the queue lock, and runs nothing; `amazonia chat --new-session` starts a
-   chat.
+   chat. `amazonia turn-queue clear <session>` (terminal only) moves a completed, cancelled
+   or blocked row into `turn_queue_history` (copy first, then removal; a re-run finishes an
+   interrupted clear) so the chat can be enqueued again; it refuses a running, queued or
+   paused row and a busy queue lock, and never touches the checkpoint or a proposal. For a row
+   whose slice may have had an effect, `clear --reconciled` is listed after `/work`; it needs
+   a settled Egin state (running, nothing in flight; its digest is recorded) and a typed
+   confirmation at a terminal, given before the lock and bound to that exact row. Queue
+   history stays in place when the session is archived or restored.
    - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
      PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
      old binding and system message stay in `previous_definition`, the history is kept.
