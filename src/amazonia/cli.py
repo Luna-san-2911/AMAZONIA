@@ -122,7 +122,8 @@ def parse():
                                  help="Stable ID for this conversation (default: default)")
     session_options.add_argument("--new-session", action="store_true", help="Generate an independent session ID for this terminal")
     remote_login.add_parsers(sub)
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
+    sub.add_parser("_evolve", help=argparse.SUPPRESS).add_argument("--work", type=Path, required=True)
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step", "_recover_dependency", "_preflight"):
@@ -135,9 +136,6 @@ def parse():
             p.add_argument("--key", required=True)
         if name == "_scientific_qc":
             p.add_argument("--campaign", required=True)
-        if name == "_evolve":
-            for option in ("policy", "task-root", "model", "seed", "evaluator", "run-id", "gate"):
-                p.add_argument("--" + option, required=True)
     return parser.parse_args()
 
 
@@ -151,6 +149,10 @@ def read_request():
 def _internal_command(args):
     if args.command in remote_login.COMMANDS:
         return remote_login.cli(args)
+    if args.command == "_evolve":  # no Home store in the worker (R38 P5.7)
+        from .evolution import worker_main
+        print(json.dumps(worker_main(args.work)))
+        return 0
     from .remote import configure, config_for, dispatch, run_controller
     store = Store(args.state)
     if args.command == "_rpc":
@@ -175,19 +177,6 @@ def _internal_command(args):
     if args.command == "_evolution_tick":
         from .evolution import tick_due
         print(json.dumps(tick_due(store)))
-        return 0
-    if args.command == "_evolve":
-        from .evolution import EvolutionPolicy, run_shinka
-        rec = store.get("evolution_policies", args.policy)
-        if not rec:
-            raise Blocked("Unknown approved evolution policy")
-        result = run_shinka(EvolutionPolicy(**rec["policy"]), Path(args.task_root),
-                            model=args.model,
-                            expected_seed_hash=args.seed,
-                            expected_evaluator_hash=args.evaluator,
-                            store=store, run_id=args.run_id,
-                            gate_receipt_sha256=args.gate)
-        print(json.dumps(result))
         return 0
     if args.command == "_scientific_qc":
         from .scientific_qc import run_qc

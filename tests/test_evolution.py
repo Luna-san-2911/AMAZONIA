@@ -14,15 +14,24 @@ from amazonia.storage import Store, Blocked, checksum
 def simulated_certified_worker(store):
     """Test-only synthetic worker; never constitutes certified isolation."""
     from amazonia.process import Result
+    from amazonia import evolution_worker as worker
+    from amazonia.storage import write_json
     def run(argv, **kwargs):
-        job_id = argv[argv.index("--run-id") + 1]
-        recorded = store.get("evolution_runs", job_id)
-        assert recorded["status"] == "executing"
-        recorded["status"] = "worker_running"
-        recorded["worker_claimed_at"] = time.time()
-        store.put("evolution_runs", job_id, recorded)
-        return Result(0, '{"status":"candidate_evaluation_complete","results":"mock"}', "")
+        # P5.7: the worker sees only its private directory, never the store.
+        work = Path(argv[argv.index("--work") + 1])
+        lease = worker.claim(work)
+        assert store.get("evolution_runs", lease["run_id"])["status"] == "executing"
+        write_json(work / worker.RESULT, {
+            "run_id": lease["run_id"], "status": worker.COMPLETE,
+            "results": worker.results_path(lease["task_root"]), "promotion": worker.PROMOTION})
+        return Result(0, "", "")
     return run
+
+
+@pytest.fixture(autouse=True)
+def declared_isolation(monkeypatch):
+    # R38 P5.7: the operator declares the wrapper's write boundary.
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATION", "accept_same_uid_risk")
 
 
 def make_task(tmp_path):
@@ -57,7 +66,7 @@ def test_evolution_approval_wrapper_and_technical_receipt(tmp_path, monkeypatch)
     task = make_task(tmp_path)
     seed = checksum(task / "initial.py")
     evaluator = checksum(task / "evaluate.py")
-    kwargs = {"policy_id": p.id, "task_root": str(task), "model": "test-model",
+    kwargs = {"policy_id": p.id, "task_root": str(task), "model": "ollama-local:test",
               "expected_seed_hash": seed, "expected_evaluator_hash": evaluator,
               "timeout": 60}
     monkeypatch.delenv("AMAZONIA_EVOLUTION_SANDBOX", raising=False)
@@ -91,7 +100,7 @@ def test_evolution_rejects_modified_evaluator(tmp_path, monkeypatch):
     (task / "evaluate.py").write_text("print('tampered')\n")
     with pytest.raises(Blocked, match="hash mismatch"):
         launch_experiment(store, policy_id=p.id, task_root=str(task),
-                          model="test-model",
+                          model="ollama-local:test",
                           expected_seed_hash=checksum(task / "initial.py"),
                           expected_evaluator_hash=expected)
 
@@ -123,35 +132,34 @@ def test_shinka_adapter_invokes_protected_bounded_runner(tmp_path, monkeypatch):
     monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATED", "1")
     from dataclasses import asdict
     from amazonia.storage import digest
+    from amazonia import evolution_worker as worker
     store = Store(tmp_path / "store")
-    save_policy(store, p)
     seed = checksum(task / "initial.py")
     evaluator = checksum(task / "evaluate.py")
-    store.put("evolution_runs", "e-test", {
-        "status": "executing", "policy": p.id,
-        "policy_digest": digest(asdict(p)), "worker_model": "test-model",
+    work = worker.prepare(store, {
+        "run_id": "e-test", "policy": asdict(p),
+        "policy_digest": digest(asdict(p)), "worker_model": "ollama-local:test",
         "seed_sha256": seed, "evaluator_sha256": evaluator,
-        "gate_receipt_sha256": "signed-receipt",
+        "gate_receipt_sha256": "signed-receipt", "task_root": str(task),
+        "reserved_usd": p.max_api_cost, "reserved_evaluations": p.max_evaluations,
     })
-    store.put("evolution_budget_reservations", p.id, {
-        "run": "e-test", "reserved_usd": p.max_api_cost,
-        "reserved_evaluations": p.max_evaluations,
-    })
-    result = run_shinka(p, task, model="test-model",
+    monkeypatch.setenv("AMAZONIA_EVOLUTION_EVALUATOR", "")
+    result = run_shinka(p, task, model="ollama-local:test",
                         expected_seed_hash=seed,
-                        expected_evaluator_hash=evaluator, store=store,
+                        expected_evaluator_hash=evaluator, work=work,
                         run_id="e-test", gate_receipt_sha256="signed-receipt")
     assert result["status"] == "candidate_evaluation_complete"
     assert calls[0]["evo_config"].options["num_generations"] == 2
     assert calls[0]["max_evaluation_jobs"] == 1
     assert calls[-1] == "run"
-    assert store.get("evolution_runs", "e-test")["status"] == "worker_running"
-    with pytest.raises(Blocked, match="not authorized"):
-        run_shinka(p, task, model="test-model",
+    assert (work / worker.CLAIM).is_file()
+    with pytest.raises(Blocked, match="already claimed"):
+        run_shinka(p, task, model="ollama-local:test",
                    expected_seed_hash=seed, expected_evaluator_hash=evaluator,
-                   store=store, run_id="e-test",
+                   work=work, run_id="e-test",
                    gate_receipt_sha256="signed-receipt")
     assert calls.count("run") == 1
+    worker.discard(work)
 
 
 
@@ -169,7 +177,7 @@ def test_one_time_approved_evolution_schedule_ticks_once(tmp_path, monkeypatch):
     monkeypatch.setattr("amazonia.evolution_gate.verify_gate", lambda *a, **kw: "test-gate-receipt")
     monkeypatch.setattr("amazonia.process.run", simulated_certified_worker(store))
     scheduled = schedule_experiment(
-        store, policy_id=p.id, task_root=str(root), model="model",
+        store, policy_id=p.id, task_root=str(root), model="ollama-local:test",
         expected_seed_hash=checksum(root / "initial.py"),
         expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
     assert scheduled["state"] == "scheduled"
@@ -185,7 +193,7 @@ def test_scheduled_evolution_failure_pauses_and_never_repeats(tmp_path, monkeypa
     p = policy()
     save_policy(store, p)
     root = make_task(tmp_path)
-    schedule_experiment(store, policy_id=p.id, task_root=str(root), model="model",
+    schedule_experiment(store, policy_id=p.id, task_root=str(root), model="ollama-local:test",
                         expected_seed_hash=checksum(root / "initial.py"),
                         expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
     monkeypatch.delenv("AMAZONIA_EVOLUTION_SANDBOX", raising=False)
@@ -232,7 +240,7 @@ def test_campaign_allowance_cannot_be_reused(tmp_path, monkeypatch):
         calls.append(1)
         return simulate(*args, **kwargs)
     monkeypatch.setattr(amazonia.process, "run", fake_run)
-    kwargs = dict(policy_id=p.id, task_root=str(root), model="test-model",
+    kwargs = dict(policy_id=p.id, task_root=str(root), model="ollama-local:test",
                   expected_seed_hash=checksum(root / "initial.py"),
                   expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
     launch_experiment(store, **kwargs)
@@ -257,7 +265,7 @@ def test_unverified_wrapper_never_runs_or_spends_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(amazonia.process, "run", lambda *args, **kw: calls.append(1))
     with pytest.raises(Blocked, match="Certified hard-budget"):
         launch_experiment(
-            store, policy_id=p.id, task_root=str(root), model="test-model",
+            store, policy_id=p.id, task_root=str(root), model="ollama-local:test",
             expected_seed_hash=checksum(root / "initial.py"),
             expected_evaluator_hash=checksum(root / "evaluate.py"), timeout=60)
     assert not calls
@@ -270,16 +278,16 @@ def test_worker_rejects_isolation_env_without_authorized_run(tmp_path, monkeypat
     p = policy()
     monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATED", "1")
     with pytest.raises(Blocked, match="registered certified launch"):
-        run_shinka(p, task, model="test-model",
+        run_shinka(p, task, model="ollama-local:test",
                    expected_seed_hash=checksum(task / "initial.py"),
                    expected_evaluator_hash=checksum(task / "evaluate.py"))
-    store = Store(tmp_path / "state")
-    save_policy(store, p)
-    with pytest.raises(Blocked, match="not authorized"):
-        run_shinka(p, task, model="test-model",
+    work = tmp_path / "forged-work"
+    work.mkdir()
+    with pytest.raises(Blocked, match="lease is missing"):
+        run_shinka(p, task, model="ollama-local:test",
                    expected_seed_hash=checksum(task / "initial.py"),
                    expected_evaluator_hash=checksum(task / "evaluate.py"),
-                   store=store, run_id="e-fake",
+                   work=work, run_id="e-fake",
                    gate_receipt_sha256="forged")
 
 
@@ -299,7 +307,7 @@ def test_forged_evolution_stdout_without_worker_claim_is_not_accepted(tmp_path, 
                         lambda *a, **kw: Result(0, '{"status":"candidate_evaluation_complete"}', ""))
     with pytest.raises(Blocked, match="did not confirm"):
         launch_experiment(
-            store, policy_id=p.id, task_root=str(task), model="test-model",
+            store, policy_id=p.id, task_root=str(task), model="ollama-local:test",
             expected_seed_hash=checksum(task / "initial.py"),
             expected_evaluator_hash=checksum(task / "evaluate.py"), timeout=60)
     runs = store.items("evolution_runs")

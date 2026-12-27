@@ -332,6 +332,71 @@ credential and **hard API billing** limits. Merely setting an environment
 variable does not certify a sandbox. ShinkaEvolve's internal cost limit is
 not a hard cap. Candidates are unverified and never auto-merged.
 
+**Real isolation requires the wrapper.** Home gives the worker no store path,
+but a worker or candidate running as the Home user can still open the store by
+its real path. The wrapper must run the worker as a separate user, or in a
+container without the Home store mounted. Declare this in the environment
+that launches Evolution:
+
+```bash
+export AMAZONIA_EVOLUTION_ISOLATION=separate_uid   # or: container
+```
+
+Launch is refused without it. `AMAZONIA_EVOLUTION_ISOLATION=accept_same_uid_risk`
+runs anyway with the wrapper as the Home user; the run record then carries
+`"declared_isolation": "accept_same_uid_risk", "same_uid_risk": true`.
+
+The declaration is an attestation with a basic check, not a proof. The worker
+writes its `os.getuid()` (or `null` where there is none, as on Windows) and
+whether `/.dockerenv` or `/run/.containerenv` exists into `claim.json`. Home
+records `isolation_check`: `passed` when `separate_uid` reports a uid other
+than Home's or `container` reports a marker; `failed` when it does not;
+`unknown` when no uid is available; `not_applicable` for
+`accept_same_uid_risk`. Only `passed` and `not_applicable` end in
+`candidates_unverified`. Any other result ends in `isolation_unverified`:
+promotion is refused, the work directory is kept and the policy stays blocked
+until the run is reconciled. A worker that lies about its uid or creates a
+marker file passes this check.
+
+The wrapper is invoked as `<wrapper> <task-root> <python> -I -m amazonia.cli
+_evolve --work <dir>`. `<dir>` is a fresh private directory outside the store
+holding only the lease. The worker claims the lease there once, runs
+ShinkaEvolve and writes `result.json`; Home reads the claim and the result
+without following links, with size caps, checks the exact schema and imports
+them under the reservation it already holds. The worker environment holds
+PATH, SYSTEMROOT, WINDIR, LANG and LC_ALL, HOME/USERPROFILE/APPDATA/
+LOCALAPPDATA/XDG_*/TMP/TEMP/TMPDIR pointing into `<dir>`, and the approved
+model key. Candidates are evaluated through `amazonia/evolution_eval.py`,
+which starts the approved `evaluate.py` with `python -I` and an allow-listed
+environment, so the key is not inherited. A same-user candidate can still read
+its parent process. After a failed run the directory is kept and named in the
+run record (`worker_dir`) for reconciliation, and the budget stays reserved.
+Any run that is not `candidates_unverified` (including a previous release's
+`worker_running`) blocks new launches and scheduled ticks for its policy.
+
+Upgrade notes (R38 P5.7):
+
+- `_evolve` now takes only `--work <dir>`. `--state`, `--policy`,
+  `--task-root`, `--model`, `--seed`, `--evaluator`, `--run-id` and `--gate`
+  are gone. A wrapper that parses or rewrites the old arguments must be
+  updated and re-attested.
+- Set `AMAZONIA_EVOLUTION_ISOLATION` (above) before the next launch.
+- The evolution model must carry a provider prefix (`ollama-cloud:`,
+  `ollama-local:`, `openai:`, `anthropic:`). Unprefixed models used to run
+  with the full parent environment; they are now refused before any budget is
+  reserved.
+- Manual reconcile of a run in `needs_reconciliation` or `isolation_unverified`
+  (there is no reconcile command): (1) inspect the directory named in the
+  run's `worker_dir` (`lease.json`, `claim.json`, `result.json`, the
+  wrapper's logs) and the provider's billing to see what was spent; (2) settle
+  the run record in the Home store by hand with the outcome you found; a policy
+  stays blocked until no run of it is unsettled, and its budget reservation is
+  never released, so a new run needs a newly approved policy; (3) delete the
+  `worker_dir` directory.
+- The ShinkaEvolve environment needs this release of `amazonia`; an older one
+  rejects `--work`, the run ends in `needs_reconciliation`, and nothing is
+  spent.
+
 The deterministic internal trigger is:
 
 ```bash
