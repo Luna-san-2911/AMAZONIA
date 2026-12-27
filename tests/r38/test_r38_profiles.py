@@ -233,6 +233,8 @@ def test_the_new_home_prompts_are_pinned(tmp_path):
 
 def test_tool_specs_and_fingerprints_are_unchanged(home, core_call):
     assert digest(Capabilities(create_tools(home, Actions(home), "binding")).specs) == HOME_SPECS_SHA256
+    from amazonia.user_turn import record_user_turn
+    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # R39 F2.2 gate
     failed, proposal = core_call("propose", {"action": "remember", "parameters": {
         "project": "project-1", "text": "Use the reviewed pipeline."}})
     assert not failed

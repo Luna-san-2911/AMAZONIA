@@ -13,6 +13,7 @@ from .task_runtime import advance, task_state
 from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
+from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
 from .models import Campaign, Resources
 from .remote_transport import Host
@@ -228,20 +229,14 @@ class Actions:
 
     def receipt(self, proposal_id: str, session: str):
         record = self.get(proposal_id, session)
-        view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification") if key in record}
+        view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification", "approved_under") if key in record}
         view["status"] = shown_status(self.store, record)
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
         if record["action"] == "browser_check" and result.get("passed"):
-            from .browser_check import current
-            try:
-                fresh = current(self.store, record["parameters"], result)
-            except (Blocked, KeyError, OSError, ValueError):
-                fresh = False
-            if not fresh:
-                view["verification"] = outcome_record("web", [("current browser evidence", True, False)],
-                                                       next_step="Review the changed files and repeat the browser check.")
+            from .browser_check import receipt_verification
+            view["verification"] = receipt_verification(self.store, record, result) or view.get("verification")
         if (record["action"] == "investigate_code" and record["parameters"].get("acceptance")
                 and result.get("status") in {"completed", "partial"}):
             from .investigation_review import summarize
@@ -289,12 +284,14 @@ class Actions:
             self.store.put("proposals", key, rec)
         return {"rejected": key}
 
-    def execute(self, key, session, approved_fingerprint):
+    def execute(self, key, session, approved_fingerprint, approved_under=None):
         with self.store.transaction("approvals"):
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
             require_fresh(self.store, rec)
+            if approved_under is not None:  # F2.2: the grant, re-checked in this transaction
+                rec["approved_under"] = approved_under(rec)  # raises if it no longer holds
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
                                      criteria=["effect_receipt"])
             advance(rec["task"], "acting")
@@ -326,12 +323,12 @@ class Actions:
     def _finish(self, rec, *, fresh=False):
         key = rec["id"]
         ledger = None
+        taint_before_dispatch(self, rec, fresh)  # F2.3: outside the ledger, before any fetch
         try:
             with effect_ledger() as ledger:
                 result = self._dispatch(rec["action"], rec["parameters"])
         except Exception as exc:
-            # Only a fresh run can prove that nothing happened: a resumed one may
-            # follow effects of its earlier attempt.
+            # Only a fresh run can prove nothing happened: a resumed one may follow earlier effects.
             if fresh and no_effect(ledger, exc):
                 self._failed(rec, exc)
                 raise

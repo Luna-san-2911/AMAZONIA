@@ -187,7 +187,9 @@ def test_the_terminal_grant_runs_it_without_a_prompt(home, project, core_call):
     assert "print('hello')" in proposal["result"]["content"]
     saved = home.store.get("proposals", proposal["id"])
     assert saved["approved_under"] == {"grant": "local_inspection", "digest": grant["digest"]}
-    # The grant covers inspect_local only.
+    # The grant covers inspect_local only (R39 F2.2: remember needs a user request).
+    from amazonia.user_turn import record_user_turn
+    record_user_turn(home.store, SESSION, "remember this")
     failed, other = core_call("propose", {"action": "remember", "parameters": {
         "project": "proj", "text": "x"}})
     assert other["status"] == "pending"
@@ -216,24 +218,22 @@ class _Terminal:
         self.lines.append(text)
 
 
-@pytest.mark.parametrize("answer", ["", "y", "yes", "inspect please"])
-def test_mode_inspect_needs_the_typed_word(home, monkeypatch, answer):
+@pytest.mark.parametrize("answer", ["", "y", "inspect"])
+def test_mode_inspect_explains_and_writes_nothing(home, monkeypatch, answer):
+    """R39 F2.2: /mode inspect only prints the terminal grant command."""
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda prompt="": answer)
-    assert workspace_mode.command("/mode inspect", home.store, None, _Terminal())
+    terminal = _Terminal()
+    assert workspace_mode.command("/mode inspect", home.store, None, terminal, session=SESSION)
+    assert any("amazonia autonomy grant --class read --session " + SESSION in t for t in terminal.lines)
     assert autonomy.local_inspection_grant(home.store) is None
+    assert not (home.store.root / "autonomy").exists()
 
 
-def test_mode_inspect_grants_on_the_word_and_refuses_off_a_tty(home, monkeypatch):
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
-    with pytest.raises(Blocked):
-        workspace_mode.command("/mode inspect", home.store, None, _Terminal())
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
-    monkeypatch.setattr("builtins.input", lambda prompt="": "inspect")
-    workspace_mode.command("/mode inspect", home.store, None, _Terminal())
-    assert autonomy.local_inspection_grant(home.store)
+def test_mode_inspect_off_leaves_a_legacy_grant_until_it_expires(home):
+    autonomy.set_local_inspection(home.store, True, SESSION)
     workspace_mode.command("/mode inspect off", home.store, None, _Terminal())
-    assert autonomy.local_inspection_grant(home.store) is None
+    assert autonomy.local_inspection_grant(home.store)
 
 
 def test_only_terminal_modules_install_the_inspection_grant():
@@ -247,7 +247,7 @@ def test_only_terminal_modules_install_the_inspection_grant():
                     or (isinstance(node, ast.ImportFrom)
                         and any(a.name == "set_local_inspection" for a in node.names))):
                 callers.add(path.stem)
-    assert callers == {"workspace_mode"}
+    assert callers == set()  # R39 F2.2: no product path writes it; only tests make legacy records
 
 
 def test_inspect_local_fingerprint_is_pinned(home, project, core_call):

@@ -48,18 +48,37 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[B]` blocked on a pe
 
 ## Phase 2. Replace prompts with controls
 
-- [ ] F2.1 An effect-class tag on every action:
+- [x] F2.1 An effect-class tag on every action:
   - classes: read, local-write, egress-query, cluster, cost, self-change, credentials
   - the table is generated from code; CI fails on an untagged action
   - shown to the owner before F2.2
-- [ ] F2.2 Generalise `local_inspection.auto_approve`/`approved_under` into per-class grants that only the terminal installs:
+  - Owner decision (2026-12-27): the table below. `sync_memory` is remote-maintenance (automatic under a grant). `code_task` and `investigate_code` are local-write (automatic under a grant). 2026-12-27 correction: install_software runs on Home, not a Remote; owner chose always-ask for it and for record_method.
+
+    | Class | Floor (always asks) | Actions |
+    |---|---|---|
+    | read | no | inspect_local, visual_review, preview_worktree, browser_check |
+    | local-write | no | code_task, investigate_code, test_worktree, set_visualization, remember |
+    | egress-query | no; query check first | search_literature, search_repositories, research_dossier, investigate_dossier |
+    | project-setup | no; also needs an F1.4 request | register_project, register_remote_project, register_host, register_input, import_engine_evidence, import_entire_evidence |
+    | remote-maintenance | no | sync_memory |
+    | local-exec | yes | install_software |
+    | pause | no | pause_campaign, pause_project |
+    | cluster | yes | submit_campaign, submit_scientific_qc, resume_campaign, resume_project, accept_campaign, answer_project, authorize_project |
+    | cost | yes | evaluate_learning_update, start_evolution, schedule_evolution, save_evolution_policy, set_evolution_enabled |
+    | self-change | yes | prepare_learning_update, control_learning_update, learn_instinct, record_method |
+    | publish-credentials | yes | publish_worktree, authorize_entire_capture, authorize_entire_review |
+- [x] F2.2 Generalise `local_inspection.auto_approve`/`approved_under` into per-class grants that only the terminal installs:
   - `amazonia autonomy grant --class …`
   - per user and per Home, with an expiry
   - never synced to Remotes; Remotes refuse them
   - the floor stays manual
-- [ ] F2.3 Egress queries run automatically under a grant:
+  - NEVER_AUTO (action_effects.py; security review): `remember` (its notes feed later prompts), `register_host` (adds a reachable Remote; no F1.4 check), `register_input` (registers research input data), `import_engine_evidence` and `import_entire_evidence` (import external evidence into project records). Execution-time conditions (grant_conditions.py): `code_task`/`investigate_code` only on a free route (loopback Ollama or NaviGator), `test_worktree` only in the managed `--network=none` Docker sandbox (a custom AMAZONIA_TEST_SANDBOX asks); `browser_check` runs an offline Chromium context, so it needs none. At most 3 auto-runs per user turn per session; a grant made under another effect table is stale.
+- [x] F2.3 Egress queries run automatically under a grant:
   - after a query check: no project paths, sample IDs or unpublished-file text
   - fetched text taints the chat: until the next user message, any write action needs y/N
+  - Implemented (grant_conditions.public_egress): only `search_literature` and `search_repositories` auto-run, and only if every string parameter (in practice `query`), after NFKC normalisation, is printable ASCII only (zero-width characters, homoglyphs and diacritics are refused), at most 300 characters, has no `%XX` URL-encoding, no `/`, `\`, `~` or drive letter, no data-file extension, no sample-ID-like token (`[a-z]{2,}[\s._-]?\d{3,}`, `\d{3,}[a-z]+`, case-insensitive) and no run of 4+ digits other than a year 19xx/20xx, no 10+ character alphanumeric with a digit, no `@`, no 16+ hex run and no 24+ base64-like run, and no private name. Private names are registered project IDs and every path component in `projects`, `autonomous_projects` and `autonomous_home_projects` records except common ones (home, users, data, src, projects, Documents ...). A name of 6+ characters matches with all separators removed from both sides; shorter names (e.g. `rna`, a Windows username) match only as whole words, and each 6+ character token of a name that is not in a small common-words list is refused on its own. Public accessions (SRR/ERR/GSM/GSE/PRJNA ...) are refused too: the check cannot tell a public accession from an unpublished or embargoed one, so they need a y/N. Consequences: any `/` and any accented or non-ASCII text needs a y/N, and a project folder named after a topic blocks searches on that topic. Drive letters, parts under 3 characters and names that are common words or path parts are not private names. Not implemented: the 40-character match against files under project roots (it would read every project file on each search); unpublished text phrased in ordinary words is therefore not detected.
+  - `research_dossier` (writes a vault note and project record that later turns read; its question and scope are stored unchecked) and `investigate_dossier` (starts a model worker, route possibly paid) are in NEVER_AUTO. Adding them changed the table digest: grants made before F2.3 are stale and must be made again.
+  - Taint: before any egress-query dispatch (also on a terminal y/N, a failure or a resume), `user_turn.taint_before_dispatch` writes `{"turn": n}` for the session in its own collection `user_turn_taints`, under the approvals lock, so no `user_turns` read-modify-write can drop it. It holds while n is the current user turn; the next user message increments the turn and so clears it. `class_grants.find` (also inside `_gate`, in execute's transaction) then auto-runs no class in that session; a damaged mark counts as tainted. If the write fails, a fresh run is marked `failed` before any fetch; a resumed run keeps its status with error "taint unavailable; not resumed". Nothing the model supplies can set or clear it. A damaged `user_turns` row counts as tainted. Limit: the taint does not cover private text the model read earlier (e.g. via inspect_local) and paraphrases into an otherwise clean query.
 - [ ] F2.4 A read-only status capability tells the model its mode and grants. This is binding-breaking: it is batched with any other spec changes and gets a migration.
 - [ ] F2.5 Update AGENTS.md to describe the new policy.
 

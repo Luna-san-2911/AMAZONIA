@@ -18,7 +18,8 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("/mode                         Show supervised mode or workspace autonomy")
         terminal.line("/mode autonomy                Turn on workspace autonomy (type autonomy to confirm)")
         terminal.line("/mode supervised              Turn off workspace autonomy")
-        terminal.line("/mode inspect [off]           Let local file inspection run without a y/N (type inspect)")
+        terminal.line("/mode inspect [off]           Explain the read grant for local inspection (writes nothing)")
+        terminal.line("/auto                         Explain full-auto grants (made only with amazonia autonomy grant)")
         terminal.line("/monitor                      Show saved campaigns, model usage and action outcomes")
         terminal.line("/ssh-list                     List saved SSH profiles")
         terminal.line("/ssh-connect <alias>          Connect to a saved host")
@@ -35,6 +36,12 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
     if user == "/status":
         _banner(home, terminal, model=getattr(agent, "selection", None) or getattr(home, "active_model", None),
                 session=session, egin_session=egin_session)
+        return True
+    if user == "/auto" or user.startswith("/auto "):
+        # Explains only: grants are installed by `amazonia autonomy grant` in a terminal.
+        from .class_grants import EXPLAIN
+        for row in EXPLAIN:
+            terminal.line(row)
         return True
     if user == "/mode" or user.startswith("/mode "):
         # Operator-typed only: Hub texts go to the model path, never to this parser.

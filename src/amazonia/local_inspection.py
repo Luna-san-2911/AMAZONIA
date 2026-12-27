@@ -43,7 +43,7 @@ from pathlib import Path
 from .inspect_policy import _NAMES, _PAIRS, _SUFFIXES, _WORDS  # noqa: F401 - re-exported
 from .inspect_policy import _inside, _too_wide, denied_name, denied_parts
 from .inspect_roots import extra_roots
-from .storage import Blocked, ident
+from .storage import ident
 from .tool_errors import ArgumentError, ToolError, require_id
 
 MAX_TEXT = 32_000
@@ -283,29 +283,12 @@ def inspect(store, p: dict) -> dict:
 
 
 def auto_approve(actions, rec, session):
-    """Run a fresh inspect_local proposal only under the terminal-made grant; else None.
+    """Run a fresh inspect_local proposal under a terminal-made grant; else None.
 
-    The grant digest is saved on the proposal before it runs, so the receipt shows why no
-    y/N was asked. A refusal leaves a failed receipt; nothing was read.
+    Kept for callers of the R38 name: the mechanism is class_grants.auto_approve, which
+    honours the /mode inspect grant as a `read` grant restricted to inspect_local.
     """
-    from .autonomy import local_inspection_grant
     if rec.get("action") != "inspect_local":
         return None
-    try:
-        grant = local_inspection_grant(actions.store)
-    except Blocked:
-        return None
-    if not grant or not session or grant.get("session") != session:
-        return None
-    from .proposal_expiry import state
-    with actions.store.transaction("approvals"):
-        saved = actions.get(rec["id"], session)
-        if state(actions.store, saved):  # expired: leave the record unchanged, run nothing
-            return None
-        saved["approved_under"] = {"grant": "local_inspection", "digest": grant["digest"]}
-        actions.store.put("proposals", rec["id"], saved)
-    try:
-        actions.execute(rec["id"], session, rec["fingerprint"])
-    except Exception:  # noqa: BLE001 - the receipt records the outcome
-        pass
-    return actions.receipt(rec["id"], session)
+    from .class_grants import auto_approve as run
+    return run(actions, rec, session)

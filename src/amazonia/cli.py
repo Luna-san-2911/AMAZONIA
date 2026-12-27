@@ -6,7 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from . import __version__, inspect_roots_cli, remote_login
+from . import __version__, action_effects, inspect_roots_cli, remote_login
 from .cli_internal import internal_command as _internal_command
 from .storage import Blocked, Store
 
@@ -104,6 +104,10 @@ def parse():
     autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy")
     autonomy.add_argument("operation", choices=["show", "grant", "revoke"])
     autonomy.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    autonomy.add_argument("--class", dest="classes", help="Effect classes to grant or revoke, e.g. read,local-write")
+    autonomy.add_argument("--session", help="The one AMAZONIA chat session a grant applies to")
+    autonomy.add_argument("--all-sessions", action="store_true", help="Grant for every chat session")
+    autonomy.add_argument("--days", type=int, default=30, help="Grant lifetime in days (1-90, default 30)")
     covered = sub.add_parser("covered-route", help="Show, declare or revoke a paid route for unattended queue slices")
     covered.add_argument("operation", choices=["show", "declare", "revoke"])
     covered.add_argument("model", nargs="?", default="", help="Model selection, e.g. ollama-cloud:gemma4:31b, or an ID from show")
@@ -125,6 +129,7 @@ def parse():
     session_options.add_argument("--new-session", action="store_true", help="Generate an independent session ID for this terminal")
     remote_login.add_parsers(sub)
     inspect_roots_cli.add_parsers(sub)
+    action_effects.add_parsers(sub)
     sub.add_parser("_evolve", help=argparse.SUPPRESS).add_argument("--work", type=Path, required=True)
     for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
@@ -187,12 +192,11 @@ def main():
             finally:
                 home.ssh_sessions.close()
         if args.command == "autonomy":
-            from . import autonomy as workspace
+            from . import autonomy as workspace, class_grants
             store = Store(args.state)
-            if args.operation != "show":
+            if args.operation != "show" and not args.classes:
                 workspace.set_workspace(store, args.operation == "grant")
-            print(json.dumps(workspace.status(store), indent=2))
-            return 0
+            return class_grants.cli(args, store)
         if args.command == "covered-route":
             from .covered_routes import cli as covered_route
             return covered_route(args)

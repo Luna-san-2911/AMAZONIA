@@ -43,7 +43,8 @@ def _blocked(failed, error):
 def test_gated_names_are_real_actions():
     from amazonia.action_names import ACTION_NAMES
     assert set(GATED_ACTIONS) == {"register_project", "register_remote_project",
-                                  "prepare_learning_update", "learn_instinct"}
+                                  "prepare_learning_update", "learn_instinct",
+                                  "remember", "register_input"}  # F2.2
     assert set(GATED_ACTIONS) <= set(ACTION_NAMES)
 
 
@@ -135,7 +136,7 @@ def test_record_stores_no_raw_text(home):
     record_user_turn(home.store, SESSION, "please register project secret-name-42")
     row = home.store.get(COLLECTION, SESSION)
     assert set(row) == {"requested", "affirmed", "at", "turn", "consumed", "suggested"}
-    assert row["requested"] == ["register_project", "register_remote_project"]
+    assert row["requested"] == ["register_input", "register_project", "register_remote_project"]
     assert "secret-name-42" not in home.store.path(COLLECTION, SESSION).read_text(encoding="utf-8")
 
 

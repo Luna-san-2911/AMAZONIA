@@ -161,6 +161,13 @@ def turn(store, *, session, egin_session=None, ssh_unfinished=False) -> list[str
     return ([TURN[kind]] if kind in TURN else []) + archived
 
 
+def _auto(store, session) -> list[str]:
+    """Active F2.2 class grants for this session; no row when there are none."""
+    from .class_grants import banner
+    shown = banner(store, session)
+    return ["; ".join(shown) + "  |  amazonia autonomy show" + _state(store)] if shown else []
+
+
 def approvals(store, session) -> list[str]:
     rows = [row for row in store.items("proposals")
             if isinstance(row, dict) and row.get("session") == session]
@@ -259,6 +266,7 @@ def lines(store, *, model, session, egin_session=None):
             ("Context", _section(context, store, model=model, session=session, egin_session=egin_session)),
             ("Turn", _section(turn, store, session=session, egin_session=egin_session,
                               ssh_unfinished=bool(ssh_alias))),
+            ("Auto", _section(_auto, store, session)),
             ("Approvals", _section(approvals, store, session)),
             ("Cluster", _section(cluster, store))):
         rows.extend((row, None) for row in _rows(label, texts or []))
