@@ -17,6 +17,8 @@ from amazonia.session_registry import ARCHIVE_MARKERS, open_interactive
 from amazonia.session_status import survey
 from amazonia.storage import Blocked, checksum, digest
 
+from .conftest import pin_clock
+
 from .test_r38_migration import LOADED, agent, keys, runner, seed  # noqa: F401  (keys: fixture)
 
 EXPECTED = {
@@ -713,8 +715,12 @@ PROPOSAL = "p-fe18b4e65a2645a399d1df1d97ebf967"  # proposed by the R37 uncertain
 
 
 @pytest.fixture
-def successor(home, seeded):
-    """The uncertain R37 chat archived, and a fresh chat opened under its name."""
+def successor(home, seeded, monkeypatch):
+    """The uncertain R37 chat archived, and a fresh chat opened under its name.
+
+    The clock is pinned to an hour after the R37 proposal was made, so it is not expired
+    (F1.5 expiry is covered in tests/r39/test_r39_proposal_expiry.py)."""
+    pin_clock(monkeypatch, home.store, PROPOSAL)
     name = "r37-generic-uncertain"
     entry, = archive(home.store, name, yes=True)["archived"]
     with open_interactive(home.store, name, "ollama-local:fixture") as key:

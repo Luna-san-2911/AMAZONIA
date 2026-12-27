@@ -297,8 +297,11 @@ def auto_approve(actions, rec, session):
         return None
     if not grant or not session or grant.get("session") != session:
         return None
+    from .proposal_expiry import state
     with actions.store.transaction("approvals"):
         saved = actions.get(rec["id"], session)
+        if state(actions.store, saved):  # expired: leave the record unchanged, run nothing
+            return None
         saved["approved_under"] = {"grant": "local_inspection", "digest": grant["digest"]}
         actions.store.put("proposals", rec["id"], saved)
     try:

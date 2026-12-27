@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from .chat_display import _acknowledge_behavior, _display_proposals, _display_turn, render
 from .storage import Blocked
+from .tool_errors import ToolError
 
 
 def _review_input(user, home, session, agent, actions, terminal):
@@ -49,6 +50,8 @@ def _approve(selection, home, session, agent, actions, terminal):
     rec = actions.get(selection, session)
     if rec["status"] != "pending":
         raise Blocked("This proposal is no longer pending. Use /work " + selection + " to review it.")
+    from .proposal_expiry import require_fresh
+    require_fresh(home.store, rec)  # before the y/N: an expired proposal is reject-only
     archived_chat = predecessor_proposals(home.store, session).get(rec["id"])
     # Always present the exact record again. The model cannot
     # simulate this input or call execute() from a tool.
@@ -63,6 +66,8 @@ def _approve(selection, home, session, agent, actions, terminal):
         print("Not executed.")
         return
     follow_up = _execute(rec, selection, session, actions, terminal)
+    if follow_up is None:  # expired before it started: no receipt, no model turn
+        return
     if archived_chat:
         # This chat's model did not propose it: the receipt is shown, no model turn follows.
         terminal.line(f"No model follow-up: the proposal is from archived chat {archived_chat}. "
@@ -76,6 +81,13 @@ def _execute(rec, selection, session, actions, terminal):
     try:
         with terminal.activity("Running approved action " + rec["action"].replace("_", " ")):
             result = actions.execute(selection, session, rec["fingerprint"])
+    except ToolError as exc:
+        if not exc.details.get("state", "").startswith("expired"):
+            raise
+        # It expired while the y/N was open: execute refused before any change.
+        terminal.line(f"Proposal {selection} expired before it started; nothing ran. "
+                      "Reject it and ask again.", style="bold yellow")
+        return None
     except Exception:
         receipt = actions.receipt(selection, session)
         if receipt["status"] == "failed":

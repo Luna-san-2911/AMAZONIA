@@ -31,6 +31,13 @@ class FakeRemote:
         return reply
 
 
+def pin_clock(monkeypatch, store, proposal, offset=3600):
+    """Pin the F1.5 expiry clock to `offset` seconds after `proposal` was made."""
+    from amazonia import proposal_expiry
+    made = store.get("proposals", proposal)["created_at"]
+    monkeypatch.setattr(proposal_expiry, "clock", lambda: made + offset)
+
+
 @pytest.fixture
 def remote():
     return FakeRemote()

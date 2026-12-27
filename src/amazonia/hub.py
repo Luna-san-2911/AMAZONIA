@@ -72,7 +72,9 @@ def _project_plans(store):
 
 def _approvals(store, rows):
     """Pending approvals; one from an archived chat under its session name carries `archived_chat`."""
-    shown = [_fields(row, ("id", "action", "session")) for row in rows if row["status"] == "pending"][:25]
+    from .proposal_expiry import live
+    shown = [_fields(row, ("id", "action", "session"))
+             for row in live(store, [row for row in rows if row["status"] == "pending"])][:25]
     for session in {row.get("session") for row in shown if isinstance(row.get("session"), str)}:
         tagged = predecessor_proposals(store, session)
         for row in shown:
@@ -83,7 +85,7 @@ def _approvals(store, rows):
 
 def snapshot(store):
     sessions = list_sessions(store)[:30]
-    approvals = sorted(store.items("proposals"), key=lambda row: row["created_at"], reverse=True)
+    approvals = sorted(store.items("proposals"), key=lambda row: row.get("created_at") or 0, reverse=True)
     batches = sorted(store.items("investigation_batches"), key=lambda row: row["observed_at"], reverse=True)
     checks = sorted(store.items("ssh_verification"), key=lambda row: row["observed_at"], reverse=True)
     activity = recent_activity(store, limit=15)
