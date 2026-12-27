@@ -1225,3 +1225,17 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - Windows: e33044290e789940b686e72c0bee6cf8efcba8a77932ea70dc57e566bd7199f0
   - Linux: 03cf8a07a6f13d11bdde82dc2bf985ebaed7a99a0d9fd2e487af5855ed9235ec
 - Full suite with the pins: 1813 passed, 80 skipped. Architecture check passes.
+
+## P6.4 local upgrade (2026-12-27)
+
+- Backup: robocopy of `~/.amazonia` to `~/.amazonia-backup-20261227-085935`. 53,043 files and 1.05 GB copied, no failures.
+- `amazonia install` succeeded. `setup status` shows the NaviGator Nemotron route, the Obsidian vault, GitHub and Entire.
+- `model-check --allow-external`: verified with 1 tool call in 2.41 s. Reported max_input_tokens is 262,144; the new-session ceiling is 131,072.
+- Chat smoke test (session r38-smoke): the banner showed a 131,072-token limit, Supervised mode and the Workspace autonomy hint. The model replied "READY".
+- Existing chats, as predicted from the read-only copy:
+  - 6 migratable: they migrate on open.
+  - 1 not started.
+  - 3 in_flight_uncertain: s-ece711…, s-7d38de…, s-f2d747…
+  - 2 not_migratable: `default` and `recovery`.
+  - Archiving is the owner's choice and was not done. The commands are `amazonia trace <id>`, then `amazonia sessions --archive <id> --yes`.
+- Open, cosmetic: with stdout piped on Windows, the separator in the banner's Model line prints as a replacement character (code page). An interactive terminal is unaffected.

@@ -212,12 +212,12 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 6. Deploy
 
-- [~] P6.1 PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
+- [x] P6.1 (#45, #46, #47, #48, #49) PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
   reviewer approval, before each merge.
 - [x] P6.2 (see the next commit) Write `docs/R38.md`: short release notes with measured results only.
   Update the README for modes and setup.
 - [x] P6.3 (tag v0.1.0a1-r38 on 3fb14e0; pins in this PR) Tag the release, build the wheel, publish the Egin binaries as release assets.
-- [ ] P6.4 Upgrade the owner's local Home:
+- [x] P6.4 (2026-12-27; backup ~/.amazonia-backup-20261227-085935) Upgrade the owner's local Home:
   - back up `~/.amazonia` first
   - run `amazonia install` and `amazonia setup`
   - check that old chats migrate or are archived
