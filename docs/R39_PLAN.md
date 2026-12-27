@@ -39,7 +39,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[B]` blocked on a pe
   - Convert the bare `ValueError`/`Blocked` raises in capability code to `ArgumentError`/`ToolError`, each naming the field and the next call. Start with `local_inspection.locate`, then the sites seen in real checkpoints.
   - A test fails on any new bare raise in capability modules; it lists existing sites explicitly and must shrink.
 - [x] F1.2 Invalid arguments to `propose` return the action's expected parameters and up to three similar actions.
-- [ ] F1.3 An allow-list of `inspect_local` roots:
+- [x] F1.3 An allow-list of `inspect_local` roots:
   - `amazonia inspect add-root|remove-root|list`
   - Downloads only by default, through the Windows Known Folders lookup
   - the existing deny checks and junction resolution are kept

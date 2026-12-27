@@ -17,3 +17,4 @@ runtime/
 vault/
 secrets/
 *.sif
+.r39-outside-*/
