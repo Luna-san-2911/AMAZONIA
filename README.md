@@ -64,10 +64,16 @@ amazonia ssh              # optional: register an HPC cluster
 amazonia autonomy grant   # optional: let the coding worker experiment freely in the sandbox
 ```
 
-Guided setup asks about each optional step and skips it when you press Enter. It never starts
-Docker or contacts a cluster without your yes, explains supervised mode and workspace autonomy
-(the sandbox is free and offline; paid model calls still cost), shows the route's context limit,
-and ends with a summary of every step after verification. Run it again at any time.
+Guided setup runs nine steps: model, Obsidian, GitHub, Entire, offline sandbox, autonomy, HPC
+Remote (key-only SSH; Duo/password clusters are not supported), context and verification. It asks
+about each optional step and skips it when you press Enter. It never starts Docker or contacts a
+cluster without your yes, and grants autonomy only when you type the word `autonomy`. It ends with
+a summary table of every step and the next command to run. Run it again at any time.
+
+**Modes.** Chats start *supervised*: side effects are proposals you approve. *Workspace autonomy*
+lets an approved coding task experiment in the free offline Docker sandbox without asking (paid
+model calls still cost). `/mode inspect` lets read-only local inspection of registered project
+roots run without a y/N; the grant expires and is bound to the session.
 Every route uses a 32,768-token context except NaviGator Nemotron: new sessions on it use 131,072
 when its model list reports at least that much, as recorded by setup or model-check. For that
 route only, the setup context step contacts the provider's `/v1/models` with the route's key
@@ -94,14 +100,14 @@ amazonia chat --session blueberry
 | Command | Purpose |
 |---|---|
 | `amazonia chat --new-session` | Start an independent conversation |
-| `amazonia sessions` | List conversations and their migration status without calling a model; `--archive` moves aside chats that cannot migrate |
+| `amazonia sessions` | List conversations, their migration status and one `next` command without calling a model; `--stuck` shows only chats that need attention; `--archive` moves aside chats that cannot migrate |
 | `amazonia trace <session>` | Per-step time, tokens, tool error codes, context and replies that followed a failed execution, read-only |
 | `amazonia hub` | Browser view of chats, approvals, diffs and findings |
 | `amazonia projects --refresh` | Refresh authorized Remote projects |
 | `amazonia autonomy show` | Show what the agent may do without asking |
 | `amazonia covered-route show` | Show paid routes you declared for unattended queue work (`declare`, `revoke`) |
 
-In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/mode` (show; `/mode autonomy` grants after you type the word autonomy, `/mode supervised` revokes; interactive terminal only), `/work` (saved state, no model call), `/resume` (continue unfinished work: an SSH check, the model turn, an approved coding task or investigation; with several it lists them and asks which (in a terminal; otherwise it lists them and runs nothing); a coding task or investigation needs `/resume <id>` or a y/N confirmation; `/resume-turn`, `/resume-code <id>` and `/resume-investigation <id>` remain as aliases), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
+In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/mode` (show; `/mode autonomy` grants after you type the word autonomy, `/mode supervised` revokes, `/mode inspect [off]` grants or removes local inspection after you type inspect; interactive terminal only), `/work` (saved state, no model call), `/resume` (continue unfinished work: an SSH check, the model turn, an approved coding task or investigation; with several it lists them and asks which (in a terminal; otherwise it lists them and runs nothing); a coding task or investigation needs `/resume <id>` or a y/N confirmation; `/resume-turn`, `/resume-code <id>` and `/resume-investigation <id>` remain as aliases), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
 
 ## What needs your approval
 
@@ -123,7 +129,7 @@ python -m pip install --upgrade -e '.[agents]'
 amazonia install && amazonia setup
 ```
 
-Existing chats and cluster authorizations keep their pinned revisions. Settled and paused chats from the previous release adopt the new Home prompt on their next turn; run `amazonia sessions` to see which cannot (for example a turn interrupted mid-step) and `amazonia sessions --archive <session>` to set them aside. Downgrading needs the old checkout. See the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
+Existing chats and cluster authorizations keep their pinned revisions. Settled and paused chats from the previous release adopt the new Home prompt on their next turn; run `amazonia sessions` to see which cannot (for example a turn interrupted mid-step) and `amazonia sessions --archive <session>` to set them aside. Downgrading needs the old checkout. See the [R38 release notes](docs/R38.md#upgrade-from-r37) for behaviour changes and the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
 </details>
 
 <details>
@@ -139,6 +145,6 @@ Set `AMAZONIA_EGIN_TEST_STATE` to an installed Egin state directory for native t
 
 ## Learn more
 
-[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Acceptance checklist](docs/AUDIT.md) · [Latest release notes (R37)](docs/R37.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Acceptance checklist](docs/AUDIT.md) · [Latest release notes (R38)](docs/R38.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
 <sub>Logo and figure colors inspired by <a href="https://github.com/Luna-san-2911/Peru_Colors">Peru Colors</a>, led by Gallito de las Rocas.</sub>

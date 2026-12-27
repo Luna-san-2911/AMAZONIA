@@ -6,7 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from . import __version__, PROTOCOL
+from . import __version__, PROTOCOL, remote_login
 from .storage import Blocked, Store
 
 
@@ -33,6 +33,8 @@ def parse():
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     egin.add_argument("--reinstall", action="store_true",
                       help="Replace a verified binary; chats bound to the old binary digest stop working")
+    egin.add_argument("--prebuilt", type=Path, help=argparse.SUPPRESS)  # P5.2: staged by Home
+    egin.add_argument("--no-build", action="store_true", help=argparse.SUPPRESS)
     check = sub.add_parser("model-check", help="Test one Egin model using a synthetic tool call")
     check.add_argument("model")
     check.add_argument("--allow-external", action="store_true", help="Allow potentially billable external inference")
@@ -110,17 +112,19 @@ def parse():
     covered.add_argument("--max-hours", type=int, help="Most hours one queued session may use (1-24)")
     covered.add_argument("--yes", action="store_true", help="Confirm without a prompt (scripts only)")
     queue = sub.add_parser("turn-queue", help="Supervise a bounded continuation on a local or covered route")
-    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
+    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule", "clear"])
     queue.add_argument("session")
+    queue.add_argument("--reconciled", action="store_true", help="clear: the uncertain slice was reconciled with /work")
     queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     for limit in ("steps", "seconds", "hours", "polls", "interval"):
         queue.add_argument("--" + limit, type=int)
     session_options = chat.add_mutually_exclusive_group()
     session_options.add_argument("--session", default=None,
                                  help="Stable ID for this conversation (default: default)")
-    session_options.add_argument("--new-session", action="store_true",
-                                 help="Generate an independent session ID for this terminal")
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolve", "_evolution_tick"):
+    session_options.add_argument("--new-session", action="store_true", help="Generate an independent session ID for this terminal")
+    remote_login.add_parsers(sub)
+    sub.add_parser("_evolve", help=argparse.SUPPRESS).add_argument("--work", type=Path, required=True)
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step", "_recover_dependency", "_preflight"):
@@ -133,9 +137,6 @@ def parse():
             p.add_argument("--key", required=True)
         if name == "_scientific_qc":
             p.add_argument("--campaign", required=True)
-        if name == "_evolve":
-            for option in ("policy", "task-root", "model", "seed", "evaluator", "run-id", "gate"):
-                p.add_argument("--" + option, required=True)
     return parser.parse_args()
 
 
@@ -147,6 +148,12 @@ def read_request():
 
 
 def _internal_command(args):
+    if args.command in remote_login.COMMANDS:
+        return remote_login.cli(args)
+    if args.command == "_evolve":  # no Home store in the worker (R38 P5.7)
+        from .evolution import worker_main
+        print(json.dumps(worker_main(args.work)))
+        return 0
     from .remote import configure, config_for, dispatch, run_controller
     store = Store(args.state)
     if args.command == "_rpc":
@@ -171,19 +178,6 @@ def _internal_command(args):
     if args.command == "_evolution_tick":
         from .evolution import tick_due
         print(json.dumps(tick_due(store)))
-        return 0
-    if args.command == "_evolve":
-        from .evolution import EvolutionPolicy, run_shinka
-        rec = store.get("evolution_policies", args.policy)
-        if not rec:
-            raise Blocked("Unknown approved evolution policy")
-        result = run_shinka(EvolutionPolicy(**rec["policy"]), Path(args.task_root),
-                            model=args.model,
-                            expected_seed_hash=args.seed,
-                            expected_evaluator_hash=args.evaluator,
-                            store=store, run_id=args.run_id,
-                            gate_receipt_sha256=args.gate)
-        print(json.dumps(result))
         return 0
     if args.command == "_scientific_qc":
         from .scientific_qc import run_qc
@@ -327,9 +321,8 @@ def main():
             from .installation import install
             return install(args.state, with_evolution=args.with_evolution)
         if args.command == "install-egin":
-            from .egin_install import install_egin
-            print(json.dumps(install_egin(Store(args.state), reinstall=args.reinstall)))
-            return 0
+            from .remote_egin import cli_install
+            return cli_install(args)
         if args.command == "ssh":
             from .ssh_onboarding import check_remote, setup_remote
             if args.check is not None:

@@ -109,6 +109,12 @@ def describe(record: dict, *, brief: bool = False) -> str:
     elif action in {"pause_project", "resume_project"}:
         rows += [f"Remote/project: {payload['host']} / {payload['project']}",
                  "Pause prevents new tasks; already running SLURM allocations are not cancelled."]
+    elif action == "answer_project":
+        rows += [f"Remote/project: {payload['host']} / {payload['project']}",
+                 f"Open question: {payload['question']}",
+                 "Researcher answer (in full): " + json.dumps(payload["answer"], ensure_ascii=False),
+                 "Drafted by the assistant; approving makes it your answer.",
+                 "Unblocks only this question. The approved grant, its fingerprint and scope are unchanged."]
     elif action == "authorize_entire_capture":
         rows += [f"Git project: {payload['project']}",
                  f"Entire local session capture: {payload['enabled']}",

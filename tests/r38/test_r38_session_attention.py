@@ -47,7 +47,9 @@ def test_a_blocked_queue_row_needs_work_in_the_chat(home, seeded):  # noqa: F811
     home.store.put("turn_queue", name, {"session": name, "status": "blocked",
                                         "reason": "slice_failed_requires_reconciliation"})
     row = rows(home.store)[name]
-    assert [flag["flag"] for flag in row["attention"]] == ["queue_slice_failed_requires_reconciliation"]
+    assert [flag["flag"] for flag in row["attention"]] == ["queue_slice_failed_requires_reconciliation",
+                                                           "queue_clear_after_reconcile"]
+    assert row["attention"][1]["next"] == f"amazonia turn-queue clear {name} --reconciled{STATE}"
     assert row["next"] == "/work" and row["in"] == f"amazonia chat --session {name}{STATE}"
 
 

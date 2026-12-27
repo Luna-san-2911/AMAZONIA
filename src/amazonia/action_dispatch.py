@@ -21,9 +21,19 @@ def _authorize_project(home, store, action, p):
 
 
 def _project_directive(home, store, action, p):
-    return home.remote_factory(home.host(p["host"])).request(
-        "project_directive", project=p["project"],
-        directive="pause" if action == "pause_project" else "resume")
+    remote = home.remote_factory(home.host(p["host"]))
+    if action == "answer_project":
+        from .remote_transport import RemoteCheckFailed
+        try:
+            return remote.request("project_directive", project=p["project"], directive="answer",
+                                  question=p["question"], answer=p["answer"])
+        except RemoteCheckFailed as exc:
+            # A pre-P5.3 Remote refuses the directive before any effect.
+            if exc.reason == "rpc_rejected" and "Unsupported project directive" in str(exc):
+                raise Blocked("The Remote is too old for answers; upgrade it") from exc
+            raise
+    return remote.request("project_directive", project=p["project"],
+                          directive="pause" if action == "pause_project" else "resume")
 
 
 def _authorize_entire_capture(home, store, action, p):
@@ -263,6 +273,7 @@ _HANDLERS = {
     "learn_instinct": _learn_instinct,
     "pause_campaign": _campaign_directive,
     "pause_project": _project_directive,
+    "answer_project": _project_directive,
     "prepare_learning_update": _prepare_learning_update,
     "preview_worktree": _preview_worktree,
     "publish_worktree": _publish_worktree,

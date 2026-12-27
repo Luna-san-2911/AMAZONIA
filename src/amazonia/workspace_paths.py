@@ -1,6 +1,7 @@
 """Shared workspace admission and stable protected-input fingerprints."""
 import os
 import re
+import shutil
 import stat
 from pathlib import Path, PurePosixPath
 
@@ -138,3 +139,17 @@ def entries(root):
             if count > MAX_FILES:
                 raise Blocked("Workspace exceeds managed file-count limit")
             yield path
+
+
+def copy_snapshot(root, snapshot):
+    """Copy only approved workspace entries into a fresh disposable directory."""
+    snapshot.mkdir()
+    total = 0
+    for source in entries(root):
+        total += source.stat().st_size
+        if total > MAX_SNAPSHOT:
+            raise Blocked("Managed test snapshot exceeds size limit; approve a specialized sandbox")
+        dest = snapshot / source.relative_to(root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
+    return snapshot

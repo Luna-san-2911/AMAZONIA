@@ -1083,3 +1083,133 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - Inspected page content is stored in proposal receipts, because action_history needs it.
   - The grant digest is not a MAC.
   - The symlink-escape test runs only on Linux CI.
+
+## P5.1 cluster key delivery (99bf1d1)
+
+- Before: sbatch was called without `--export`, so the login environment, including any
+  exported key, went into every job and into SLURM's environment record. After: `--export=NONE`, and each
+  credential is read from its own checked key file at step time.
+- Evidence: 22 tests (2 POSIX-only, run on Linux CI). Full suite 1630 passed / 76 skipped;
+  native 1012 passed; arch, ruff and compile clean. Binding-safe.
+- Review: the first round found one HIGH (inside a job every provider received the NaviGator
+  key) and four MEDIUMs (interactive allocations broke setup, no hint for an ignored env var,
+  SLURM_EXPORT_ENV, lost proxy/CA settings). All fixed; the re-review found none left.
+- Open:
+  - Egin's host children would inherit AMAZONIA_EGIN_MODEL_KEY and the bridge token, which
+    are not in Egin's CREDENTIALS scrub list. This is LOW today: external tool style means no
+    bash, and the only MCP connection is URL-only. Patch it in the next pinned binary and add guard tests.
+  - Whether HiPerGator $HOME or /blue works for the key file is still open (P5.6).
+
+## P5.2 Remote prebuilt Egin (e152e97)
+
+- Change:
+  - Home verifies the pinned Linux binary and transfers it over SSH.
+  - The bootstrap allocation re-verifies it and installs it, never falling back to cargo there.
+  - The outcome is shown in `hosts`.
+  - With no pin, the bootstrap is byte-identical to before.
+- Evidence: 20 tests. Full suite 1650 passed / 76 skipped; native 1058 passed; arch, ruff and compile clean.
+- Review: no HIGH. Four MEDIUMs, all fixed:
+  - a failed install was hidden behind a successful bootstrap
+  - cargo could run inside a time-limited allocation
+  - a staging error blocked the bootstrap
+  - `--prebuilt` deleted any path it was given
+- Open:
+  - Nothing has run on a real cluster.
+  - A real-size SSH transfer is untested.
+  - `cli.py` and `remote.py` are at 398 lines.
+
+## P5.3 answer directive (a82b7eb)
+
+- Change: a new `answer_project` Home action, carried over the existing remote `project_directive` (`directive=answer`).
+  It applies to projects only, because campaigns cannot ask the researcher a question.
+  The answer is recorded in `researcher_answers` and as a `researcher_answered` event.
+- Fingerprint: an answer does not change the grant fingerprint, the grant scope, or the
+  campaign contract and acceptance (tested). Fingerprint 003f0a41 is unchanged. The
+  specs digest moved 0aec9172 → 49b2fc4c; both are unreleased, so no migration row is needed.
+- Evidence: 38 tests. Full suite 1690 passed / 77 skipped; native 1026 passed.
+- Review:
+  - Round 1 found one HIGH (the approval screen cut answers at 1200 of 4000 chars) and three MEDIUMs (non-idempotent retry, model-drafted text labelled as the researcher's, older-Remote check skipped by default). All fixed.
+  - Round 2 found no HIGH or MEDIUM.
+- Open (LOW):
+  - Superseding an answer publishes no event.
+  - The launch happens while the project lock is held.
+  - Older Remotes are detected by matching refusal text.
+  - The real R37 Remote test runs only with `AMAZONIA_R37_SOURCE`.
+
+## P5.4 login-node status and answer (871e1d1)
+
+- Change: new `amazonia remote-status` and `amazonia remote-answer` commands in remote_login.py. They work over plain SSH or the
+  Open OnDemand shell. An answer goes through the P5.3 path and is labelled with its channel.
+- Evidence: 32 tests. Full suite 1721 passed / 78 skipped; native 1048 passed. Binding-safe.
+- Review:
+  - Round 1 found one HIGH: same-uid job code could self-approve with `--yes` and stdin, and be recorded as the researcher.
+  - Round 1 also found three MEDIUMs: terminal-escape injection, `--state` skipping the revision check, and tracebacks.
+  - All four are fixed. Round 2 found no HIGH or MEDIUM.
+- Open:
+  - A job that deliberately clears the job variables and creates its own pty can still answer. This is documented as
+    defence in depth; the same uid can write the store anyway.
+  - The echoed answer is not passed through `safe()`.
+  - The real /dev/tty path has not run on Linux.
+
+## P5.5 cluster sandbox policy (66ccfe1)
+
+- Change:
+  - New `cluster_sandbox.py` (374 lines) and a new "Cluster sandbox policy" section in DEPLOYMENT.md.
+  - Before: on a Remote, `run_experiment` and approved tests could reach Docker or the `AMAZONIA_TEST_SANDBOX` env wrapper.
+  - After: they refuse unless an operator-probed Apptainer wrapper is configured.
+- Evidence: 41 tests. Full suite 1761 passed / 79 skipped; native 1134 passed. Binding-safe.
+- Review:
+  - Round 1 found two HIGHs (site default bind paths such as /blue reached the container; image swap between check and exec) and four MEDIUMs. All fixed.
+  - Round 2 found no HIGH and three MEDIUMs (env test wrapper taking precedence on a Remote, a narrow probe, full image copy per run). All fixed.
+- Open:
+  - Real Apptainer has not run. Whether `--network none` and `--no-mount` work for users on HiPerGator is unconfirmed (P5.6).
+  - Each run re-hashes the image, which costs time.
+  - Stale cache entries are cleaned up by hand.
+  - Same-uid processes can write the config; this is documented.
+
+## P5.7 evolution worker isolation (abd996b)
+
+- Before: `_evolve` ran with `--state <store>`, and model-generated candidates could write any Home record.
+- After: the worker gets a private work dir with home, appdata, XDG and temp redirected. The parent imports a validated result.
+  Isolation needs a declared separate-uid or container wrapper, or an explicit same-uid risk opt-in, which is recorded.
+  The declared mode is checked against what the worker reports; this is an attestation plus a basic check, not a proof.
+- Evidence: 29 tests. Full suite 1787 passed / 80 skipped; native 1124 passed. Binding-safe.
+- Review: three rounds.
+  - Round 1: two HIGHs. HOME exposed `~/.amazonia`, and runs that were `worker_running` before the upgrade were orphaned.
+  - Round 2: no HIGH; one MEDIUM, that the isolation mode was only declared.
+  - All fixed.
+- Open:
+  - There is no reconcile command for evolution runs; the steps are manual and documented in DEPLOYMENT.md.
+  - The model key stays in the worker environment, because ShinkaEvolve reads it by name.
+  - Option (b), running candidates in a Docker or cluster sandbox, is not done.
+  - evolution.py is at 400 lines.
+  - ShinkaEvolve is not installed here, so the path through the evaluator shim has not run end to end.
+
+## P5.8 turn-queue clear (ef1220a; docs in 7a36567)
+
+- Commit history note: the first P5.8 commit chain stopped on an architecture-check failure (an import cycle between turn_queue and turn_queue_clear). As a result:
+  - The DEPLOYMENT.md change landed alone in 7a36567, under the message "Record P5.8".
+  - The code landed in ef1220a together with the cycle fix (queue_checkpoint.py).
+  - History was not rewritten.
+- Before: a blocked row could not be cleared, and `enqueue` refused while it existed.
+- After: `amazonia turn-queue clear` copies the row into append-only `turn_queue_history`, verifies the copy, then frees the session.
+  - Six reasons on a no-effect allow-list can be cleared directly.
+  - Every other blocked reason needs `--reconciled`, a settled Egin checkpoint (its digest is recorded) and a typed confirmation bound to the exact row.
+  - session_attention lists the clear suggestion after `/work`.
+- Evidence: full suite 1813 passed / 80 skipped; native 1146 passed. Architecture check passes after ef1220a. The change is terminal-only and binding-safe.
+- Review: no HIGH. The two MEDIUMs are fixed: the reconciled claim is now tied to a settled checkpoint, and the DEPLOYMENT.md wording is corrected.
+- Open: queue history stays in place when a chat is archived.
+
+## P6.2 release notes
+
+- docs/R38.md (228 lines) gives measured results only, taken from this log. README.md is updated for modes, setup and the R38 link.
+
+## P6.1 deploy
+
+- The branch is interleaved: P4.1–P4.3 landed before phase 3. One PR per phase would need a history rewrite, which is not authorized.
+- Instead the branch is cut into four chronological stacked branches, merged into main in order:
+  - pr1: phases 0–2 plus P4.1–P4.3
+  - pr2: phase 3, which carries the P3.2+P3.3+P3.5 release gate together
+  - pr3: P4.4–P4.6
+  - pr4: phase 5 plus release notes
+- PR #45 (pr1) is open.

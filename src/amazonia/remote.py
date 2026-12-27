@@ -188,6 +188,8 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         status = summary(store, scheduler=scheduler)
         from .project_authorization import project_summary
         status["autonomous_projects"] = project_summary(store)
+        from .remote_egin import node_status
+        status["egin"] = node_status(store)
         return status
     if op == "project_start":
         from .project_runtime import register_project, launch_project
@@ -199,7 +201,8 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return project_status(store, p["project"])
     if op == "project_directive":
         from .project_runtime import directive
-        return directive(store, p["project"], p["directive"], scheduler=scheduler)
+        return directive(store, p["project"], p["directive"], scheduler=scheduler,
+                         **{k: p[k] for k in ("question", "answer") if k in p})
     if op == "profile":
         profile = store.get("host", "profile")
         if profile is not None:

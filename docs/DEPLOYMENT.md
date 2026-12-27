@@ -245,6 +245,70 @@ Before ANY real cluster launch:
 8. Pin and audit optional external tool versions before enabling Evolution,
    Entire ingestion or scientific illustration generation.
 
+### Model key on compute nodes (R38 P5.1)
+
+Release note: inside a generated batch job, a model key in an environment variable is no
+longer used. Create the key file below before running cluster jobs. The error names any
+ignored variable.
+
+Every SLURM submission (jobs and the Remote bootstrap) uses `sbatch --export=NONE`, so
+the job does not inherit the submitting shell's variables. AMAZONIA does not put the key
+in sbatch arguments or the job script, so neither the job environment nor the copy of it
+SLURM may record should hold the key. SLURM's accounting and site prolog behaviour have
+not been verified on HiPerGator (P5.6). The job script sets only:
+
+- `HOME` and `PATH`, if SLURM left them unset, and `TMPDIR`, if SLURM set it;
+- `AMAZONIA_IN_JOB=1`, which marks the batch step path;
+- `AMAZONIA_MODEL_KEY_FILE` (a path) and the proxy and CA settings `HTTPS_PROXY`,
+  `HTTP_PROXY`, `NO_PROXY` (either case), `SSL_CERT_FILE`, `SSL_CERT_DIR` and
+  `REQUESTS_CA_BUNDLE`, each only when set in the Remote's own shell. A proxy URL with
+  `user:password@` is refused;
+- `AMAZONIA_INPUTS` where the step needs it;
+- then `SLURM_EXPORT_ENV=ALL`, so `srun` steps inside the job inherit this environment.
+
+Script variable names containing KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL are refused.
+This is a check on names only. It does not inspect values.
+
+On the batch step path (`AMAZONIA_IN_JOB=1` inside a SLURM job), each Egin turn reads the
+key from a key file and passes it to the Egin child only in its process environment
+(`AMAZONIA_EGIN_MODEL_KEY`). The key is not on argv, in the job script, in checkpoints or
+in step logs. Environment variables and the OS keyring are ignored there. Setup and
+probe commands in a job treat a missing or unsafe key file as "no key". `SLURM_JOB_ID`
+alone does not select this path.
+
+Create the files yourself on the cluster, over your own SSH login. AMAZONIA does not copy
+keys to the cluster:
+
+```bash
+mkdir -p ~/.amazonia && chmod 700 ~/.amazonia
+umask 077; cat > ~/.amazonia/model-key     # paste the NaviGator key, Enter, Ctrl-D
+chmod 600 ~/.amazonia/model-key
+```
+
+- `model-key` holds the NaviGator key only. Every other credential uses its own file in
+  the same directory, `model-key.<credential name>`, for example
+  `model-key.OLLAMA_API_KEY`, or `model-key.AMAZONIA_BYOK_<hash>_API_KEY` for another BYOK
+  gateway. The missing-file error prints the exact name. One provider never receives
+  another provider's key.
+- For another directory, export `AMAZONIA_MODEL_KEY_FILE=/absolute/path/model-key` in
+  the shell that runs the Remote. A leading `~` is expanded once, the same way for the
+  script and the reader. The path, never the key, is written into each job script.
+- Each file must be a regular file (not a symlink), owned by you, with no group or other
+  permission bits, holding one key on one line (at most 4 KiB). The check reads mode
+  bits only: POSIX ACLs and filesystem-specific permissions are not checked. A refused
+  file stops the step before any model call, with the fix (`chmod 600 …`,
+  `chmod 700 <dir>`, or the `umask 077; cat > …` command). Fix it and resume.
+- To rotate a key, overwrite the file. The next turn uses the new key.
+
+HiPerGator assumptions, pending admin answers (P5.6):
+- `$HOME` is visible from compute nodes with POSIX modes honoured. If it is not, or the
+  admins prefer `/blue`, use `/blue/<group>/<user>/.amazonia/model-key` with a 0700
+  directory. Check that `/blue` group ACLs do not widen access (`getfacl`).
+- Jobs start with `--export=NONE`, so `module load` and the login shell's profile are
+  not inherited. The Remote uses the absolute venv Python, so no module is needed.
+- The bootstrap may still use the bare `python3`: older Host records are not migrated,
+  and the bootstrap job sets a `PATH` fallback.
+
 The project deliberately fails closed on unsupported host profiles, ambiguous
 submission outcomes, stale owner locks, unknown artifacts and unverified
 scientific acceptance. No scripts should be run on HiPerGator merely because
@@ -267,6 +331,71 @@ then bound to a pinned `initial.py` seed and `evaluate.py` evaluator with
 credential and **hard API billing** limits. Merely setting an environment
 variable does not certify a sandbox. ShinkaEvolve's internal cost limit is
 not a hard cap. Candidates are unverified and never auto-merged.
+
+**Real isolation requires the wrapper.** Home gives the worker no store path,
+but a worker or candidate running as the Home user can still open the store by
+its real path. The wrapper must run the worker as a separate user, or in a
+container without the Home store mounted. Declare this in the environment
+that launches Evolution:
+
+```bash
+export AMAZONIA_EVOLUTION_ISOLATION=separate_uid   # or: container
+```
+
+Launch is refused without it. `AMAZONIA_EVOLUTION_ISOLATION=accept_same_uid_risk`
+runs anyway with the wrapper as the Home user; the run record then carries
+`"declared_isolation": "accept_same_uid_risk", "same_uid_risk": true`.
+
+The declaration is an attestation with a basic check, not a proof. The worker
+writes its `os.getuid()` (or `null` where there is none, as on Windows) and
+whether `/.dockerenv` or `/run/.containerenv` exists into `claim.json`. Home
+records `isolation_check`: `passed` when `separate_uid` reports a uid other
+than Home's or `container` reports a marker; `failed` when it does not;
+`unknown` when no uid is available; `not_applicable` for
+`accept_same_uid_risk`. Only `passed` and `not_applicable` end in
+`candidates_unverified`. Any other result ends in `isolation_unverified`:
+promotion is refused, the work directory is kept and the policy stays blocked
+until the run is reconciled. A worker that lies about its uid or creates a
+marker file passes this check.
+
+The wrapper is invoked as `<wrapper> <task-root> <python> -I -m amazonia.cli
+_evolve --work <dir>`. `<dir>` is a fresh private directory outside the store
+holding only the lease. The worker claims the lease there once, runs
+ShinkaEvolve and writes `result.json`; Home reads the claim and the result
+without following links, with size caps, checks the exact schema and imports
+them under the reservation it already holds. The worker environment holds
+PATH, SYSTEMROOT, WINDIR, LANG and LC_ALL, HOME/USERPROFILE/APPDATA/
+LOCALAPPDATA/XDG_*/TMP/TEMP/TMPDIR pointing into `<dir>`, and the approved
+model key. Candidates are evaluated through `amazonia/evolution_eval.py`,
+which starts the approved `evaluate.py` with `python -I` and an allow-listed
+environment, so the key is not inherited. A same-user candidate can still read
+its parent process. After a failed run the directory is kept and named in the
+run record (`worker_dir`) for reconciliation, and the budget stays reserved.
+Any run that is not `candidates_unverified` (including a previous release's
+`worker_running`) blocks new launches and scheduled ticks for its policy.
+
+Upgrade notes (R38 P5.7):
+
+- `_evolve` now takes only `--work <dir>`. `--state`, `--policy`,
+  `--task-root`, `--model`, `--seed`, `--evaluator`, `--run-id` and `--gate`
+  are gone. A wrapper that parses or rewrites the old arguments must be
+  updated and re-attested.
+- Set `AMAZONIA_EVOLUTION_ISOLATION` (above) before the next launch.
+- The evolution model must carry a provider prefix (`ollama-cloud:`,
+  `ollama-local:`, `openai:`, `anthropic:`). Unprefixed models used to run
+  with the full parent environment; they are now refused before any budget is
+  reserved.
+- Manual reconcile of a run in `needs_reconciliation` or `isolation_unverified`
+  (there is no reconcile command): (1) inspect the directory named in the
+  run's `worker_dir` (`lease.json`, `claim.json`, `result.json`, the
+  wrapper's logs) and the provider's billing to see what was spent; (2) settle
+  the run record in the Home store by hand with the outcome you found; a policy
+  stays blocked until no run of it is unsettled, and its budget reservation is
+  never released, so a new run needs a newly approved policy; (3) delete the
+  `worker_dir` directory.
+- The ShinkaEvolve environment needs this release of `amazonia`; an older one
+  rejects `--work`, the run ends in `needs_reconciliation`, and nothing is
+  spent.
 
 The deterministic internal trigger is:
 
@@ -346,7 +475,14 @@ Egin binding. The Egin binary, worker, investigation and benchmark sessions are 
    `amazonia install` installs and verifies the pinned runtime; `--archive ... --yes` and `--restore ... --yes` move records; `/resume` runs the step;
    `amazonia turn-queue show` marks a `running` row `blocked` (interrupted), refusing while
    a slice holds the queue lock, and runs nothing; `amazonia chat --new-session` starts a
-   chat.
+   chat. `amazonia turn-queue clear <session>` (terminal only) moves a completed, cancelled
+   or blocked row into `turn_queue_history` (copy first, then removal; a re-run finishes an
+   interrupted clear) so the chat can be enqueued again; it refuses a running, queued or
+   paused row and a busy queue lock, and never touches the checkpoint or a proposal. For a row
+   whose slice may have had an effect, `clear --reconciled` is listed after `/work`; it needs
+   a settled Egin state (running, nothing in flight; its digest is recorded) and a typed
+   confirmation at a terminal, given before the lock and bound to that exact row. Queue
+   history stays in place when the session is archived or restored.
    - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
      PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
      old binding and system message stay in `previous_definition`, the history is kept.
@@ -601,7 +737,22 @@ The listed values are examples; do not copy them into production unchanged.
 The Remote profile's runtime core does not require the model harness,
 Obsidian, ShinkaEvolve or Entire for ordinary deterministic campaign execution.
 Optional coding steps require the pinned Egin binary and provider configuration.
-Install Egin once in an authorized compute allocation with
+
+**Prebuilt Egin in the bootstrap.** When `PINS` has an entry for the Egin revision and
+`x86_64-unknown-linux-gnu` and the Remote reports `uname -m` = `x86_64`, Home downloads
+the asset, checks it against the pin and sends it over the existing SSH alias to
+`<root>/packages/<revision>/egin-<rev12>-x86_64-unknown-linux-gnu`. Nodes need no internet
+access. The bootstrap allocation runs `install-egin --prebuilt PATH --no-build`, which
+accepts only that location, re-hashes the file against the pin in the Remote's own wheel,
+runs `--version`, keeps an already verified binary and never runs Cargo. The file is
+deleted afterwards. Neither the model key nor the bridge token is involved. The outcome
+is recorded on the Remote and reconciled into the Home host row. `amazonia hosts` shows
+`egin: installed` with the sha256, or `egin: missing` with the reason (sha mismatch, no
+pin for the platform, a binary that fails `--version` because of an old glibc) and the
+next step. A failed staging or install never fails the bootstrap. Without a pin, or on
+another architecture, nothing is sent and the bootstrap is unchanged.
+
+When `hosts` shows `egin: missing`, install Egin once in an authorized compute allocation with
 `amazonia install-egin --state /path/to/remote/state`, using that Remote's
 installed Python environment. Confirm Rust/Cargo, Git and download access
 or register an independently reviewed patched binary with its SHA256.
@@ -691,6 +842,83 @@ network egress, credential mounts or CPU/memory limits. Those remain separate
 site/operator validations. Set `AMAZONIA_TEST_SANDBOX_SHA256` to the independently verified wrapper
 digest before using it. Without a configured wrapper, tests require the
 verified offline Docker runtime; there is no direct host fallback.
+
+## Cluster sandbox policy
+
+On a cluster Remote, `run_experiment` and model-chosen diagnostic commands are off by
+default. Approved tests there run only through the operator wrapper described below:
+never through Docker, and `AMAZONIA_TEST_SANDBOX` is ignored on a Remote.
+Local Home behaviour, the Docker sandbox and offline autonomy are unchanged.
+
+An operator enables experiments from their own login-node terminal (plain SSH or the
+Open OnDemand shell). Use the Remote's installed `amazonia`:
+
+    amazonia cluster-sandbox set --wrapper /usr/bin/apptainer \
+        --image /path/to/python.sif --image-sha256 <sha256 of the image>
+    amazonia cluster-sandbox show
+    amazonia cluster-sandbox clear
+
+- `--wrapper` is the absolute path of `apptainer` or `singularity`. It must be owned by
+  root. To accept a wrapper you own, add `--allow-user-wrapper`; this is recorded in the
+  setting and shown by `show`. This is common when Apptainer comes from a site
+  module or a user install rather than a root-owned system package.
+- `--image` is an absolute `.sif` path. `--image-sha256` is required.
+- `set` refuses inside a batch job (`SLURM_JOB_ID` or `AMAZONIA_IN_JOB` set). It needs a
+  controlling terminal and a typed `enable`. No Home action or Remote RPC can write the
+  setting.
+- `set` first runs an isolation probe through the wrapper. It refuses unless all of the
+  following hold:
+  - these are absent inside the container: the Remote state directory, its
+    installation root, the model key file and its directory, every authorized project
+    root, and each path given with `--probe-absent PATH`;
+  - `$HOME` is absent, or is an empty directory (an Apptainer mount point);
+  - `/proc/net/dev` lists only `lo`.
+
+  `--probe-absent` is repeatable and is meant for other sensitive host paths, such as
+  a group share or a scratch directory with data. The paths are stored with the probe
+  result. The probe result is stored with the setting. Use time refuses without a passing probe
+  for the same wrapper, image digest and flags, so after any change to these, run
+  `set` again.
+
+Every experiment runs as
+`<wrapper> exec --containall --cleanenv --no-home --no-mount bind-paths,hostfs,cwd --writable-tmpfs --net --network none --bind <tmp copy>:/workspace --pwd /workspace <tmp image copy> <argv>`
+with only `PATH`, `LANG` and `HOME` set. Before each run, AMAZONIA checks the wrapper,
+the image and every ancestor directory:
+
+- each is a regular file or directory, not a symlink, and resolves to itself;
+- none is group- or world-writable. The one exception is a root-owned sticky directory
+  such as `/tmp`, where other users can add entries but cannot rename or remove ours.
+
+AMAZONIA keeps one verified copy of the image per sha256 in `<state>/sandbox-images`
+(mode 0700). It re-hashes that copy before every run and runs only that copy. A missing
+or damaged copy is rebuilt from the source image, but only if the source still matches
+the pin. When free space there is below the image size, AMAZONIA refuses before copying.
+
+Recovery:
+
+- "off on this cluster Remote": no setting exists; run `set`.
+- "no passing isolation probe": the wrapper, the image digest or AMAZONIA's flags
+  changed; run `set` again.
+- "group- or world-writable", "symlink", "not owned by root": fix the file or its
+  directories, or choose a different install path. For a wrapper you own, use
+  `--allow-user-wrapper`.
+- "sha256 does not match": the image changed. Verify the new image and run `set` with
+  its digest.
+- Probe failure that lists a visible path or a network interface other than `lo`: the
+  site's Apptainer configuration overrides these flags, for example through
+  `bind path` entries or by disallowing `--network none` for users. Ask the site
+  administrators; do not weaken the probe.
+- "bytes free": free space in the Remote state's file system, or clear stale copies in
+  `<state>/sandbox-images`.
+- "':' or ','" in the temporary path: set `TMPDIR` to a plain path.
+
+This is not a boundary against the installation's own uid. Any process running as that
+user, a job included, can edit the Remote store directly. The checks make a stale or
+tampered setting fail closed; they do not stop a same-uid writer.
+
+HiPerGator assumptions are still open (P5.6): which Apptainer build and site bind paths
+apply, whether `--network none` is permitted for users, and whether the state and key
+file live under `$HOME` or `/blue`. Nothing here has run on a real cluster yet.
 
 ## R24 release recovery
 

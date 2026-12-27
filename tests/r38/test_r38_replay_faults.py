@@ -110,8 +110,9 @@ def test_same_failing_call_twice_reports_no_progress(rpc_call):
 # r38/reliability until P3.2). tests/r38/fixtures/home_specs_r37.json is a frozen copy for P3.5.
 PREVIOUS_HOME_SPECS_SHA256 = "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab"
 # P3.2 (phase 3, binding-breaking by design) lists action names and per-scope fields in the specs;
-# P4.6 adds inspect_local to the action enum (R38 unreleased, so no migration row for 8b272f41).
-HOME_SPECS_SHA256 = "0aec9172ad97e13f041f9cf5dad32d7bb17dc99fe06a5d4dfbce04e0d5f83b43"
+# P4.6 adds inspect_local and P5.3 answer_project to the action enum (R38 unreleased, so no
+# migration rows for 8b272f41 or 0aec9172).
+HOME_SPECS_SHA256 = "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9"
 # The R37 Home prompt (instructions.md alone), frozen in fixtures/home_prompt_r37.md for P3.5.
 PREVIOUS_HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
 # P3.3 (phase 3, binding-breaking by design) adds the reporting rules and the family profile;

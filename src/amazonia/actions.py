@@ -133,6 +133,9 @@ class Actions:
                 raise ValueError("Specify the registered project and Remote host")
             self.home.host(ident(parameters["host"]))
             ident(parameters["project"])
+        elif action == "answer_project":
+            from .project_answers import prepare
+            parameters = prepare(self.home, parameters)
         elif action == "authorize_entire_capture":
             if set(parameters) != {"project", "enabled"} or type(parameters["enabled"]) is not bool:
                 raise ValueError("Explicit per-Git-project Entire capture permission required")

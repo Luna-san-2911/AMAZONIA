@@ -201,16 +201,13 @@ def all_accounts(state):
     print("[1/9] AI provider")
     selected = load_home(state)
     if selected:
-        from .providers import credential_name, credential_scope, read_credential
-        import os
+        from .providers import credential_name, credential_scope, credential_source, read_credential
         scope = credential_scope(selected)
         print("Current AI model: " + selected)
         key = credential_name(scope)
         if key:
             if read_credential(scope):
-                source = ("environment variable" if os.environ.get(key)
-                          else "operating system credential vault")
-                print(key + " already configured via " + source + "; value hidden.")
+                print(key + " already configured via " + credential_source(scope) + "; value hidden.")
             else:
                 print(key + " is not yet configured; reconfigure the AI provider.")
     change_model = not selected or _yes("Change the AI provider/model?")

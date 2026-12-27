@@ -187,21 +187,21 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 5. Cluster readiness (code and fixtures only)
 
-- [~] P5.1 NaviGator key delivery to compute nodes: a 0600 key file read at step time, and
+- [x] P5.1 (99bf1d1) NaviGator key delivery to compute nodes: a 0600 key file read at step time, and
   `sbatch --export=NONE` plus explicit variables.
-- [ ] P5.2 The Remote bootstrap uses the prebuilt Linux Egin binary.
-- [ ] P5.3 `answer` directive, alongside pause and resume, recorded as a researcher event.
+- [x] P5.2 (e152e97) The Remote bootstrap uses the prebuilt Linux Egin binary.
+- [x] P5.3 (a82b7eb) `answer` directive, alongside pause and resume, recorded as a researcher event.
   Check whether it affects the grant fingerprint.
-- [ ] P5.4 A status/answer command on the login node, usable over plain SSH or Open
+- [x] P5.4 (871e1d1) A status/answer command on the login node, usable over plain SSH or Open
   OnDemand.
-- [ ] P5.5 Cluster sandbox policy: `run_experiment` is off on the cluster unless an
+- [x] P5.5 (66ccfe1) Cluster sandbox policy: `run_experiment` is off on the cluster unless an
   operator-configured Apptainer wrapper exists.
-- [ ] P5.7 Evolution worker isolation (found in P1.7 review): `_evolve` runs with
+- [x] P5.7 (abd996b) Evolution worker isolation (found in P1.7 review): `_evolve` runs with
   `--state <store.root>` inside the operator wrapper, and model-generated programs run in
   the same wrapper, so they could write any Home record (proposals, autonomy grants,
   covered routes). Give the worker only the state it needs (its lease and results), or run
   candidate programs in the read-only Docker sandbox.
-- [ ] P5.8 A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
+- [x] P5.8 (ef1220a, docs in 7a36567) A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
   `enqueue` refuses an existing row). Add a terminal `turn-queue clear` for terminal
   states, keeping the record in history.
 - [B] P5.6 HiPerGator synthetic project (R36 checklist, `afterany` under kill and
@@ -212,9 +212,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 6. Deploy
 
-- [ ] P6.1 PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
+- [~] P6.1 PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
   reviewer approval, before each merge.
-- [ ] P6.2 Write `docs/R38.md`: short release notes with measured results only.
+- [x] P6.2 (see the next commit) Write `docs/R38.md`: short release notes with measured results only.
   Update the README for modes and setup.
 - [ ] P6.3 Tag the release, build the wheel, publish the Egin binaries as release assets.
 - [ ] P6.4 Upgrade the owner's local Home:

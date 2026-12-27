@@ -263,6 +263,7 @@ _CHECKS = {
     "learn_instinct": _learn_instinct,
     "pause_campaign": _host,
     "pause_project": _host,
+    "answer_project": _host,
     "prepare_learning_update": _prepare_learning_update,
     "preview_worktree": _review_worktree,
     "publish_worktree": _review_worktree,

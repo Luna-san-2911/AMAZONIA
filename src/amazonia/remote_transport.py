@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from . import __version__, PROTOCOL
 from .models import Resources
 from .process import run
-from .slurm import job_id
+from .slurm import BASE_ENVIRONMENT, INHERIT_STEPS, job_id
 from .storage import Blocked, canonical, ident, mark_effect
 
 
@@ -47,6 +47,8 @@ class Host:
         absolute_posix(self.root)
         if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
             raise ValueError("A full Git commit SHA is required")
+        # "python3" stays allowed: Host records predate P5.1 and are not migrated, and
+        # the bootstrap job sets a PATH fallback so the bare name still resolves.
         if self.bootstrap_python != "python3":
             absolute_posix(self.bootstrap_python)
         if self.headquarters_id:
@@ -229,7 +231,7 @@ print(str(target))
         return target
 
     def bootstrap(self, *, resources: Resources, roots: list[str], policy: dict,
-                  bundle: dict, dependency: dict | None = None):
+                  bundle: dict, dependency: dict | None = None, egin: dict | None = None):
 
         # Bootstrap resource request is explicitly approved before this method.
         # No network or environment installation is done on the login node.
@@ -255,6 +257,7 @@ print(str(target))
         if not roots:
             raise ValueError("Authorized project roots required")
         from .bootstrap_package import staged_relative_path
+        from .remote_egin import install_lines
         packages, checks = [], []
         wheels = [bundle, dependency] if dependency is not None else [bundle]
         for wheel in wheels:
@@ -275,6 +278,8 @@ print(str(target))
         # automatically removed or overwritten.
         script = "\n".join([
             "#!/bin/bash", "set -euo pipefail", "umask 077",
+            # Submitted with --export=NONE; Home's own variables are never forwarded.
+            *BASE_ENVIRONMENT, INHERIT_STEPS,
             f"root={root}", f"checkout={checkout}",
             'mkdir -p "$root/revisions" "$root/state"',
             'mkdir "$root/.bootstrap-lock"',
@@ -294,6 +299,7 @@ print(str(target))
             f'printf %s {shlex.quote(canonical(config).decode())} | '
             f'{shlex.quote(self.host.python)} -m amazonia.cli _configure --state {shlex.quote(self.host.state)}',
             f'{shlex.quote(self.host.python)} -m amazonia.cli _discover --state {shlex.quote(self.host.state)}',
+            *install_lines(self.host.python, self.host.state, egin),
             "",
         ])
         if self.host.execution_backend == "tmux":
@@ -309,7 +315,7 @@ print(str(target))
             if r.code or not r.stdout.strip().isdigit():
                 raise Blocked("Direct bootstrap unconfirmed; reconcile launcher journal")
             return job_id(r.stdout.strip())
-        argv = ["sbatch", "--parsable", "--job-name=amazonia-bootstrap", "--nodes=1",
+        argv = ["sbatch", "--parsable", "--export=NONE", "--job-name=amazonia-bootstrap", "--nodes=1",
                 "--ntasks=1", f"--cpus-per-task={resources.cpus}",
                 f"--mem={resources.memory_mb}M", f"--time={resources.minutes}",
                 f"--partition={resources.partition}"]

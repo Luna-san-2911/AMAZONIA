@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .process import checked
+from .remote_config import is_remote
 from .storage import Blocked, Store, digest, ident, local_lock
 
 
@@ -54,7 +55,7 @@ def prepare_worktree(store: Store, project: str, task_id: str):
 @contextmanager
 def work_lock(store, name):
     """Home leases die with the owner. Shared Remote roots keep scheduler locks."""
-    if store.get("host", "config") is not None:
+    if is_remote(store):
         with store.transaction(name):
             yield
         return

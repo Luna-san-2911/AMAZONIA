@@ -129,10 +129,21 @@ def parse_model(selected: str) -> tuple[str, str]:
         raise Blocked("Invalid model or provider. Run amazonia setup")
     return provider, name
 
-def read_credential(provider: str) -> str | None:
+def read_credential(provider: str, *, step: bool = False) -> str | None:
+    """The key for a scope. In a generated batch job only its key file counts (P5.1):
+    the step path (`step=True`) raises with the fix, other callers see a missing key."""
     key = credential_name(provider)
     if not key:
         return None
+    from .cluster_key import in_job, job_credential
+    if in_job():
+        navigator = key == credential_name(navigator_scope())
+        if step:
+            return job_credential(key, default=navigator)
+        try:
+            return job_credential(key, default=navigator)
+        except Blocked:
+            return None
     environment = os.environ.get(key)
     if environment:
         return environment
@@ -142,6 +153,21 @@ def read_credential(provider: str) -> str | None:
     except Exception:
         # A missing/locked keyring never authorizes a plaintext fallback.
         return None
+
+def navigator_scope() -> str:
+    """The NaviGator BYOK scope; only its key lives in the default cluster key file."""
+    return byok_selection("chat-completions", NAVIGATOR_URL, "navigator")
+
+
+def credential_source(provider: str) -> str:
+    """Where read_credential found the key, for setup messages."""
+    key = credential_name(provider)
+    from .cluster_key import in_job, key_file_path
+    if key and in_job():
+        return "key file " + str(key_file_path(key, default=key == credential_name(navigator_scope())))
+    return "environment variable" if key and os.environ.get(key) else \
+        "operating system credential vault"
+
 
 def save_credential(provider: str, value: str):
     key = credential_name(provider)
