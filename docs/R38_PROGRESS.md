@@ -1184,3 +1184,32 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - Option (b), running candidates in a Docker or cluster sandbox, is not done.
   - evolution.py is at 400 lines.
   - ShinkaEvolve is not installed here, so the path through the evaluator shim has not run end to end.
+
+## P5.8 turn-queue clear (ef1220a; docs in 7a36567)
+
+- Commit history note: the first P5.8 commit chain stopped on an architecture-check failure (an import cycle between turn_queue and turn_queue_clear). As a result:
+  - The DEPLOYMENT.md change landed alone in 7a36567, under the message "Record P5.8".
+  - The code landed in ef1220a together with the cycle fix (queue_checkpoint.py).
+  - History was not rewritten.
+- Before: a blocked row could not be cleared, and `enqueue` refused while it existed.
+- After: `amazonia turn-queue clear` copies the row into append-only `turn_queue_history`, verifies the copy, then frees the session.
+  - Six reasons on a no-effect allow-list can be cleared directly.
+  - Every other blocked reason needs `--reconciled`, a settled Egin checkpoint (its digest is recorded) and a typed confirmation bound to the exact row.
+  - session_attention lists the clear suggestion after `/work`.
+- Evidence: full suite 1813 passed / 80 skipped; native 1146 passed. Architecture check passes after ef1220a. The change is terminal-only and binding-safe.
+- Review: no HIGH. The two MEDIUMs are fixed: the reconciled claim is now tied to a settled checkpoint, and the DEPLOYMENT.md wording is corrected.
+- Open: queue history stays in place when a chat is archived.
+
+## P6.2 release notes
+
+- docs/R38.md (228 lines) gives measured results only, taken from this log. README.md is updated for modes, setup and the R38 link.
+
+## P6.1 deploy
+
+- The branch is interleaved: P4.1–P4.3 landed before phase 3. One PR per phase would need a history rewrite, which is not authorized.
+- Instead the branch is cut into four chronological stacked branches, merged into main in order:
+  - pr1: phases 0–2 plus P4.1–P4.3
+  - pr2: phase 3, which carries the P3.2+P3.3+P3.5 release gate together
+  - pr3: P4.4–P4.6
+  - pr4: phase 5 plus release notes
+- PR #45 (pr1) is open.

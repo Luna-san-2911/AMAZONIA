@@ -201,7 +201,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   the same wrapper, so they could write any Home record (proposals, autonomy grants,
   covered routes). Give the worker only the state it needs (its lease and results), or run
   candidate programs in the read-only Docker sandbox.
-- [~] P5.8 A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
+- [x] P5.8 (ef1220a, docs in 7a36567) A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
   `enqueue` refuses an existing row). Add a terminal `turn-queue clear` for terminal
   states, keeping the record in history.
 - [B] P5.6 HiPerGator synthetic project (R36 checklist, `afterany` under kill and
@@ -212,9 +212,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 
 ## Phase 6. Deploy
 
-- [ ] P6.1 PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
+- [~] P6.1 PRs to `main`, one per phase or smaller. CI green on Windows and Linux, and
   reviewer approval, before each merge.
-- [ ] P6.2 Write `docs/R38.md`: short release notes with measured results only.
+- [x] P6.2 (see the next commit) Write `docs/R38.md`: short release notes with measured results only.
   Update the README for modes and setup.
 - [ ] P6.3 Tag the release, build the wheel, publish the Egin binaries as release assets.
 - [ ] P6.4 Upgrade the owner's local Home:
