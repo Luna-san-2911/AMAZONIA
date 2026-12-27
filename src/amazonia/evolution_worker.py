@@ -109,10 +109,11 @@ def read_small(path: Path, limit: int):
         return None
     except OSError as exc:
         raise Blocked(bad) from exc
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        os.close(fd)  # fdopen refuses a directory on POSIX; check first
+        raise Blocked(bad)
     with os.fdopen(fd, "rb") as f:
-        info = os.fstat(f.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-            raise Blocked(bad)
         data = f.read(limit + 1)
     if len(data) > limit:
         raise Blocked(bad)
