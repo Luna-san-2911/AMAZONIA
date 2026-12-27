@@ -11,7 +11,8 @@ from .storage import Blocked, Store, atomic_bytes, canonical, digest, ident
 
 ALLOWED = {"campaign_state", "action_outcome", "code_task", "evolution",
            "host_status", "memory_sync", "scientific_qc", "research_search",
-           "egin_turn", "code_preflight", "task_transition", "recovery"}
+           "egin_turn", "code_preflight", "task_transition", "recovery",
+           "step_log"}
 
 
 def append_event(store: Store, kind: str, subject: str, *, status: str,

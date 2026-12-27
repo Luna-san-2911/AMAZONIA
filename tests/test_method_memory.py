@@ -175,6 +175,11 @@ def test_egin_reuse_is_revision_locked_and_does_not_research_again(tmp_path, mon
     params["validation_proposal"] = validated_code_receipt(home)
     saved = record_method(home.store, home.vault.root, **params)
     actions = Actions(home)
+    # The code_task preflight requires a registered repository, a selected model and a
+    # verified Egin binary (R38 P1.5).
+    home.store.put("projects", "blueberry", {"id": "blueberry", "path": str(tmp_path), "head": "0" * 40})
+    monkeypatch.setenv("AMAZONIA_MODEL", "ollama-local:test")
+    monkeypatch.setattr("amazonia.project_worker.verified_binary", lambda *_: (tmp_path / "egin", "a" * 64))
     task = {"project": "blueberry", "task_id": "reuse-1",
             "objective": "Adapt the existing script", "write": True,
             "method": params["method"], "method_scope": params["scope"]}
@@ -237,4 +242,6 @@ def test_method_revision_change_blocks_previously_approved_egin_execution(tmp_pa
     with pytest.raises(Blocked, match="revised"):
         actions.execute(pending["id"], "session", pending["fingerprint"])
     assert not called
-    assert home.store.get("proposals", pending["id"])["status"] == "needs_reconciliation"
+    # Read-only and before any effect, so the proposal fails instead of reconciling (R38 P1.5).
+    saved = home.store.get("proposals", pending["id"])
+    assert saved["status"] == "failed" and saved["error"].startswith("failed before any effect: Method was revised")

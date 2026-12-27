@@ -279,6 +279,28 @@ View the audit and final requirements in [Integrated audit](AUDIT.md).
 ## Entire and agent debugging
 
 Egin checkpoints live in the private state Store (`egin_sessions`).
+Each completed, stopped or failed native step also appends a bounded record (the
+newest 2000 per session) to `egin_step_log`, beside the checkpoint: time, Egin's
+model-call time, prompt, cached, completion and reasoning token deltas, tool names and
+error codes from closed sets (other names and codes become `other`; a tool error with no
+structured code is `unparsed`, or `opaque` for a bare "Capability failed: X"), context
+preparation sizes, the HTTP status of a model call Egin gave up on and a system-message digest.
+The context record gives message and byte counts before and after, whether AMAZONIA compacted
+and how many exchanges it dropped (`exchanges_dropped`), and the reasoning removed from replies
+before the last user request (`reasoning_stripped` rows, `reasoning_bytes_removed`, and
+`bytes_stripped` for the whole cut). The reasoning text itself stays in the checkpoint's
+`assistant` events. For a tool without parameters that ignored stray arguments it keeps
+the number of keys and at most eight identifier-like key names (`ignored_arguments`; the names are
+model-supplied text), which trace counts. It holds no
+message text, tool argument values, outputs or paths. `amazonia trace <session> [--json]
+[--last N]` prints it read-only. Sessions without a log are reconstructed from the
+checkpoint with Egin's per-call model and tool times, but no step wall times. Egin
+retries 429 and 5xx inside a model call for up to 600 s without reporting a count, so
+those retries show as n/a. During an outage, a step whose deadline is shorter than that
+600 s retry window ends as `process_timeout` with no status; otherwise it ends as
+`native_error` with the final status. 429 and 5xx step counts are n/a unless such a
+final status was actually seen. A step interrupted before its record (a killed process) appears only as
+the checkpoint's in-flight recovery.
 Coding traces are kept under `code_runs`; no native Entire capture is
 implemented, and a request to enable it is rejected. Existing Entire
 Trails can still be reviewed read-only after project-specific authorization.

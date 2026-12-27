@@ -286,8 +286,10 @@ def test_oversized_exchange_retains_the_user_role_and_discards_only_known_suffix
                           {"role": "user", "content": decorated},
                           {"role": "assistant", "tool_calls": [{"id": "a", "function": {"name": "read_source"}}]},
                           {"role": "tool", "tool_call_id": "a", "content": "verified lib.py:20"}]}
+    exchange = state["messages"][3:]
     frame = prepare_step(store, "one", state, (2048, 3000), "")
-    assert frame["messages"][-1] == {"role": "user", "content": user}
+    # R38 P1.4: the latest tool exchange stays after the request instead of being dropped with it.
+    assert frame["messages"][-3:] == [{"role": "user", "content": user}, *exchange]
     assert "Make the parser faster" in str(frame) and "verified lib.py:20" in str(frame)
     assert "reference reference" not in str(frame)
     assert store.get("context_archives", state["archives"][-1])["messages"][2]["content"] == decorated

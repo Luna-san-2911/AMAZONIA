@@ -1,0 +1,203 @@
+"""Bounded native Egin steps: dispatch marking, step output, safe retry and usage metrics.
+
+The caller owns the checkpoint, its binding and the agent folder. Every step saves its
+intent before any model call or trusted callback, and a stopped step is retried at most
+once, only when no unsafe capability was dispatched.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+
+from .context_window import prepare_step
+from .egin_bridge import bridge, notify_progress
+from .process import ProcessTimeout
+from .storage import Blocked
+from .task_runtime import advance, finish_turn
+from .telemetry import report_event
+
+MAX_TRACE = 16_000_000
+_ENVIRONMENT = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
+                "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL"}
+
+
+class _StoppedStep(Blocked):
+    """Egin returned from its subprocess without a successful checkpoint."""
+
+
+def _parse_step(response):
+    if response.code:
+        raise _StoppedStep("native_exit")
+    result = None
+    for line in response.stdout.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError as exc:
+            raise Blocked("Unexpected Egin step output") from exc
+        if not isinstance(value, dict):
+            raise Blocked("Invalid Egin step event")
+        if "result" in value:
+            if result is not None:
+                raise Blocked("Multiple Egin step results")
+            result = value["result"]
+    if (not isinstance(result, dict) or not isinstance(result.get("messages"), list)
+            or not isinstance(result.get("events"), list) or not isinstance(result.get("stats"), dict)
+            or result.get("status") not in ("running", "done", "waiting", "error", "cancelled", "idle")):
+        raise Blocked("Missing or invalid Egin checkpoint")
+    if result["status"] == "error":
+        raise _StoppedStep("native_error")
+    return result
+
+
+def _usage_deltas(previous, current):
+    """Report only actual numeric Egin counters; never estimate token costs."""
+    if not isinstance(previous, dict) or not isinstance(current, dict):
+        return {}
+    metrics = {}
+    for name in ("input_tokens", "output_tokens", "total_tokens",
+                 "prompt_tokens", "completion_tokens"):
+        old, new = previous.get(name, 0), current.get(name)
+        if (type(new) is int and new >= 0 and type(old) is int and
+                0 <= old <= new):
+            metrics[name] = new - old
+    return metrics
+
+
+def turn_metrics(state, recent, baseline_stats, model_calls):
+    """Counters for one completed turn: calls, actual usage deltas and context usage."""
+    metrics = {"model_calls": model_calls,
+               "tool_calls": sum(ev.get("type") == "tool_call"
+                                 for ev in recent if isinstance(ev, dict))}
+    metrics.update(_usage_deltas(baseline_stats, state["stats"]))
+    usage = state.get("context_usage", {})
+    metrics.update({"context_" + k: v for k, v in usage.items() if type(v) in {float, int}})
+    return metrics
+
+
+class DispatchMarker:
+    """Record the effect intent of a local step once, before its first unsafe dispatch."""
+
+    def __init__(self, owner):
+        self.owner, self.step_id, self.marked = owner, None, None
+
+    def __call__(self):
+        owner = self.owner
+        if getattr(owner, "cancelled", None) and owner.cancelled():
+            raise Blocked("Cancelled before dispatch")
+        if self.step_id is None:
+            raise Blocked("Capability dispatch outside a recorded Egin step")
+        if self.marked != self.step_id:
+            owner.store.put("egin_effect_intents", owner.session, {"step": self.step_id})
+            self.marked = self.step_id
+
+
+def step_environment(credentials, url, token):
+    """Pass only portable process variables, the model credential and the bridge token."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in _ENVIRONMENT}
+    env.update(credentials, AMAZONIA_EGIN_BRIDGE_TOKEN=token, AMAZONIA_EGIN_BRIDGE_URL=url)
+    return env
+
+
+def _stopped(owner, state, caps, reason, read_only_dispatches, log, **record):
+    """Record a stopped step that dispatched no unsafe capability as a recovery, then log it."""
+    try:
+        advance(caps.task, "recovering")
+        state.update(inflight=False, remaining=state["remaining"] - 1,
+                     last_recovery={"reason": reason, "read_only_dispatches": read_only_dispatches})
+        state.pop("local_inflight_step", None)
+        owner.store.put("egin_sessions", owner.session, state)
+    except Exception as exc:
+        log.finish("failed", reason=type(exc).__name__, **record)
+        raise
+    log.finish("stopped", reason=reason, **record)
+    report_event(owner.store, "recovery", owner.session, status=reason)
+
+
+def _commit(owner, state, result, log):
+    """Save a step Egin completed; a completion AMAZONIA rejects is logged as failed and re-raised."""
+    try:
+        answer = finish_turn(state, result)
+        state.update(messages=result["messages"], stats=result["stats"],
+                     events=state["events"] + result["events"],
+                     status=result["status"], inflight=False,
+                     remaining=state["remaining"] - 1, pending_message=None)
+        state.pop("local_inflight_step", None)
+        owner.store.put("egin_sessions", owner.session, state)
+    except Exception as exc:
+        log.finish("failed", result=result, reason=type(exc).__name__)
+        raise
+    log.finish(state["status"], result=result)
+    return answer
+
+
+def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
+              prepared, progress, marker, baseline_stats, log):
+    """Run bounded steps; return the reply when done, or None when the budget is spent.
+
+    `log` records each step after its checkpoint write; it never fails the turn.
+    """
+    retried = False
+    model_calls = 0
+    while state["remaining"] > 0:
+        left = int(state["expires"] - time.time())
+        if left < 1:
+            break
+        if getattr(owner, "cancelled", None) and owner.cancelled():
+            raise Blocked("Investigation cancelled before the next model step")
+        payload = prepared or prepare_step(owner.store, owner.session, state, window, owner.instructions,
+                                           observe=log.context)
+        prepared = None
+        # Save the intent before any model call or trusted callback.
+        state["inflight"] = True
+        if caps.task["phase"] == "planning":
+            advance(caps.task, "acting")
+        if owner.local_session:
+            marker.step_id = uuid.uuid4().hex
+            state["local_inflight_step"] = marker.step_id
+        owner.store.put("egin_sessions", owner.session, state)
+        log.begin(state, payload)
+        calls_before, unsafe_before = caps.dispatch_counts
+        model_calls += 1
+        notify_progress(progress, "model_waiting")
+        response = None
+        try:
+            response = owner.runner([str(binary), "step", str(directory)],
+                                    cwd=directory, env=env,
+                                    data=json.dumps(payload, ensure_ascii=False) + "\n",
+                                    timeout=left, limit=MAX_TRACE)
+            result = _parse_step(response)
+        except (ProcessTimeout, _StoppedStep) as exc:
+            # Release the old token and drain admitted requests before
+            # inferring anything from the number of trusted callbacks.
+            connection.close()
+            calls_after, unsafe_after = caps.dispatch_counts
+            reason = "process_timeout" if isinstance(exc, ProcessTimeout) else str(exc)
+            unsafe = unsafe_after - unsafe_before
+            dispatches = (calls_after - calls_before - unsafe, unsafe)
+            if unsafe:
+                log.finish("stopped_unreconciled", response=response, reason=reason, dispatches=dispatches)
+                raise Blocked("Egin stopped after a capability dispatch; reconcile the interrupted step") from exc
+            _stopped(owner, state, caps, reason, calls_after - calls_before, log,
+                     response=response, dispatches=dispatches)
+            if retried or not state["remaining"] or state["expires"] - time.time() < 2:
+                suffix = ". Use /resume-turn to continue" if owner.home_chat else ""
+                raise Blocked("Egin stopped without an uncertain effect; safe checkpoint preserved" + suffix) from exc
+            retried = True
+            time.sleep(0.2)
+            url, token = connection.enter_context(bridge(caps))
+            env.update(AMAZONIA_EGIN_BRIDGE_TOKEN=token, AMAZONIA_EGIN_BRIDGE_URL=url)
+            continue
+        except Exception as exc:
+            # The in-flight checkpoint stays as written; only the log learns how the step ended.
+            log.finish("failed", response=response, reason=type(exc).__name__)
+            raise
+        answer = _commit(owner, state, result, log)
+        if state["status"] == "running" and owner.local_session and owner.home_chat and owner.review_steering:
+            owner._steer(state)
+        if state["status"] == "done":
+            return owner._reply(state, answer, baseline_stats, model_calls)
+        if state["status"] != "running":
+            raise Blocked("Egin did not complete: " + state["status"])
+    return None

@@ -203,6 +203,14 @@ def list_methods(store: Store, project: str) -> list[dict]:
     return sorted(matches, key=lambda x: x["method"])[:MAX_METHODS_PER_LIST]
 
 
+def approved_method(store: Store, project: str, method: str, revision: str, scope: str) -> dict:
+    """The approved method revision for exactly the approved scope (also run in preflight)."""
+    selected = reusable_method(store, project, method, revision)
+    if not scope_applies(selected["scope"], scope):
+        raise Blocked("Method scope changed after approval")
+    return selected
+
+
 def reusable_method(store: Store, project: str, method: str,
                     revision: str = "") -> dict:
     result = get_method(store, project, method)

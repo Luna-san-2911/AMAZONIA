@@ -17,9 +17,14 @@ from .storage import read_json, write_json, Blocked
 def config_path(state):
     return Path(state).expanduser() / "home-config.json"
 
-def load_home(state, model=None):
+def configured_model(state, model=None):
+    """The selected model, without reading credentials (also run in preflight)."""
     cfg = read_json(config_path(state), {})
-    selected = model or os.environ.get("AMAZONIA_MODEL") or cfg.get("model")
+    return model or os.environ.get("AMAZONIA_MODEL") or cfg.get("model")
+
+
+def load_home(state, model=None):
+    selected = configured_model(state, model)
     if selected:
         provider, _ = parse_model(selected)
         key = KEYS.get(provider)

@@ -10,11 +10,15 @@ import time
 import uuid
 from .outcomes import assess, record as outcome_record
 from .task_runtime import advance, task_state
+from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
+from .tool_errors import ToolError
 from .models import Campaign, Resources
 from .remote_transport import Host
 
 from .action_dispatch import ACTIONS, dispatch_action
+from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
+                           investigation_settled)
 
 
 class Actions:
@@ -258,9 +262,9 @@ class Actions:
     def get(self, key, session):
         rec = self.store.get("proposals", ident(key))
         if not rec or rec["session"] != session:
-            raise Blocked("Unknown proposal in this conversation")
-        body = {k: rec[k] for k in ("action", "parameters", "session")}
-        if digest(body) != rec["fingerprint"]:
+            raise ToolError("UNKNOWN_PROPOSAL", "Unknown proposal in this conversation", retryable=True,
+                            field="proposal_id", suggested_tools=("action_history",))
+        if not intact(rec):
             raise Blocked("Proposal changed")
         return rec
 
@@ -284,18 +288,14 @@ class Actions:
             rec["status"] = "executing"
             rec["started_at"] = time.time()
             self.store.put("proposals", key, rec)
-        return self._finish(rec)
+        return self._finish(rec, fresh=True)
 
     def resume_code(self, key, session):
         """Resume only a committed pre-test boundary or recover a lost result."""
         rec = self.get(key, session)
-        if (rec["action"] != "code_task" or not rec.get("started_at")
-                or rec["status"] not in {"executing", "needs_reconciliation"}):
+        if not code_interrupted(rec):
             raise Blocked("Only an interrupted approved coding task can be resumed")
-        params = rec["parameters"]
-        work_id = "w-" + digest([params["project"], params["task_id"]])[:40]
-        prior = self.store.get("worker_runs", work_id, {})
-        if prior.get("status") not in {"ready_to_verify", "completed", "checking", "model_turn"}:
+        if code_checkpoint(self.store, rec) is None:
             raise Blocked("No safe coding checkpoint; reconcile the interrupted effect")
         if rec.get("task"):
             advance(rec["task"], "recovering")
@@ -304,18 +304,24 @@ class Actions:
     def resume_investigation(self, key, session):
         """Continue a batch covered by the original terminal authorization."""
         rec = self.get(key, session)
-        if (rec["action"] not in {"investigate_code", "investigate_dossier"} or rec["status"] not in {
-                "executing", "needs_reconciliation", "completed"} or not rec.get("started_at")):
+        if not investigation_accepted(rec):
             raise Blocked("Only an approved investigation can be resumed")
-        if rec.get("result", {}).get("status") in {"completed", "partial", "cancelled"}:
+        if investigation_settled(rec):
             return self.receipt(key, session)["result"]
         return self._finish(rec)
 
-    def _finish(self, rec):
+    def _finish(self, rec, *, fresh=False):
         key = rec["id"]
+        ledger = None
         try:
-            result = self._dispatch(rec["action"], rec["parameters"])
+            with effect_ledger() as ledger:
+                result = self._dispatch(rec["action"], rec["parameters"])
         except Exception as exc:
+            # Only a fresh run can prove that nothing happened: a resumed one may
+            # follow effects of its earlier attempt.
+            if fresh and no_effect(ledger, exc):
+                self._failed(rec, exc)
+                raise
             # This includes interrupted SSH, push, or scheduler outcomes.
             # Preserve the intent instead of automatically replaying an effect.
             if rec.get("task"):
@@ -351,6 +357,18 @@ class Actions:
         except Exception as memory_exc:
             self._memory_warning(rec, memory_exc)
         return result
+
+    def _failed(self, rec, exc):
+        """Terminal: a read-only precondition failed before the first effect; nothing ran."""
+        if rec.get("task"):
+            advance(rec["task"], "blocked")
+        rec["status"] = "failed"
+        rec["error"] = "failed before any effect: " + str(exc)[:2000]
+        rec["verification"] = assess(rec, error=exc, no_effect=True)
+        rec["failed_at"] = time.time()
+        self.store.put("proposals", rec["id"], rec)
+        from .telemetry import report_event
+        report_event(self.store, "action_outcome", rec["id"], status="failed")
 
     def _memory_warning(self, proposal, exc):
         """Persist a sanitized repair signal without changing action success."""

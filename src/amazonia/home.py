@@ -9,6 +9,23 @@ from .memory import Vault
 from .models import Campaign, Resources
 from .remote_transport import Host, Remote
 from .storage import Blocked, Store, digest, ident
+from .tool_errors import ToolError, hint
+
+
+def campaign_conflict(store, c, qc_plan):
+    """Why Home records forbid dispatching this campaign now; None when they allow it."""
+    for dependency in c.depends_on:
+        registered = store.get("delegations", dependency)
+        if not registered:
+            return "Upstream campaign is not registered in Home; submit the dependency first"
+        if registered["contract"]["host"] != c.host:
+            return "Cross-host dependency requires approved artifact replication; not yet supported"
+        if registered.get("status") != "dispatched":
+            return "Upstream campaign dispatch is not confirmed"
+    old = store.get("delegations", c.id)
+    if old and (old["fingerprint"] != c.fingerprint or old.get("qc_plan") != qc_plan):
+        return "Campaign/QC approval contract differs"
+    return None
 
 
 class Home:
@@ -46,8 +63,12 @@ class Home:
     def host(self, host_id: str) -> Host:
         row = self.store.get("hosts", ident(host_id))
         if not row:
-            raise Blocked("Unknown host")
+            raise ToolError("UNKNOWN_HOST", "Unknown host", retryable=True, field="host",
+                            suggested_tools=("inspect_status",), **hint(host_id, self.host_ids(), loose=False))
         return Host(**row["host"])
+
+    def host_ids(self) -> list[str]:
+        return [row["host"]["id"] for row in self.store.items("hosts") if isinstance(row.get("host"), dict)]
 
     def register_host(self, host: Host, *, roots: list[str], resources: Resources,
                       policy: dict):
@@ -183,18 +204,10 @@ class Home:
             if quality.campaign != c.id or quality.fingerprint != c.fingerprint:
                 raise Blocked("QC requirements differ from the approved campaign")
         with self.store.transaction("campaigns"):
-            for dependency in c.depends_on:
-                registered = self.store.get("delegations", dependency)
-                if not registered:
-                    raise Blocked("Upstream campaign is not registered in Home; submit the dependency first")
-                if registered["contract"]["host"] != c.host:
-                    raise Blocked("Cross-host dependency requires approved artifact replication; not yet supported")
-                if registered.get("status") != "dispatched":
-                    raise Blocked("Upstream campaign dispatch is not confirmed")
+            problem = campaign_conflict(self.store, c, qc_plan)
+            if problem:
+                raise Blocked(problem)
             old = self.store.get("delegations", c.id)
-            if old and (old["fingerprint"] != c.fingerprint
-                        or old.get("qc_plan") != qc_plan):
-                raise Blocked("Campaign/QC approval contract differs")
             if not old:
                 self.store.put("delegations", c.id, {"fingerprint": c.fingerprint,
                                "contract": c.record(), "qc_plan": qc_plan,
@@ -208,18 +221,15 @@ class Home:
 
     def authorize_project(self, grant, fingerprint):
         """One project-wide fingerprinted terminal approval, not per-task prompts."""
-        from .project_authorization import ACTIVE
+        from .project_authorization import authorization_conflict
         if grant.fingerprint != fingerprint:
             raise Blocked("Project authorization fingerprint mismatch")
         self.host(grant.host)
         with self.store.transaction("autonomous-home"):
             existing = self.store.get("autonomous_home_projects", grant.id)
-            if existing and existing["fingerprint"] != fingerprint:
-                raise Blocked("Project authorization differs; create a reviewed new project revision")
-            active = [r for r in self.store.items("autonomous_home_projects")
-                      if r.get("status") in ACTIVE]
-            if not existing and len(active) >= 5:
-                raise Blocked("Maximum five concurrent autonomous projects")
+            problem = authorization_conflict(self.store, grant, fingerprint)
+            if problem:
+                raise Blocked(problem)
             if existing and existing.get("status") != "dispatch_uncertain":
                 return existing
             row = existing or {"id": grant.id, "host": grant.host,

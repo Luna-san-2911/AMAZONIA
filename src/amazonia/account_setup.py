@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .storage import Blocked
+from .storage import Blocked, Store
 from .managed_clients import client_command, install_client
 
 
@@ -194,9 +194,11 @@ def all_accounts(state):
     _interactive()
     from .onboarding import setup as setup_model, load_home
     print("\nAMAZONIA — Guided Setup")
-    print("AI provider · Obsidian · GitHub · Entire")
-    print("For cluster connections, run amazonia ssh (SSH keys only).\n")
+    print("AI provider · Obsidian · GitHub · Entire · Sandbox · Autonomy · SSH · Context")
+    print("Optional steps ask before changing anything; press Enter to skip one.")
+    print("The context and verification steps only check.\n")
     steps = {}
+    print("[1/9] AI provider")
     selected = load_home(state)
     if selected:
         from .providers import credential_name, credential_scope, read_credential
@@ -214,7 +216,6 @@ def all_accounts(state):
     change_model = not selected or _yes("Change the AI provider/model?")
     try:
         if change_model:
-            print("\n[1/5] AI provider")
             setup_model(state)
             steps["AI provider"] = "configured"
         else:
@@ -228,25 +229,23 @@ def all_accounts(state):
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["AI provider"] = "pending: " + str(exc)
         print("AI provider setup incomplete; continuing with optional accounts.")
-    print("\n[2/5] Obsidian")
+    print("\n[2/9] Obsidian")
     try:
         steps["Obsidian"] = obsidian(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["Obsidian"] = "pending: " + str(exc)
-    print("\n[3/5] GitHub")
+    print("\n[3/9] GitHub")
     try:
         steps["GitHub"] = github(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["GitHub"] = "pending: " + str(exc)
-    print("\n[4/5] Entire")
+    print("\n[4/9] Entire")
     try:
         steps["Entire"] = entire(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["Entire"] = "pending: " + str(exc)
-    print("\nSetup summary:")
-    for name, status in steps.items():
-        print("  " + name + ": " + status)
-    print("\n[5/5] Runtime verification")
+    _optional_steps(state, steps)
+    print("\n[9/9] Runtime verification")
     # All essential offline checks and one read-only provider probe happen
     # inside setup. Never make an inference request or spend model credits.
     from .onboarding import verify_runtime
@@ -254,9 +253,27 @@ def all_accounts(state):
         ready = verify_runtime(state, probe_provider=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         print("FAIL  Runtime validation could not complete: " + str(exc))
+        steps["Verification"] = "failed: " + str(exc)
         ready = 1
-    if ready:
-        print("Setup needs attention. Existing vaults and account settings were preserved.")
-    else:
-        print("Setup complete. Start AMAZONIA with: amazonia chat")
+    steps.setdefault("Verification", "failed: see the FAIL lines above" if ready else "done")
+    from .setup_steps import print_summary
+    print_summary(steps, ready, Store(state))
     return ready
+
+
+def _optional_steps(state, steps):
+    """Sandbox, autonomy, SSH and context: each optional, skippable and safe to re-run."""
+    from .onboarding import configured_model
+    from .setup_steps import autonomy_step, context_step, sandbox_step, ssh_step
+    store = Store(state)
+    model = configured_model(state)
+    for number, name, title, step in (
+            (5, "Sandbox", "Offline test sandbox", lambda: sandbox_step(store, _yes)),
+            (6, "Autonomy", "Autonomy", lambda: autonomy_step(store, model, _yes)),
+            (7, "SSH Remote", "HPC Remote (SSH)", lambda: ssh_step(state, store, _yes)),
+            (8, "Context", "Context", lambda: context_step(store, model))):
+        print(f"\n[{number}/9] {title}")
+        try:
+            steps[name] = step()
+        except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
+            steps[name] = "failed: " + str(exc)

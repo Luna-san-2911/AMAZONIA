@@ -11,9 +11,9 @@ from pathlib import Path
 from .scout import search_literature
 from .storage import Blocked, Store, ident, digest, atomic_bytes, contained, canonical
 
-def dossier(store: Store, vault_root: Path, *, project: str, question: str,
-            queries: list[str], scope: str = "", depth: str = "targeted",
-            fetch=None) -> dict:
+def dossier_request(*, project: str, question: str, queries: list[str], scope: str = "",
+                    depth: str = "targeted") -> dict:
+    """Validate an approved dossier request without any effect (also run in preflight)."""
     ident(project)
     if depth not in {"targeted", "deep"}:
         raise ValueError("Choose targeted or deep literature review")
@@ -25,8 +25,15 @@ def dossier(store: Store, vault_root: Path, *, project: str, question: str,
         raise ValueError("Invalid number of explicitly approved searches")
     if any(not isinstance(q, str) or not q.strip() or len(q) > 500 for q in queries):
         raise ValueError("Invalid search phrase")
-    request = {"project": project, "question": question, "queries": queries,
-               "scope": scope, "depth": depth}
+    return {"project": project, "question": question, "queries": queries,
+            "scope": scope, "depth": depth}
+
+
+def dossier(store: Store, vault_root: Path, *, project: str, question: str,
+            queries: list[str], scope: str = "", depth: str = "targeted",
+            fetch=None) -> dict:
+    request = dossier_request(project=project, question=question, queries=queries,
+                              scope=scope, depth=depth)
     key = "rd-" + digest(request)[:40]
     existing = store.get("research_dossiers", key)
     if existing:

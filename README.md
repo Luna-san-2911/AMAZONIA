@@ -58,11 +58,16 @@ py -3.12 -m venv .amazonia-home
 ## Set up
 
 ```sh
-amazonia setup            # choose model provider, key and vault
+amazonia setup            # guided: model, vault, accounts, sandbox, autonomy, SSH, context
 amazonia setup sandbox    # optional: verify the offline Docker sandbox
 amazonia ssh              # optional: register an HPC cluster
 amazonia autonomy grant   # optional: let the coding worker experiment freely in the sandbox
 ```
+
+Guided setup asks about each optional step and skips it when you press Enter. It never starts
+Docker or contacts a cluster without your yes, explains supervised mode and workspace autonomy
+(the sandbox is free and offline; paid model calls still cost), shows the route's context limit,
+and ends with a summary of every step after verification. Run it again at any time.
 
 | Provider | How |
 |---|---|
@@ -86,11 +91,13 @@ amazonia chat --session blueberry
 |---|---|
 | `amazonia chat --new-session` | Start an independent conversation |
 | `amazonia sessions` | List conversations without calling a model |
+| `amazonia trace <session>` | Per-step time, tokens, tool error codes and context, read-only |
 | `amazonia hub` | Browser view of chats, approvals, diffs and findings |
 | `amazonia projects --refresh` | Refresh authorized Remote projects |
 | `amazonia autonomy show` | Show what the agent may do without asking |
+| `amazonia covered-route show` | Show paid routes you declared for unattended queue work (`declare`, `revoke`) |
 
-In chat: `/help`, `/work` (saved state, no model call), `/resume` (continue a paused turn), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
+In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/mode` (show; `/mode autonomy` grants after you type the word autonomy, `/mode supervised` revokes; interactive terminal only), `/work` (saved state, no model call), `/resume` (continue unfinished work: an SSH check, the model turn, an approved coding task or investigation; with several it lists them and asks which (in a terminal; otherwise it lists them and runs nothing); a coding task or investigation needs `/resume <id>` or a y/N confirmation; `/resume-turn`, `/resume-code <id>` and `/resume-investigation <id>` remain as aliases), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
 
 ## What needs your approval
 

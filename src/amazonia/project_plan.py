@@ -159,7 +159,7 @@ def _evidence(actions, project, task):
         row = _linked(actions, project, proposal)
         if row["fingerprint"] != task["fingerprint"]:
             return "unresolved"
-        if row["status"] in {"pending", "executing", "rejected", "needs_reconciliation"}:
+        if row["status"] in {"pending", "executing", "rejected", "failed", "needs_reconciliation"}:
             return row["status"]
         if row["status"] != "completed":
             return "unresolved"

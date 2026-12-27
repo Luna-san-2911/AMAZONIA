@@ -111,7 +111,13 @@ raise SystemExit(main())
     assert after["previous_definition"]["binding"] == before["binding"]
     assert "First reply from PR 33" in str(mock_provider.requests[-1]["messages"])
     assert "Maple isolated observation" not in str(mock_provider.requests[-1]["messages"])
-    assert "reconcile with the pinned version" in chat("/resume\nexit\n", "unresolved")
+    # A PR 33 in-flight step has no local step marker, so /resume lists it as uncertain and never
+    # calls the turn; /resume-turn reaches the binding check, which refuses before any step.
+    listed = chat("/resume\nexit\n", "unresolved")
+    assert "may have had an effect; do not retry" in listed and "Nothing to resume" in listed
+    assert "use the pinned version or start a new chat with amazonia chat --new-session" in listed
+    assert len(mock_provider.requests) == 3
+    assert "reconcile with the pinned version" in chat("/resume-turn\nexit\n", "unresolved")
     assert state.get("egin_sessions", blocked)["inflight"]
     assert len(mock_provider.requests) == 3
     assert {name: state.items(name) for name in categories} == preserved

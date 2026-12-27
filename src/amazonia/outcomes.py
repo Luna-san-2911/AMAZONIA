@@ -149,9 +149,12 @@ def _assess(action, params, result):
     return record(action, [("independent outcome", True, None)])
 
 
-def assess(proposal, result=None, error=None):
+def assess(proposal, result=None, error=None, *, no_effect=False):
     try:
-        if error is not None:
+        if error is not None and no_effect:
+            outcome = record(proposal["action"], [], failure="precondition",
+                             next_step="Nothing was executed. Correct the precondition, then propose a new action.")
+        elif error is not None:
             outcome = record(proposal["action"], [], failure="infrastructure" if isinstance(error, OSError)
                              else "unresolved", next_step="Reconcile the saved action before any retry.")
         else:

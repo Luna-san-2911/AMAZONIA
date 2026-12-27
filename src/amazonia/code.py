@@ -161,15 +161,20 @@ def preview_worktree(store: Store, key: str):
         return result
 
 
+def check_test_request(argv, timeout):
+    """Validate an approved test command without running it (also run in preflight)."""
+    if not argv or not all(isinstance(v, str) and "\0" not in v for v in argv):
+        raise ValueError("Expected test argv")
+    if type(timeout) is not int or not 1 <= timeout <= 3600:
+        raise ValueError("Invalid test timeout")
+
+
 def test_worktree(store: Store, key: str, argv: list[str], timeout: int = 300):
     """Run an explicitly approved test inside the operator-approved isolated test runtime."""
     rec = store.get("worktrees", ident(key))
     if not rec:
         raise Blocked("Unknown worktree")
-    if not argv or not all(isinstance(v, str) and "\0" not in v for v in argv):
-        raise ValueError("Expected test argv")
-    if type(timeout) is not int or not 1 <= timeout <= 3600:
-        raise ValueError("Invalid test timeout")
+    check_test_request(argv, timeout)
     root = Path(rec["path"]).resolve(strict=True)
     from .managed_code import approved_test
     from uuid import uuid4

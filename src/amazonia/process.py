@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from .storage import Blocked
+from .storage import Blocked, mark_effect
 
 
 class ProcessTimeout(Blocked):
@@ -24,6 +24,7 @@ def run(argv: list[str], *, cwd: Path | None = None, data: str | None = None,
         timeout: int = 60, limit: int = 1_000_000, env: dict | None = None) -> Result:
     if not argv or not all(isinstance(v, str) and "\0" not in v for v in argv):
         raise ValueError("Expected non-empty argv")
+    mark_effect()
     # Spool output rather than loading unbounded logs into memory.
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,

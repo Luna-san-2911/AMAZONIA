@@ -39,7 +39,10 @@ def test_existing_model_skips_reconfiguration_and_runs_remaining_steps(
                             calls.append(n) or "skipped")
     assert account_setup.all_accounts(tmp_path) == 0
     assert calls == ["obsidian", "github", "entire"]
-    assert prompts == ["Change the AI provider/model?"]
+    # The autonomy grant reads its typed word directly; end of input declines it.
+    assert [prompt.split(" (")[0] for prompt in prompts] == [
+        "Change the AI provider/model?", "Prepare the offline Docker test sandbox now",
+        "Configure an HPC Remote now"]
 
 
 def test_first_run_configures_model_then_accounts(tmp_path, monkeypatch, terminal):
@@ -48,6 +51,7 @@ def test_first_run_configures_model_then_accounts(tmp_path, monkeypatch, termina
         calls.append("model")
         write_json(config_path(state), {"model": "ollama-local:llama3.2"})
     monkeypatch.setattr("amazonia.onboarding.setup", configure)
+    monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
     for name in ("obsidian", "github", "entire"):
         monkeypatch.setattr(account_setup, name, lambda state, interactive, n=name:
                             calls.append(n) or "skipped")
@@ -265,7 +269,7 @@ def test_guided_setup_runs_runtime_verification_as_final_step(
     assert account_setup.all_accounts(tmp_path) == 0
     assert calls == [(tmp_path, True)]
     output = capsys.readouterr().out
-    assert "[5/5] Runtime verification" in output
+    assert "[9/9] Runtime verification" in output
     assert "Setup complete" in output
     assert "amazonia check" not in output
 

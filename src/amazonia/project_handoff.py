@@ -45,6 +45,9 @@ def handoff(actions, project, *, include_notes=False):
     if any(task["status"] in {"executing", "needs_reconciliation", "unverified", "unresolved"}
            for task in view["tasks"]):
         lines.append("Inspect unresolved or stale evidence before any retry.")
+    elif any(task["status"] == "failed" for task in view["tasks"]):
+        lines.append("A failed task ran nothing. Correct its precondition, then propose a new "
+                     "action. This export authorizes no action.")
     else:
         lines.append("Review the plan and approval queue. This export authorizes no action.")
     return "\n".join(lines) + "\n"

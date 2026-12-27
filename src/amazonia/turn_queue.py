@@ -1,8 +1,12 @@
-"""Persistent local queue for zero-cost local continuation slices."""
-import time
-from urllib.parse import urlsplit
+"""Persistent queue of bounded continuation slices on a free or operator-covered route.
 
-from . import egin_runtime
+Only a local model on the loopback Ollama daemon is free. Every other route, including an
+Ollama cloud-offload tag served through that daemon, needs a declaration the operator made
+in the terminal (covered_routes). Every tick re-checks the route before a slice runs.
+"""
+import time
+
+from . import covered_routes
 from .storage import Blocked, digest, ident, local_lock
 from .turn_continuation import resume
 
@@ -16,12 +20,31 @@ def _checkpoint(store, session):
     return digest([binding["egin_id"], binding["model"], state])
 
 
-def _require_local(store, session):
+def _cost_limit(store, session, steps, hours):
+    """0 for a free local model; otherwise the covered route, its declaration and these caps.
+
+    Raise when the route is neither free nor declared, or the limits exceed the declared caps.
+    """
     model = store.get("interactive_sessions", session, {}).get("model", "")
-    endpoint = urlsplit(egin_runtime.LOCAL_URL)
-    if not model.startswith("ollama-local:") or endpoint.hostname not in {
-            "localhost", "127.0.0.1", "::1"}:
+    if covered_routes.free_route(model):
+        return 0
+    declared = covered_routes.declaration(store, model)
+    if declared is None:
         raise Blocked("Cost limit unavailable for this route")
+    if steps > declared["max_steps"] or hours > declared["max_hours"]:
+        raise Blocked("Queue limits exceed the covered route caps ("
+                      + covered_routes.caps_text(declared["max_steps"], declared["max_hours"]) + ")")
+    return {"route": declared["model"], "endpoint_host": declared["endpoint_host"],
+            "max_steps": steps, "max_hours": hours, "declaration": declared["digest"]}
+
+
+def _still_covered(store, session, cost):
+    """The route, endpoint host, declaration and caps the row was enqueued under still hold."""
+    try:
+        steps, hours = (cost["max_steps"], cost["max_hours"]) if cost else (1, 1)
+        return _cost_limit(store, session, steps, hours) == cost
+    except (Blocked, ValueError, OSError, KeyError, TypeError):
+        return False
 
 
 def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
@@ -41,14 +64,14 @@ def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
         if operation == "enqueue":
             if row is not None:
                 raise Blocked("This session already has a queue record")
-            if any(type(n) is not int or not 1 <= n <= limit
-                   for n, limit in [(steps, 10000), (seconds, 86400), (hours, 24)]):
+            if any(type(n) is not int or not 1 <= n <= limit for n, limit in [
+                    (steps, covered_routes.MAX_STEPS), (seconds, 86400), (hours, covered_routes.MAX_HOURS)]):
                 raise ValueError("Provide positive limits for steps, seconds and hours (maximum 24 hours)")
-            _require_local(store, session)
+            cost = _cost_limit(store, session, steps, hours)
             now = time.time()
             row = {"session": session, "checkpoint": _checkpoint(store, session),
                    "steps_left": steps, "seconds_left": seconds,
-                   "deadline": now + 3600 * hours, "last_clock": now, "cost_limit": 0}
+                   "deadline": now + 3600 * hours, "last_clock": now, "cost_limit": cost}
             return save("queued", "operator_enqueued")
         if row is None:
             raise Blocked("No queue record")
@@ -74,8 +97,9 @@ def operate(home, session, operation, *, steps=None, seconds=None, hours=None):
             return save("blocked", "cumulative_limit_reached")
         if operation == "continue":
             return save("queued", "operator_continued")
+        if not _still_covered(store, session, row["cost_limit"]):
+            return save("blocked", "route_no_longer_covered")
         try:
-            _require_local(store, session)
             if _checkpoint(store, session) != row["checkpoint"]:
                 return save("blocked", "checkpoint_changed")
         except (Blocked, ValueError, OSError):

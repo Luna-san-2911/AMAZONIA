@@ -1,7 +1,6 @@
 """Deterministic mock environment; no SLURM or external services required."""
 import sys
 import time
-from dataclasses import replace
 from pathlib import Path
 import pytest
 
@@ -92,7 +91,12 @@ def campaign_factory(runtime):
 
 @pytest.fixture
 def mock_provider():
-    """A scripted loopback OpenAI stream for native Egin integration tests."""
+    """A scripted loopback OpenAI stream for native Egin integration tests.
+
+    A reply is final text, a (tool, args) call, a list of calls, an int HTTP
+    error status, or a float number of seconds to stall before a 503. Set
+    ``usage`` to an OpenAI usage object to report it on every streamed reply.
+    """
     import json
     from collections import deque
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -100,6 +104,7 @@ def mock_provider():
     from types import SimpleNamespace
 
     replies, requests, answers = deque(), [], {}
+    mock = SimpleNamespace(url=None, replies=replies, requests=requests, answers=answers, usage=None)
 
     class Provider(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -120,11 +125,28 @@ def mock_provider():
             if reply is None:
                 self.send_error(400)
                 return
-            if isinstance(reply, tuple):
-                name, args = reply
+            if isinstance(reply, float):
+                # A stalled provider: hold the request, then fail it.
+                time.sleep(reply)
+                reply = 503
+            if isinstance(reply, int):
+                data = b'{"error": {"message": "fixture provider error"}}'
+                try:
+                    self.send_response(reply)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                except OSError:
+                    pass
+                return
+            if isinstance(reply, (tuple, list)):
+                # One (name, args) call or a list of them; str args are sent verbatim.
+                calls = [reply] if isinstance(reply, tuple) else reply
                 delta = {"role": "assistant", "tool_calls": [{
-                    "index": 0, "id": f"call-{len(requests)}", "type": "function",
-                    "function": {"name": name, "arguments": json.dumps(args)}}]}
+                    "index": index, "id": f"call-{len(requests)}" + (f"-{index}" if index else ""), "type": "function",
+                    "function": {"name": name, "arguments": args if isinstance(args, str) else json.dumps(args)}}
+                    for index, (name, args) in enumerate(calls)]}
                 finish = "tool_calls"
             else:
                 delta, finish = {"role": "assistant", "content": reply}, "stop"
@@ -140,6 +162,8 @@ def mock_provider():
             chunks = [{"id": "mock", "object": "chat.completion.chunk", "created": 1,
                        "model": "fixture", "choices": [{"index": 0, "delta": part, "finish_reason": stop}]}
                       for part, stop in ((delta, None), ({}, finish))]
+            if mock.usage is not None:
+                chunks[-1]["usage"] = mock.usage
             data = ("".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -151,8 +175,8 @@ def mock_provider():
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield SimpleNamespace(url=f"http://127.0.0.1:{server.server_port}",
-                                  replies=replies, requests=requests, answers=answers)
+            mock.url = f"http://127.0.0.1:{server.server_port}"
+            yield mock
         finally:
             server.shutdown()
             thread.join(timeout=2)

@@ -56,6 +56,11 @@ def parse():
     sessions = sub.add_parser("sessions", help="Inspect independent Home conversation sessions")
     sessions.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     sessions.add_argument("--session", default="", help="Show one named session")
+    trace = sub.add_parser("trace", help="Show per-step timing, tokens, tool errors and context, read-only")
+    trace.add_argument("session", help="Home session ID or Egin checkpoint ID (see amazonia sessions)")
+    trace.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    trace.add_argument("--json", action="store_true", help="Print the full report as JSON")
+    trace.add_argument("--last", type=int, default=None, help="Show only the newest N steps")
     hub = sub.add_parser("hub", help="Serve the local Home supervision interface")
     hub.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     hub.add_argument("--port", type=int, default=0, help="Loopback port (default: select an available port)")
@@ -83,7 +88,15 @@ def parse():
     autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy")
     autonomy.add_argument("operation", choices=["show", "grant", "revoke"])
     autonomy.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    queue = sub.add_parser("turn-queue", help="Supervise a bounded local continuation")
+    covered = sub.add_parser("covered-route", help="Show, declare or revoke a paid route for unattended queue slices")
+    covered.add_argument("operation", choices=["show", "declare", "revoke"])
+    covered.add_argument("model", nargs="?", default="", help="Model selection, e.g. ollama-cloud:gemma4:31b, or an ID from show")
+    covered.add_argument("--all", action="store_true", help="Revoke every declared route")
+    covered.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    covered.add_argument("--max-steps", type=int, help="Most steps one queued session may use (1-10000)")
+    covered.add_argument("--max-hours", type=int, help="Most hours one queued session may use (1-24)")
+    covered.add_argument("--yes", action="store_true", help="Confirm without a prompt (scripts only)")
+    queue = sub.add_parser("turn-queue", help="Supervise a bounded continuation on a local or covered route")
     queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
     queue.add_argument("session")
     queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -190,6 +203,17 @@ def _internal_command(args):
         return 0 if state in {"technical_complete", "paused"} else 1
 
 
+def _inspect(args):
+    """Read-only local inspection: sessions and per-step traces."""
+    if args.command == "trace":
+        from .trace import trace_command
+        print(trace_command(args.state, args.session, as_json=args.json, last=args.last))
+    else:
+        from .session_registry import list_sessions
+        print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
+    return 0
+
+
 def main():
     args = parse()
     try:
@@ -208,10 +232,8 @@ def main():
             if not 0 <= args.port <= 65535:
                 raise ValueError("Choose a port between 0 and 65535")
             return serve(Store(args.state), args.port)
-        if args.command == "sessions":
-            from .session_registry import list_sessions
-            print(json.dumps(list_sessions(Store(args.state), args.session), indent=2))
-            return 0
+        if args.command in {"sessions", "trace"}:
+            return _inspect(args)
         if args.command == "cancel-investigation":
             from .investigation_plan import cancel
             print(json.dumps(cancel(Store(args.state), args.session, args.proposal)))
@@ -233,6 +255,9 @@ def main():
                 workspace.set_workspace(store, args.operation == "grant")
             print(json.dumps(workspace.status(store), indent=2))
             return 0
+        if args.command == "covered-route":
+            from .covered_routes import cli as covered_route
+            return covered_route(args)
         if args.command == "turn-queue":
             from .turn_queue import cli
             return cli(args)
@@ -306,9 +331,9 @@ def main():
                 return 0
             if args.command == "setup":
                 if args.component == "sandbox":
-                    from .managed_code import provision_tests
-                    if not provision_tests(Store(args.state)):
-                        raise Blocked("Start a Linux Docker engine (Docker Desktop on Windows), then retry")
+                    from .setup_steps import DOCKER_HINT, prepare_sandbox
+                    if not prepare_sandbox(Store(args.state)):
+                        raise Blocked(DOCKER_HINT)
                     print("Offline test sandbox prepared")
                     return 0
                 from .account_setup import all_accounts, obsidian, github, entire, summary
