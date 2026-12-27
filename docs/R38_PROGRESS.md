@@ -1150,3 +1150,19 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
     defence in depth; the same uid can write the store anyway.
   - The echoed answer is not passed through `safe()`.
   - The real /dev/tty path has not run on Linux.
+
+## P5.5 cluster sandbox policy (66ccfe1)
+
+- Change:
+  - New `cluster_sandbox.py` (374 lines) and a new "Cluster sandbox policy" section in DEPLOYMENT.md.
+  - Before: on a Remote, `run_experiment` and approved tests could reach Docker or the `AMAZONIA_TEST_SANDBOX` env wrapper.
+  - After: they refuse unless an operator-probed Apptainer wrapper is configured.
+- Evidence: 41 tests. Full suite 1761 passed / 79 skipped; native 1134 passed. Binding-safe.
+- Review:
+  - Round 1 found two HIGHs (site default bind paths such as /blue reached the container; image swap between check and exec) and four MEDIUMs. All fixed.
+  - Round 2 found no HIGH and three MEDIUMs (env test wrapper taking precedence on a Remote, a narrow probe, full image copy per run). All fixed.
+- Open:
+  - Real Apptainer has not run. Whether `--network none` and `--no-mount` work for users on HiPerGator is unconfirmed (P5.6).
+  - Each run re-hashes the image, which costs time.
+  - Stale cache entries are cleaned up by hand.
+  - Same-uid processes can write the config; this is documented.

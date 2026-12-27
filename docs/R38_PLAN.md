@@ -194,9 +194,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   Check whether it affects the grant fingerprint.
 - [x] P5.4 (871e1d1) A status/answer command on the login node, usable over plain SSH or Open
   OnDemand.
-- [~] P5.5 Cluster sandbox policy: `run_experiment` is off on the cluster unless an
+- [x] P5.5 (66ccfe1) Cluster sandbox policy: `run_experiment` is off on the cluster unless an
   operator-configured Apptainer wrapper exists.
-- [ ] P5.7 Evolution worker isolation (found in P1.7 review): `_evolve` runs with
+- [~] P5.7 Evolution worker isolation (found in P1.7 review): `_evolve` runs with
   `--state <store.root>` inside the operator wrapper, and model-generated programs run in
   the same wrapper, so they could write any Home record (proposals, autonomy grants,
   covered routes). Give the worker only the state it needs (its lease and results), or run
