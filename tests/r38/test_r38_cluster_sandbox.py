@@ -41,6 +41,7 @@ def fixture_files(tmp_path):
     base.mkdir()
     wrapper = base / "apptainer"
     wrapper.write_text("#!/bin/sh\n")
+    wrapper.chmod(0o755)  # Linux checks X_OK; Windows does not
     image = base / "python.sif"
     image.write_bytes(IMAGE)
     return wrapper, image
@@ -158,6 +159,7 @@ def test_env_test_sandbox_is_ignored_on_a_remote(tmp_path, monkeypatch, modes):
     store = remote_store(tmp_path)
     env_wrapper = tmp_path / "env-wrapper"
     env_wrapper.write_text("#!/bin/sh\n")
+    env_wrapper.chmod(0o755)
     monkeypatch.setenv("AMAZONIA_TEST_SANDBOX", str(env_wrapper))
     monkeypatch.setenv("AMAZONIA_TEST_SANDBOX_SHA256", hashlib.sha256(env_wrapper.read_bytes()).hexdigest())
     monkeypatch.setattr(managed_code, "run", lambda *a, **k: pytest.fail("env wrapper ran"))
