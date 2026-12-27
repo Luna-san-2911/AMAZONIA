@@ -27,6 +27,8 @@ def chat(home, *, model, session, plain=False):
 def _prepare_prompt(home, agent, session, user):
     from .project_memory import session_brief, conversation_project
     from .learning import session_guidance
+    from .user_turn import record_user_turn
+    record_user_turn(home.store, session, user)
     project = conversation_project(home.store, session, user)
     memory_text, memory_receipt = session_brief(home, session, user, project=project)
     learned, learning_receipt = session_guidance(

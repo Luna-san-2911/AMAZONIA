@@ -165,13 +165,20 @@ def approvals(store, session) -> list[str]:
     rows = [row for row in store.items("proposals")
             if isinstance(row, dict) and row.get("session") == session]
     from .session_registry import predecessor_proposals
-    pending = sum(row.get("status") == "pending" for row in rows)
+    from .proposal_expiry import live
+    waiting = [row for row in rows if row.get("status") == "pending"]
+    fresh = live(store, waiting)
+    expired = len(waiting) - len(fresh)
+    rows = [row for row in rows if row.get("status") != "pending"] + fresh
+    pending = len(fresh)
     uncertain = [_clean(row.get("id"), 40) for row in rows if row.get("status") == "needs_reconciliation"]
     text = f"{pending} pending: type pending to review" if pending else "none pending"
     tagged = predecessor_proposals(store, session) if rows else {}
     archived = sum(row.get("status") == "pending" and row.get("id") in tagged for row in rows)
     if archived:
         text += f" ({archived} from an archived chat: approve <id> only)"
+    if expired:
+        text += f"  |  {expired} expired: reject <id> (amazonia sessions)"
     if uncertain:
         shown = uncertain[0] if len(uncertain) == 1 else "<id>"
         verb = "needs" if len(uncertain) == 1 else "need"

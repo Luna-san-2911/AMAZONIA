@@ -49,7 +49,7 @@ from .storage import Blocked, atomic_bytes, digest, ident, local_lock
 # Records keyed by the chat's name, moved in this order (the interactive record last) and
 # restored in the reverse order (the interactive record first).
 NAME_KEYED = ("turn_queue", "hub_steering", "session_focus", "memory_sessions", "learning_sessions",
-              "interactive_sessions")
+              "user_turns", "interactive_sessions")
 OVERRIDES = ("AMAZONIA_EGIN_BIN", "AMAZONIA_EGIN_SHA256")
 PER_CHAT_ERRORS = (Blocked, OSError, ValueError, KeyError, TypeError)
 

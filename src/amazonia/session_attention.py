@@ -2,9 +2,10 @@
 
 A chat needs attention when this release cannot run its checkpoint (session_status), when
 `/resume` would list it as unfinished or needing reconciliation (chat_resume.survey), when
+a pending proposal expired (proposal_expiry; next is `reject <id>`, typed in the chat), when
 its turn-queue row stopped, or when an older release's checkpoint lock is still on disk.
 Each flag carries one exact command; the row's `next` is the first flag's. A command that
-starts with "/" is typed in the chat that `in` opens. Nothing here retries, reconciles,
+starts with "/" or "reject " is typed in the chat that `in` opens. Nothing here retries, reconciles,
 archives or removes a lock: the operator runs the command. A chat open in a terminal is
 running, so its in-flight step and `/resume` candidates are not flagged.
 """
@@ -102,6 +103,19 @@ def _resume(store, row, flag, flags):
             flags.append(("proposal_needs_reconciliation", item["state"], item["command"]))
 
 
+def _expired(store, row, flags):
+    """Expired pending proposals (F1.5): reject-only, typed in the chat; the record stays."""
+    from .proposal_expiry import UNKNOWN_AGE, state, window
+    limit = window(store)
+    for rec in store.items("proposals"):
+        if isinstance(rec, dict) and rec.get("session") == row["id"]:
+            found = state(store, rec, limit=limit)
+            if found:
+                age = " (no creation time on record)" if found == UNKNOWN_AGE else ""
+                flags.append(("proposal_expired", f"{rec.get('action')} proposal is {found}{age}; it cannot be "
+                              "approved: reject it and propose it again if still wanted", f"reject {rec.get('id')}"))
+
+
 def flags(store, row):
     """[{flag, why, next}] for one `survey` row, most urgent first."""
     flag = state_flag(store)
@@ -119,6 +133,7 @@ def flags(store, row):
         found.append(("migration_" + row["migration"], why, migration))
     found.extend(_queue(store, row["id"], flag, migration))
     _resume(store, row, flag, found)
+    _expired(store, row, found)
     return [{"flag": name, "why": why, "next": command} for name, why, command in found]
 
 
@@ -130,7 +145,7 @@ def annotate(store, row):
         row["attention"] = [{"flag": "records_unreadable", "why": f"a record could not be read ({type(exc).__name__})",
                              "next": f"amazonia trace {row['id']}" + state_flag(store)}]
     row["next"] = row["attention"][0]["next"] if row["attention"] else None
-    if row["next"] and row["next"].startswith("/"):
+    if row["next"] and row["next"].startswith(("/", "reject ")):
         row["in"] = f"amazonia chat --session {row['id']}" + state_flag(store)
     return row
 

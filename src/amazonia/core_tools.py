@@ -88,10 +88,16 @@ def create_tools(home, actions, session):
 
     def propose(action: str, parameters: dict) -> dict:
         """Prepare an immutable terminal-approved action; NEVER execute it."""
+        from .action_contracts import unknown_action, with_contract
         if action not in ACTION_NAMES:
-            from .action_contracts import unknown_action
-            raise unknown_action(action)
-        rec = actions.propose(action, parameters, session)
+            raise with_contract(unknown_action(action), action)
+        from .user_turn import check_requested, consume
+        check_requested(home.store, session, action)
+        try:
+            rec = actions.propose(action, parameters, session)
+        except (ValueError, KeyError, TypeError) as exc:  # missing or mistyped fields; other Blocked passes
+            raise with_contract(exc, action) from None
+        consume(home.store, session, action)
         from .local_inspection import auto_approve
         ran = auto_approve(actions, rec, session)
         if ran:

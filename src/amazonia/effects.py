@@ -80,4 +80,8 @@ def require(check, *args, **kwargs):
         raise
     except (Blocked, ValueError) as exc:
         # Blocked includes ToolError. Keep the curated message; anything else reconciles.
-        raise PreconditionFailed(str(exc)[:2000] or type(exc).__name__) from exc
+        failure = PreconditionFailed(str(exc)[:2000] or type(exc).__name__)
+        from .tool_errors import ToolError
+        if isinstance(exc, ToolError):
+            failure.details = dict(exc.details)  # a ToolError's curated field and next calls
+        raise failure from exc

@@ -159,7 +159,10 @@ def test_an_unfinished_restore_names_its_archive(home, seeded, monkeypatch):  # 
     assert row["next"] == f"amazonia sessions --restore {entry['archive_id']} --yes{STATE}"
 
 
-def test_an_archived_uncertain_predecessor_is_flagged_on_the_new_chat(home, seeded):  # noqa: F811
+def test_an_archived_uncertain_predecessor_is_flagged_on_the_new_chat(home, seeded, monkeypatch):  # noqa: F811
+    from .conftest import pin_clock
+    from .test_r38_session_archive import PROPOSAL
+    pin_clock(monkeypatch, home.store, PROPOSAL)  # the R37 proposal is not expired here (F1.5)
     name = "r37-generic-uncertain"
     archive(home.store, name, yes=True)
     with open_interactive(home.store, name, "ollama-local:fixture"):

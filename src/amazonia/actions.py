@@ -13,6 +13,7 @@ from .task_runtime import advance, task_state
 from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
+from .proposal_expiry import live, require_fresh, shown_status
 from .models import Campaign, Resources
 from .remote_transport import Host
 
@@ -215,19 +216,20 @@ class Actions:
     def pending(self, session: str):
         """Pending proposals; one from an archived chat under this name carries `archived_chat`."""
         from .session_registry import tag_proposals
-        return tag_proposals(self.store, session, [x for x in self.store.items("proposals")
-                                                   if x["session"] == session and x["status"] == "pending"])
+        rows = [x for x in self.store.items("proposals") if x["session"] == session and x["status"] == "pending"]
+        return tag_proposals(self.store, session, live(self.store, rows))
 
     def recent(self, session: str):
         from .session_registry import tag_proposals
         rows = [row for row in self.store.items("proposals") if row["session"] == session]
-        rows.sort(key=lambda row: row["created_at"], reverse=True)
-        return [{key: row[key] for key in ("id", "action", "status", "archived_chat") if key in row}
-                for row in tag_proposals(self.store, session, rows[:20])]
+        rows.sort(key=lambda row: row.get("created_at") or 0, reverse=True)
+        return [{**{key: row[key] for key in ("id", "action", "archived_chat") if key in row},
+                 "status": shown_status(self.store, row)} for row in tag_proposals(self.store, session, rows[:20])]
 
     def receipt(self, proposal_id: str, session: str):
         record = self.get(proposal_id, session)
         view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification") if key in record}
+        view["status"] = shown_status(self.store, record)
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
@@ -292,6 +294,7 @@ class Actions:
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
+            require_fresh(self.store, rec)
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
                                      criteria=["effect_receipt"])
             advance(rec["task"], "acting")
