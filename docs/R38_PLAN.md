@@ -192,9 +192,9 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
 - [x] P5.2 (e152e97) The Remote bootstrap uses the prebuilt Linux Egin binary.
 - [x] P5.3 (a82b7eb) `answer` directive, alongside pause and resume, recorded as a researcher event.
   Check whether it affects the grant fingerprint.
-- [~] P5.4 A status/answer command on the login node, usable over plain SSH or Open
+- [x] P5.4 (871e1d1) A status/answer command on the login node, usable over plain SSH or Open
   OnDemand.
-- [ ] P5.5 Cluster sandbox policy: `run_experiment` is off on the cluster unless an
+- [~] P5.5 Cluster sandbox policy: `run_experiment` is off on the cluster unless an
   operator-configured Apptainer wrapper exists.
 - [ ] P5.7 Evolution worker isolation (found in P1.7 review): `_evolve` runs with
   `--state <store.root>` inside the operator wrapper, and model-generated programs run in

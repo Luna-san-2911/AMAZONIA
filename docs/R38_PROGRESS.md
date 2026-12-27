@@ -1135,3 +1135,18 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - The launch happens while the project lock is held.
   - Older Remotes are detected by matching refusal text.
   - The real R37 Remote test runs only with `AMAZONIA_R37_SOURCE`.
+
+## P5.4 login-node status and answer (871e1d1)
+
+- Change: new `amazonia remote-status` and `amazonia remote-answer` commands in remote_login.py. They work over plain SSH or the
+  Open OnDemand shell. An answer goes through the P5.3 path and is labelled with its channel.
+- Evidence: 32 tests. Full suite 1721 passed / 78 skipped; native 1048 passed. Binding-safe.
+- Review:
+  - Round 1 found one HIGH: same-uid job code could self-approve with `--yes` and stdin, and be recorded as the researcher.
+  - Round 1 also found three MEDIUMs: terminal-escape injection, `--state` skipping the revision check, and tracebacks.
+  - All four are fixed. Round 2 found no HIGH or MEDIUM.
+- Open:
+  - A job that deliberately clears the job variables and creates its own pty can still answer. This is documented as
+    defence in depth; the same uid can write the store anyway.
+  - The echoed answer is not passed through `safe()`.
+  - The real /dev/tty path has not run on Linux.
