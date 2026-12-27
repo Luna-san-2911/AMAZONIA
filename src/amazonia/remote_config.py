@@ -15,3 +15,8 @@ def config_for(store: Store) -> dict:
             or schema.get("installed_revision") != revision):
         raise Blocked("Unverified remote Git revision/state schema; migration required")
     return config
+
+
+def is_remote(store: Store) -> bool:
+    """A cluster Remote installation: its store holds host/config. Home stores never do."""
+    return store.get("host", "config") is not None

@@ -28,6 +28,7 @@ from .storage import Blocked, Store
 
 _INSTALLED = re.compile(r"[0-9a-f]{40}")
 JOB_VARIABLES = ("SLURM_JOB_ID", "AMAZONIA_IN_JOB")
+COMMANDS = ("remote-status", "remote-answer", "cluster-sandbox")
 
 
 def safe(text) -> str:
@@ -216,6 +217,8 @@ def add_parsers(sub) -> None:
                                 "at your terminal (never argv or stdin)")
     reply.add_argument("project")
     reply.add_argument("question")
+    from . import cluster_sandbox
+    cluster_sandbox.add_parsers(sub)
     for p in (show, reply):
         p.add_argument("--state", type=Path, default=None,
                        help="Remote state directory (default: <root>/state of this installation)")
@@ -230,6 +233,9 @@ def build_parser() -> argparse.ArgumentParser:
 def cli(args) -> int:
     try:
         store = Store(locate_state(args.state))
+        if args.command == "cluster-sandbox":
+            from . import cluster_sandbox
+            return cluster_sandbox.cli(args, store)
         if args.command == "remote-status":
             print(status_text(store, as_json=args.json))
             return 0

@@ -68,7 +68,7 @@ def check_worktree_evidence(store, key, root):
 
 
 def _check_staged_files(root):
-    from .managed_code import entries
+    from .workspace_paths import entries
     if git(root, "diff", "--name-only") or git(root, "ls-files", "--others", "--exclude-standard"):
         raise Blocked("Unstaged worktree changes; re-review before publication")
     included = {path.relative_to(root).as_posix() for path in entries(root)}

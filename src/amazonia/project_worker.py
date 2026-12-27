@@ -20,6 +20,7 @@ from .egin_runtime import EginSession, verified_binary
 from .managed_code import (approved_test, exploration_endpoint, offline_test, test_runtime_available,
                            verification_digest, verification_protection, worker_tools)
 from .git_worktrees import git, prepare_worktree, work_lock
+from .remote_config import is_remote
 from .storage import Blocked, Store, digest, ident, write_json
 from .telemetry import report_event
 from .worker_models import approved_default
@@ -136,7 +137,7 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
     if cursor.get("batch"):
         agent.cancelled = lambda: cancelled(store, cursor["batch"])
     agent.diagnostic = process
-    agent.local_session = store.get("host", "config") is None
+    agent.local_session = not is_remote(store)
     return agent
 
 

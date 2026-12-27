@@ -771,6 +771,83 @@ site/operator validations. Set `AMAZONIA_TEST_SANDBOX_SHA256` to the independent
 digest before using it. Without a configured wrapper, tests require the
 verified offline Docker runtime; there is no direct host fallback.
 
+## Cluster sandbox policy
+
+On a cluster Remote, `run_experiment` and model-chosen diagnostic commands are off by
+default. Approved tests there run only through the operator wrapper described below:
+never through Docker, and `AMAZONIA_TEST_SANDBOX` is ignored on a Remote.
+Local Home behaviour, the Docker sandbox and offline autonomy are unchanged.
+
+An operator enables experiments from their own login-node terminal (plain SSH or the
+Open OnDemand shell). Use the Remote's installed `amazonia`:
+
+    amazonia cluster-sandbox set --wrapper /usr/bin/apptainer \
+        --image /path/to/python.sif --image-sha256 <sha256 of the image>
+    amazonia cluster-sandbox show
+    amazonia cluster-sandbox clear
+
+- `--wrapper` is the absolute path of `apptainer` or `singularity`. It must be owned by
+  root. To accept a wrapper you own, add `--allow-user-wrapper`; this is recorded in the
+  setting and shown by `show`. This is common when Apptainer comes from a site
+  module or a user install rather than a root-owned system package.
+- `--image` is an absolute `.sif` path. `--image-sha256` is required.
+- `set` refuses inside a batch job (`SLURM_JOB_ID` or `AMAZONIA_IN_JOB` set). It needs a
+  controlling terminal and a typed `enable`. No Home action or Remote RPC can write the
+  setting.
+- `set` first runs an isolation probe through the wrapper. It refuses unless all of the
+  following hold:
+  - these are absent inside the container: the Remote state directory, its
+    installation root, the model key file and its directory, every authorized project
+    root, and each path given with `--probe-absent PATH`;
+  - `$HOME` is absent, or is an empty directory (an Apptainer mount point);
+  - `/proc/net/dev` lists only `lo`.
+
+  `--probe-absent` is repeatable and is meant for other sensitive host paths, such as
+  a group share or a scratch directory with data. The paths are stored with the probe
+  result. The probe result is stored with the setting. Use time refuses without a passing probe
+  for the same wrapper, image digest and flags, so after any change to these, run
+  `set` again.
+
+Every experiment runs as
+`<wrapper> exec --containall --cleanenv --no-home --no-mount bind-paths,hostfs,cwd --writable-tmpfs --net --network none --bind <tmp copy>:/workspace --pwd /workspace <tmp image copy> <argv>`
+with only `PATH`, `LANG` and `HOME` set. Before each run, AMAZONIA checks the wrapper,
+the image and every ancestor directory:
+
+- each is a regular file or directory, not a symlink, and resolves to itself;
+- none is group- or world-writable. The one exception is a root-owned sticky directory
+  such as `/tmp`, where other users can add entries but cannot rename or remove ours.
+
+AMAZONIA keeps one verified copy of the image per sha256 in `<state>/sandbox-images`
+(mode 0700). It re-hashes that copy before every run and runs only that copy. A missing
+or damaged copy is rebuilt from the source image, but only if the source still matches
+the pin. When free space there is below the image size, AMAZONIA refuses before copying.
+
+Recovery:
+
+- "off on this cluster Remote": no setting exists; run `set`.
+- "no passing isolation probe": the wrapper, the image digest or AMAZONIA's flags
+  changed; run `set` again.
+- "group- or world-writable", "symlink", "not owned by root": fix the file or its
+  directories, or choose a different install path. For a wrapper you own, use
+  `--allow-user-wrapper`.
+- "sha256 does not match": the image changed. Verify the new image and run `set` with
+  its digest.
+- Probe failure that lists a visible path or a network interface other than `lo`: the
+  site's Apptainer configuration overrides these flags, for example through
+  `bind path` entries or by disallowing `--network none` for users. Ask the site
+  administrators; do not weaken the probe.
+- "bytes free": free space in the Remote state's file system, or clear stale copies in
+  `<state>/sandbox-images`.
+- "':' or ','" in the temporary path: set `TMPDIR` to a plain path.
+
+This is not a boundary against the installation's own uid. Any process running as that
+user, a job included, can edit the Remote store directly. The checks make a stale or
+tampered setting fail closed; they do not stop a same-uid writer.
+
+HiPerGator assumptions are still open (P5.6): which Apptainer build and site bind paths
+apply, whether `--network none` is permitted for users, and whether the state and key
+file live under `$HOME` or `/blue`. Nothing here has run on a real cluster yet.
+
 ## R24 release recovery
 
 Use a full checkout with the agents, test and build dependencies. Set

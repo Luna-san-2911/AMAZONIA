@@ -9,10 +9,12 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from .cluster_sandbox import ClusterSandbox, cluster_endpoint, configured
 from .process import clean_environment, run
+from .remote_config import is_remote
 from .storage import Blocked
 from .workspace_tools import MAX_FILE, MAX_INSPECT_FILE, MAX_TOOL_TEXT, tool_call, worker_tools
-from .workspace_paths import (MAX_FILES, MAX_SNAPSHOT, allowed_name, entries, verification_digest,
+from .workspace_paths import (MAX_FILES, allowed_name, copy_snapshot, verification_digest,
                               verification_protection, verify_path_list, workspace_path)
 
 TEST_TAG = "amazonia-managed-tests:python312-v1"
@@ -42,6 +44,8 @@ def docker_available(endpoint=None):
 
 def exploration_endpoint(store):
     """Exploratory commands need a verified local Docker sandbox."""
+    if is_remote(store):
+        return cluster_endpoint(store)  # never Docker on a cluster Remote (P5.5)
     rec = store.get("runtime", "test_image", {})
     if not rec.get("smoke_passed") or not re.fullmatch(r"sha256:[a-f0-9]{64}", rec.get("id", "")):
         return None
@@ -96,6 +100,8 @@ def offline_test(store, root, argv, *, timeout, limit=1_000_000, image_id=None, 
         raise ValueError("Approved test must be an argv array")
     if not 1 <= timeout <= 3600:
         raise ValueError("Invalid test timeout")
+    if isinstance(endpoint, ClusterSandbox):  # an operator Apptainer wrapper on a cluster Remote
+        return endpoint.run_isolated(root, argv, timeout=timeout, limit=limit, interactive=interactive)
     rec = store.get("runtime", "test_image", {})
     image = image_id or (rec.get("id", "") if rec.get("smoke_passed") else "")
     available = docker_available(endpoint) if endpoint else docker_available()
@@ -107,17 +113,7 @@ def offline_test(store, root, argv, *, timeout, limit=1_000_000, image_id=None, 
     environment = _docker_environment(endpoint)
     name = "amazonia-test-" + uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="amazonia-offline-") as tmp:
-        snapshot = Path(tmp) / "workspace"
-        snapshot.mkdir()
-        total = 0
-        for source in entries(root):
-            size = source.stat().st_size
-            total += size
-            if total > MAX_SNAPSHOT:
-                raise Blocked("Managed test snapshot exceeds size limit; approve a specialized sandbox")
-            dest = snapshot / source.relative_to(root)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, dest)
+        snapshot = copy_snapshot(root, Path(tmp) / "workspace")
         # Docker Desktop presents Linux permissions independently of Windows
         # ACLs. Linux uses the invoking UID to avoid root-owned artifacts.
         uid = f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "1000:1000"
@@ -151,6 +147,8 @@ def offline_test(store, root, argv, *, timeout, limit=1_000_000, image_id=None, 
 def test_runtime_available(store):
     """Only a verified Docker image or explicitly pinned operator wrapper."""
     from .sandbox import configured_wrapper
+    if is_remote(store):  # only the operator wrapper on a cluster Remote: no Docker, no env wrapper
+        return configured(store)
     if configured_wrapper():
         return True
     return bool(store.get("runtime", "test_image", {}).get("smoke_passed")
@@ -160,6 +158,8 @@ def test_runtime_available(store):
 def approved_test(store, root, argv, *, timeout, limit=1_000_000):
     """Run approved test argv; never run generated commands on the host."""
     from .sandbox import configured_wrapper
+    if is_remote(store):  # only the operator wrapper on a cluster Remote: no Docker, no env wrapper
+        return cluster_endpoint(store).run_isolated(root, argv, timeout=timeout, limit=limit)
     wrapper = configured_wrapper()
     if wrapper:
         return run([str(wrapper), str(root), *argv], cwd=root, env=clean_environment(),

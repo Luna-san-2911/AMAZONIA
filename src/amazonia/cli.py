@@ -149,7 +149,7 @@ def read_request():
 
 
 def _internal_command(args):
-    if args.command in {"remote-status", "remote-answer"}:
+    if args.command in remote_login.COMMANDS:
         return remote_login.cli(args)
     from .remote import configure, config_for, dispatch, run_controller
     store = Store(args.state)
