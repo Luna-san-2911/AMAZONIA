@@ -10,15 +10,20 @@ from .storage import Blocked
 from .tool_errors import ToolError
 
 
+_BARE_YES = {"y", "yes", "approve", "proceed"}
+
+
 def _review_input(user, home, session, agent, actions, terminal):
     """Handle a review decision; return False when the input is not one."""
     from .presentation import exact_parameters
     pending = actions.pending(session)
     selection = None
     own = [rec for rec in pending if not rec.get("archived_chat")]
-    if user.lower() in {"yes", "approve", "proceed"} and len(pending) == 1 and own:
+    # F3.4: a bare "y" too (dogfood r39-coder sent it to the model three times). The exact
+    # record is still shown and needs the [y/N] below.
+    if user.lower() in _BARE_YES and len(pending) == 1 and own:
         selection = pending[0]["id"]
-    elif user.lower() in {"yes", "approve", "proceed"} and pending and not own:
+    elif user.lower() in _BARE_YES and pending and not own:
         # A proposal from an archived chat under this name is never taken by a bare yes.
         terminal.line(f"The pending proposal is from archived chat {pending[0]['archived_chat']}; "
                       "review it with details <id> and approve it with approve <id>.", style="yellow")

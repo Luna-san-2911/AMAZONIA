@@ -1,6 +1,7 @@
 """F2.2 security review: execution-time conditions for auto-running under a class grant.
 
 Each check fails closed: any doubt, missing value or error means "ask the owner".
+- visual_review (F3.4): only a stored loopback Ollama model; NaviGator would send the image away.
 - code_task, investigate_code: every model route the run could use is free and local
   (the covered_routes.free_route rule: loopback Ollama, no cloud tag) or the NaviGator BYOK route,
   the owner's authorized free route. Any other provider might be paid, so it asks.
@@ -47,17 +48,23 @@ def _free(selection) -> bool:
 
 
 def free_model_route(home, store, parameters) -> bool:
-    """True only when every route the worker could use is free (see module doc)."""
+    """True only when the model the proposal fixed is free (see module doc).
+
+    F3.4: only the model stored in the prepared contract counts (Actions.propose resolves it
+    for code_task; prepare_investigation and prepare_review for investigate_code and
+    visual_review); nothing is re-resolved here, so no stored model asks."""
     chosen = parameters.get("model") if isinstance(parameters, dict) else None
-    if chosen:
-        candidates = {chosen}
-    else:
-        from .onboarding import configured_model
-        try:
-            candidates = {getattr(home, "active_model", None), configured_model(store.root)} - {None, ""}
-        except Exception:  # noqa: BLE001 - unreadable configuration: ask
-            return False
-    return bool(candidates) and all(_free(c) for c in candidates)
+    return _free(chosen)
+
+
+def loopback_model_route(home, store, parameters) -> bool:
+    """F3.4 visual_review: the image leaves the machine on any remote route, free or not,
+    so only a stored loopback Ollama model auto-runs."""
+    chosen = parameters.get("model") if isinstance(parameters, dict) else None
+    try:
+        return isinstance(chosen, str) and _local(chosen)
+    except Exception:  # noqa: BLE001 - unparsable: ask
+        return False
 
 
 def offline_test_sandbox(home, store, parameters) -> bool:
@@ -185,6 +192,7 @@ CONDITIONS = {
     "code_task": free_model_route,
     "investigate_code": free_model_route,
     "test_worktree": offline_test_sandbox,
+    "visual_review": loopback_model_route,  # F3.4: the artifact stays on this machine
 }
 
 

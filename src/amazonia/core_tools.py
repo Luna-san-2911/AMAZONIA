@@ -100,7 +100,7 @@ def create_tools(home, actions, session):
         except (ValueError, KeyError, TypeError) as exc:  # missing or mistyped fields; other Blocked passes
             raise with_contract(exc, action) from None
         consume(home.store, session, action)
-        from .class_grants import auto_approve
+        from .class_grants import auto_approve, pending_note
         ran = auto_approve(actions, rec, session)
         if ran:
             kind = "local inspection" if ran.get("approved_under", {}).get("grant") == "local_inspection" \
@@ -108,7 +108,7 @@ def create_tools(home, actions, session):
             return {**ran, "fingerprint": rec["fingerprint"],
                     "message": f"Ran under the {kind} grant made in the terminal."}
         return {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
-                "message": "Proposed only. Wait for the terminal approval."}
+                "message": pending_note(actions, rec, session)}
 
     @replay_safe_read
     @presented
