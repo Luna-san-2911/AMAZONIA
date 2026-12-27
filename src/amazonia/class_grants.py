@@ -40,6 +40,12 @@ from .tool_errors import ToolError
 COLLECTION = "action_grants"
 DEFAULT_DAYS, MAX_DAYS = 30, 90
 NOT_YET: dict[str, str] = {}  # F2.3 lifted the egress-query refusal; kept for future deferrals
+def never_automatic() -> str:
+    """One line shared by /auto (EXPLAIN) and inspect_status overview."""
+    return ("Never automatic, even with a grant: floor classes (" + ", ".join(sorted(FLOOR))
+            + ") and " + ", ".join(sorted(NEVER_AUTO)) + ".")
+
+
 EXPLAIN = ["Full-auto runs proposals in the classes you grant without a y/N; the floor "
            "(cluster, cost, self-change, publish-credentials, local-exec) always asks.",
            "Grants are made only in your own terminal, never in chat:",
@@ -50,7 +56,7 @@ EXPLAIN = ["Full-auto runs proposals in the classes you grant without a y/N; the
            " query with `/` or accented letters needs a y/N, and a project folder named after a topic"
            " (e.g. cell-atlas) blocks searches on that topic; after"
            " a search, nothing more runs automatically until your next message.",
-           "Never automatic: " + ", ".join(sorted(NEVER_AUTO)) + ".",
+           never_automatic(),
            "  amazonia autonomy show  |  amazonia autonomy revoke --class <c>"]
 
 
@@ -245,3 +251,4 @@ def classes_of_any(text):
     """Revoke accepts any class name, floor included, so old or damaged grants can be removed."""
     names = sorted({part.strip() for part in (text or "").split(",") if part.strip()})
     return names or None
+
