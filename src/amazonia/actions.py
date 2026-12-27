@@ -13,6 +13,7 @@ from .task_runtime import advance, task_state
 from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
+from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
 from .models import Campaign, Resources
 from .remote_transport import Host
@@ -322,12 +323,12 @@ class Actions:
     def _finish(self, rec, *, fresh=False):
         key = rec["id"]
         ledger = None
+        taint_before_dispatch(self, rec, fresh)  # F2.3: outside the ledger, before any fetch
         try:
             with effect_ledger() as ledger:
                 result = self._dispatch(rec["action"], rec["parameters"])
         except Exception as exc:
-            # Only a fresh run can prove that nothing happened: a resumed one may
-            # follow effects of its earlier attempt.
+            # Only a fresh run can prove nothing happened: a resumed one may follow earlier effects.
             if fresh and no_effect(ledger, exc):
                 self._failed(rec, exc)
                 raise

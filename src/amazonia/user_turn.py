@@ -154,3 +154,60 @@ def take_auto_run(store, session):
 def has_turn(store, session) -> bool:
     """A user turn was recorded under this session name."""
     return bool(_row(store, session).get("turn"))
+
+
+
+TAINTS = "user_turn_taints"  # F2.3: own collection, so no user_turns read-modify-write drops it
+UNRESUMED = "taint unavailable; not resumed"
+
+
+def _turn(store, session):
+    turn = _row(store, session).get("turn", 0)
+    return turn if type(turn) is int else -1
+
+
+def taint_after_egress(store, session, action):
+    """F2.3: an egress-query action is about to fetch outside text; taint this user turn.
+
+    Stored as {"turn": n} under the session in TAINTS, written under the approvals lock.
+    It holds while n equals the current user turn, so the next user message
+    (record_user_turn increments the turn) clears it. Set only here, server-side.
+    """
+    from .action_effects import effect_class
+    if not session or effect_class(action) != "egress-query":
+        return
+    with store.transaction("approvals", wait=5):
+        store.put(TAINTS, ident(session), {"turn": _turn(store, session)})
+
+
+def tainted(store, session) -> bool:
+    """Fetched text arrived in this user turn. An unreadable or damaged mark counts as tainted."""
+    try:
+        mark = store.get(TAINTS, ident(session))
+    except Exception:  # noqa: BLE001 - fail closed
+        return True
+    if _turn(store, session) == -1:  # a damaged user_turns row: fail closed
+        return True
+    if mark is None:
+        return False
+    return (not isinstance(mark, dict) or type(mark.get("turn")) is not int
+            or mark["turn"] == _turn(store, session))
+
+
+def taint_before_dispatch(actions, rec, fresh):
+    """Actions._finish: taint before any fetch. If that fails nothing was fetched: a fresh run
+    fails terminally; a resumed one keeps its state and records why it did not continue."""
+    try:
+        taint_after_egress(actions.store, rec.get("session"), rec["action"])
+    except Exception as exc:
+        if fresh:
+            actions._failed(rec, exc)
+        else:
+            earlier = rec.get("error")
+            try:
+                with actions.store.transaction("approvals", wait=5):
+                    actions.store.put("proposals", rec["id"], {**rec, "error": UNRESUMED + (
+                        "; earlier: " + str(earlier)[:1500] if earlier else "")})
+            except Exception:  # noqa: BLE001 - keep the original exception
+                pass
+        raise  # the original exception

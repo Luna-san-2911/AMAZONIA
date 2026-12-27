@@ -13,9 +13,11 @@ A refusal there leaves the proposal pending with no `approved_under`: it waits f
   days, at most 90), the effect-table digest and a record digest. The digest detects damage
   or a hand edit; it is not a signature: the state directory is the trust boundary. A grant
   made under another effect table (action_effects.table_digest) is stale and not honoured.
-- Never auto-run: floor classes, unknown actions, action_effects.NEVER_AUTO and
-  `egress-query` (until F2.3 adds the query check), even from a hand-edited record.
-  grant_conditions adds execution-time checks (free model route, offline test sandbox).
+- Never auto-run: floor classes, unknown actions and action_effects.NEVER_AUTO, even from a
+  hand-edited record. grant_conditions adds execution-time checks (free model route, offline
+  test sandbox, and for `egress-query` (F2.3) a conservative check of every outgoing query).
+- F2.3 taint: once an egress-query action has run in a user turn (user_turn.tainted, its own record), nothing
+  auto-runs in that session until the next user message; proposals wait for a y/N.
 - `project-setup`: only register_project and register_remote_project can auto-run, and only
   after the F1.4 request gate at propose.
 - At most user_turn.AUTO_RUNS_PER_TURN auto-runs per user turn per session.
@@ -37,13 +39,17 @@ from .tool_errors import ToolError
 
 COLLECTION = "action_grants"
 DEFAULT_DAYS, MAX_DAYS = 30, 90
-NOT_YET = {"egress-query": "egress-query cannot be granted yet: F2.3 adds the query check "
-                           "(no project paths, sample IDs or unpublished text) first"}
+NOT_YET: dict[str, str] = {}  # F2.3 lifted the egress-query refusal; kept for future deferrals
 EXPLAIN = ["Full-auto runs proposals in the classes you grant without a y/N; the floor "
            "(cluster, cost, self-change, publish-credentials, local-exec) always asks.",
            "Grants are made only in your own terminal, never in chat:",
            "  amazonia autonomy grant --class read --session <id> [--days N]",
            "  amazonia autonomy grant --class read --all-sessions",
+           "egress-query runs a literature or repository search only if the query has no project"
+           " name, path, file name, sample ID, email or long code (at most 300 characters); a"
+           " query with `/` or accented letters needs a y/N, and a project folder named after a topic"
+           " (e.g. cell-atlas) blocks searches on that topic; after"
+           " a search, nothing more runs automatically until your next message.",
            "Never automatic: " + ", ".join(sorted(NEVER_AUTO)) + ".",
            "  amazonia autonomy show  |  amazonia autonomy revoke --class <c>"]
 
@@ -138,6 +144,9 @@ def stale(store, now=None) -> list[dict]:
 def find(store, action, session, parameters=None, home=None, now=None):
     """(grant label, digest) that approves `action` with `parameters` in `session` now, or None."""
     if not session or not isinstance(action, str) or action in NEVER_AUTO:
+        return None
+    from .user_turn import tainted
+    if tainted(store, session):  # F2.3: fetched text this turn; any doubt asks
         return None
     if action == "inspect_local":
         try:  # looked up on the module at call time, so tests may replace it

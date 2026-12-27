@@ -184,14 +184,6 @@ def test_only_the_cli_reaches_the_grant_writer():
     assert callers == {"cli.py"}
 
 
-def test_egress_query_cannot_be_granted_yet(home):
-    with pytest.raises(GrantRefused, match="F2.3"):
-        grant(home.store, ["egress-query"], all_sessions=True)
-    with pytest.raises(GrantRefused, match="F2.3"):
-        grant(home.store, ["read", "egress-query"], all_sessions=True)
-    assert class_grants.active(home.store) == []
-
-
 @pytest.mark.parametrize("text", ["what does the clamp function do?", "save this file",
                                   "keep going", "note the error", "guarda el archivo"])
 def test_remember_without_a_user_request_is_refused(home, core_call, handlers, text):

@@ -45,6 +45,11 @@ NEVER_AUTO = {
     "register_input": "registers research input data on a Remote",
     "import_engine_evidence": "imports external evidence into project records",
     "import_entire_evidence": "imports external evidence into project records",
+    # F2.3: of the egress-query class only the two plain searches auto-run.
+    "research_dossier": "writes a vault note and project record from fetched abstracts, which "
+                        "later turns read; its scope and question are stored unchecked",
+    "investigate_dossier": "starts a model worker on the dossier (route may be paid or cloud) "
+                           "and records its findings",
 }
 
 
