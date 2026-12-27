@@ -216,7 +216,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   reviewer approval, before each merge.
 - [x] P6.2 (see the next commit) Write `docs/R38.md`: short release notes with measured results only.
   Update the README for modes and setup.
-- [ ] P6.3 Tag the release, build the wheel, publish the Egin binaries as release assets.
+- [x] P6.3 (tag v0.1.0a1-r38 on 3fb14e0; pins in this PR) Tag the release, build the wheel, publish the Egin binaries as release assets.
 - [ ] P6.4 Upgrade the owner's local Home:
   - back up `~/.amazonia` first
   - run `amazonia install` and `amazonia setup`
