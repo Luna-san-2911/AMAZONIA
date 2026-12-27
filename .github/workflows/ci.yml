@@ -112,7 +112,7 @@ jobs:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
           AMAZONIA_R24_GATE: mock
         run: python -m pytest -q -rs tests/test_release_upgrade.py
-      - name: Verify a real PR 33 wheel upgrade and the simulated deployment
+      - name: Verify real PR 33 and R37 wheel upgrades and the simulated deployment
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
           AMAZONIA_UPGRADE_WHEELS: ${{ runner.temp }}/amazonia-upgrade
@@ -120,8 +120,11 @@ jobs:
           source="$RUNNER_TEMP/pr33"
           git worktree add --detach "$source" def6b7b511e1f3c1280301c17c5b7a88088c0b5b
           python -m build --wheel --outdir "$AMAZONIA_UPGRADE_WHEELS/old" "$source"
+          r37="$RUNNER_TEMP/r37"
+          git worktree add --detach "$r37" 61a2ebff9c5198ab0cd6c97acc2d3384f132a2c9
+          python -m build --wheel --outdir "$AMAZONIA_UPGRADE_WHEELS/r37" "$r37"
           python -m build --wheel --outdir "$AMAZONIA_UPGRADE_WHEELS/new"
-          python -m pytest -q -rs tests/test_upgrade.py tests/test_deployment_lifecycle.py
+          python -m pytest -q -rs tests/test_upgrade.py tests/test_upgrade_r37.py tests/test_deployment_lifecycle.py
       - name: Evolution integration in the installed isolated environment
         run: |
           amazonia install --with-evolution --state "$RUNNER_TEMP/amazonia-home"

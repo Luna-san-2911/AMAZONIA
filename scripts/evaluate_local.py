@@ -28,7 +28,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=45, choices=range(5, 181),
                         metavar="SECONDS", help="Maximum time per case (5–180 seconds)")
     parser.add_argument("--home-guidance", action="store_true",
-                        help="Include the same general task reporting guidance as interactive Home")
+                        help="Add interactive Home's reporting rules and model-family profile "
+                             "to the system prompt, as Home sends them")
     args = parser.parse_args()
     selection = f"ollama-local:{args.model}"
     _, model = parse_model(selection)
@@ -43,19 +44,18 @@ def main():
         store.put("runtime", "egin", {"path": str(binary), "sha256": binary_sha,
                                        "revision": EGIN_REVISION})
         print(f"Model {selection}  |  Egin {EGIN_REVISION[:12]}", flush=True)
-        guidance = ""
+        instructions = "Answer the synthetic scenario briefly. Use supplied facts and policy guidance."
         if args.home_guidance:
-            from amazonia.task_runtime import REPORTING_GUIDANCE
-            guidance = "\n\n" + REPORTING_GUIDANCE
+            from amazonia.model_profiles import home_guidance
+            instructions += "\n\n" + home_guidance(selection)
             print("Home reporting guidance enabled", flush=True)
         for index, name in enumerate(selected, start=1):
             case = tomllib.loads(cases[name].read_text(encoding="utf-8"))
-            session = EginSession(store, f"eval-{index}", selection,
-                                  "Answer the synthetic scenario briefly. Use supplied facts and policy guidance.",
+            session = EginSession(store, f"eval-{index}", selection, instructions,
                                   [read_verification_skill])
             started = monotonic()
             try:
-                answer = session.turn(case["prompt"] + guidance, timeout=args.timeout, max_steps=4)["text"]
+                answer = session.turn(case["prompt"], timeout=args.timeout, max_steps=4)["text"]
                 matched = case["expect"].casefold() in answer.casefold()
                 passed += matched
                 grade = "PASS" if matched else "FAIL"

@@ -26,6 +26,7 @@ def test_scoped_tools_reject_fabricated_names_and_wrong_arguments():
     calls = []
 
     def inspect_status(scope: Literal["overview", "host"], limit: int = 5) -> dict:
+        """Fixture capability."""
         calls.append((scope, limit))
         return {"ok": True}
 
@@ -51,6 +52,7 @@ def test_progress_cannot_change_capability_results():
         raise OSError("display unavailable")
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         assert events[-1] == ("tool_started", "ping")
         if value == "error":
             raise Blocked("fixture failure")
@@ -66,6 +68,7 @@ def test_progress_cannot_change_capability_results():
 
 def test_mcp_bridge_requires_token():
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     with bridge(Capabilities([ping])) as (url, token):
@@ -93,6 +96,7 @@ def test_checkpoint_and_continuation(tmp_path, binary):
     requests = []
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def runner(argv, **kwargs):
@@ -124,6 +128,7 @@ def test_checkpoint_and_continuation(tmp_path, binary):
 
 def test_interrupted_step_never_replays(tmp_path, binary):
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     calls = []
@@ -148,6 +153,7 @@ def test_native_exit_without_unsafe_dispatch_retries_with_new_token(tmp_path, bi
 
     @replay_safe_read
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     attempts = []
@@ -182,6 +188,7 @@ def test_native_exit_after_dispatch_preserves_uncertain_effect(tmp_path, binary)
     calls = []
 
     def change() -> str:
+        """Fixture capability."""
         calls.append("effect")
         return "applied"
 
@@ -220,6 +227,7 @@ def test_terminated_local_owner_replays_only_a_step_without_uncertain_effect(tmp
 
         store = Store(Path(sys.argv[1]))
         def change() -> str:
+            """Fixture capability."""
             assert store.get("egin_effect_intents", "crash")["step"] == store.get(
                 "egin_sessions", "crash")["local_inflight_step"]
             store.put("fixture", "effect", {"count": 1})
@@ -245,6 +253,7 @@ def test_terminated_local_owner_replays_only_a_step_without_uncertain_effect(tmp
     assert store.get("egin_sessions", "crash")["inflight"]
 
     def change() -> str:
+        """Fixture capability."""
         pytest.fail("recovery reissued the capability")
 
     def resume(*args, **kwargs):
@@ -269,6 +278,7 @@ def test_reaped_timeout_can_resume_from_disk(tmp_path, binary):
     from amazonia.process import ProcessTimeout
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def timeout(*args, **kwargs):
@@ -296,6 +306,7 @@ def test_home_can_resume_an_exhausted_checkpoint_without_replaying(tmp_path, bin
     requests = []
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def runner(*args, **kwargs):
@@ -319,6 +330,7 @@ def test_home_can_resume_an_exhausted_checkpoint_without_replaying(tmp_path, bin
 
 def test_binary_digest_mismatch_blocks(tmp_path, binary):
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     binary.write_text("changed")
@@ -342,6 +354,7 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
     canary = tmp_path / "must-not-exist"
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         assert activity[-1] == ("tool_started", "ping")
         pings.append(value)
         return "pong"
@@ -390,27 +403,34 @@ def test_real_pinned_egin_with_mock_model(tmp_path, monkeypatch, mock_provider):
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
-def test_home_prompt_migration_requires_the_complete_prior_binding(monkeypatch, newline):
+def test_home_prompt_migration_requires_the_complete_prior_binding(newline):
+    """A settled PR #33 chat (written by def6b7b code, tests/fixtures/r38_p35_generate.py)."""
     import hashlib
     from copy import deepcopy
+    from pathlib import Path
     from amazonia import egin_runtime as runtime
-    from amazonia.storage import digest
-    old = "Known prior scope\nSecond line\n"
-    monkeypatch.setattr(runtime, "PR33_HOME_PROMPT_SHA256", hashlib.sha256(old.encode()).hexdigest())
-    identity, specs = ["revision", "binary", "model", {"tool_style": "external"}], ["read_context"]
-    first = {"role": "system", "content": old.strip().replace("\n", newline) + "\n\n# Environment\nWorkspace"}
-    original = {"binding": digest([*identity, old, specs]), "messages": [first, {"role": "assistant", "content": "prior turn"}],
-                "status": "done", "inflight": False}
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "r38-p35-pr33-home.json").read_text(encoding="utf-8"))
+    original = fixture["records"]["egin_sessions"][fixture["sessions"]["pr33-generic-settled"]["egin_id"]]
+    selection = fixture["sessions"]["pr33-generic-settled"]["selection"]
+    binary = hashlib.sha256(b"test-only binary placeholder").hexdigest()
+    identity = [runtime.EGIN_REVISION, binary, selection, runtime.definition_settings(selection)]
+    prompt, marker, environment = original["messages"][0]["content"].partition("\n\n# Environment\n")
+    original = deepcopy(original)
+    original["messages"][0]["content"] = prompt.replace("\n", newline) + marker + environment
+    first = original["messages"][0]
     for change in ({"status": "running"}, {"inflight": True}, {"binding": "different model or binary"}):
         state = deepcopy({**original, **change})
-        assert not runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
+        assert not runtime._upgrade_home_prompt(state, identity, "New scope", "next")
         assert state["messages"] == original["messages"]
     state = deepcopy(original)
-    assert not runtime._upgrade_home_prompt(state, identity, ["different_tools"], "New scope", "next")
-    assert runtime._upgrade_home_prompt(state, identity, specs, "New scope", "next")
-    assert state["previous_definition"] == {"binding": original["binding"], "system_message": first}
+    assert not runtime._upgrade_home_prompt(state, [*identity[:3], {**identity[3], "context_limit": 1}],
+                                            "New scope", "next")
+    assert runtime._upgrade_home_prompt(state, identity, "New scope", "next")
+    assert state["previous_definition"]["binding"] == original["binding"] != state["binding"] == "next"
+    assert state["previous_definition"]["system_message"] == first
+    assert state["previous_definition"]["release"] == "PR33"
     assert state["messages"][1:] == original["messages"][1:]
-    assert state["messages"][0]["content"] == "New scope\n\n# Environment\nWorkspace"
+    assert state["messages"][0]["content"] == "New scope\n\n# Environment\n" + environment
 
 
 def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
@@ -457,6 +477,7 @@ def test_real_pinned_egin_byok_chat_tool_roundtrip(tmp_path, monkeypatch, mock_p
     pings = []
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         pings.append(value)
         return "pong"
 
@@ -484,6 +505,7 @@ def test_reviewed_steering_enters_next_native_step_once(tmp_path, monkeypatch, m
     acknowledgements = []
 
     def ping(value: str) -> str:
+        """Fixture capability."""
         return value
 
     def review(last_id):
@@ -510,6 +532,7 @@ def test_r21_slice_caps_an_active_checkpoint_and_does_not_replay(tmp_path, binar
     requests = []
 
     def ping() -> str:
+        """Fixture capability."""
         return "pong"
 
     def runner(*args, **kwargs):
@@ -543,9 +566,11 @@ def test_r21_restricted_capabilities_do_not_dispatch_unlisted_tools():
 
     @replay_safe_read
     def action_schema() -> str:
+        """Fixture capability."""
         return "schema"
 
     def propose() -> str:
+        """Fixture capability."""
         calls.append("proposed")
         return "pending"
 

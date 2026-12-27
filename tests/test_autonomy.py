@@ -9,7 +9,7 @@ from amazonia import project_worker as worker
 from amazonia.budgets import coding_budget
 from amazonia.process import Result
 from amazonia.skills import AGENT
-from amazonia.storage import Blocked, Store, digest
+from amazonia.storage import Blocked, Store
 from test_code_preflight import mock_worker, run
 
 
@@ -85,32 +85,24 @@ def test_supervised_worker_keeps_spending_rounds_on_repeated_failure(tmp_path, m
     assert [c[0] for c in calls].count("test") == 3
 
 
-@pytest.mark.parametrize("newline", ["\n", "\r\n"])
-def test_r36_home_chat_migrates_to_r37_prompt(newline):
-    r36 = ("You are AMAZONIA, the R36 prompt.\nSecond paragraph.")
-    identity, specs = ["revision", "binary", "model", {"tool_style": "external"}], ["read_context"]
-    original = {"binding": digest([*identity, r36, specs]), "status": "done", "inflight": False,
-                "messages": [{"role": "system",
-                              "content": r36.replace("\n", newline) + "\n\n# Environment\nWorkspace"},
-                             {"role": "assistant", "content": "prior turn"}]}
+@pytest.mark.parametrize("outcome", ["settled", "paused", "inflight"])
+def test_r36_home_chat_migrates_to_the_current_prompt(outcome):
+    """R36 chats written by 746ccda code (tests/fixtures/r38_p35_generate.py); never in flight."""
+    import json
+    from pathlib import Path
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "r38-p35-r36-home.json").read_text(encoding="utf-8"))
+    session = fixture["sessions"]["r36-generic-" + outcome]
+    original = fixture["records"]["egin_sessions"][session["egin_id"]]
+    binary = hashlib.sha256(b"test-only binary placeholder").hexdigest()
+    identity = [runtime.EGIN_REVISION, binary, session["selection"], runtime.definition_settings(session["selection"])]
     state = deepcopy(original)
-    saved = runtime.R36_HOME_PROMPT_SHA256
-    try:
-        runtime.R36_HOME_PROMPT_SHA256 = hashlib.sha256((r36 + "\n").encode()).hexdigest()
-        assert runtime._upgrade_home_prompt(state, identity, specs, "R37 prompt", "next")
-    finally:
-        runtime.R36_HOME_PROMPT_SHA256 = saved
-    assert state["messages"][0]["content"] == "R37 prompt\n\n# Environment\nWorkspace"
+    assert runtime._upgrade_home_prompt(state, identity, "Current prompt", "next") == (outcome != "inflight")
+    if outcome == "inflight":
+        assert state == original
+        return
+    assert state["messages"][0]["content"] == "Current prompt\n\n# Environment\nWorking directory: /workspace. Commands and relative paths run there."
     assert state["messages"][1:] == original["messages"][1:]
-    assert not runtime._upgrade_home_prompt(deepcopy(original), identity, specs, "R37 prompt", "next")
-    paused = deepcopy({**original, "status": "running"})
-    inflight = deepcopy({**original, "status": "running", "inflight": True})
-    runtime.R36_HOME_PROMPT_SHA256 = hashlib.sha256((r36 + "\n").encode()).hexdigest()
-    try:
-        assert runtime._upgrade_home_prompt(paused, identity, specs, "R37 prompt", "next")
-        assert not runtime._upgrade_home_prompt(inflight, identity, specs, "R37 prompt", "next")
-    finally:
-        runtime.R36_HOME_PROMPT_SHA256 = saved
+    assert state["previous_definition"]["release"] == "R36"
 
 
 def test_shipped_prompt_requires_verification_and_honesty():

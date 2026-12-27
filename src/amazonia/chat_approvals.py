@@ -9,13 +9,19 @@ from .chat_display import _acknowledge_behavior, _display_proposals, _display_tu
 from .storage import Blocked
 
 
-def _review_input(user, home, session, agent, actions, terminal, *, guidance):
+def _review_input(user, home, session, agent, actions, terminal):
     """Handle a review decision; return False when the input is not one."""
     from .presentation import exact_parameters
     pending = actions.pending(session)
     selection = None
-    if user.lower() in {"yes", "approve", "proceed"} and len(pending) == 1:
+    own = [rec for rec in pending if not rec.get("archived_chat")]
+    if user.lower() in {"yes", "approve", "proceed"} and len(pending) == 1 and own:
         selection = pending[0]["id"]
+    elif user.lower() in {"yes", "approve", "proceed"} and pending and not own:
+        # A proposal from an archived chat under this name is never taken by a bare yes.
+        terminal.line(f"The pending proposal is from archived chat {pending[0]['archived_chat']}; "
+                      "review it with details <id> and approve it with approve <id>.", style="yellow")
+        return True
     elif user.startswith("approve "):
         selection = user.split(maxsplit=1)[1]
     elif user.startswith("reject "):
@@ -33,15 +39,17 @@ def _review_input(user, home, session, agent, actions, terminal, *, guidance):
         return True
     if not selection:
         return False
-    _approve(selection, home, session, agent, actions, terminal, guidance=guidance)
+    _approve(selection, home, session, agent, actions, terminal)
     return True
 
 
-def _approve(selection, home, session, agent, actions, terminal, *, guidance):
+def _approve(selection, home, session, agent, actions, terminal):
     from .presentation import describe, trusted_qc_review
+    from .session_registry import predecessor_proposals
     rec = actions.get(selection, session)
     if rec["status"] != "pending":
         raise Blocked("This proposal is no longer pending. Use /work " + selection + " to review it.")
+    archived_chat = predecessor_proposals(home.store, session).get(rec["id"])
     # Always present the exact record again. The model cannot
     # simulate this input or call execute() from a tool.
     terminal.line("Review requested action", style="bold yellow")
@@ -49,11 +57,18 @@ def _approve(selection, home, session, agent, actions, terminal, *, guidance):
     if rec["action"] == "accept_campaign":
         terminal.line(trusted_qc_review(home, rec))
     terminal.line("Exact approval fingerprint: " + rec["fingerprint"])
+    if archived_chat:
+        terminal.line(f"From archived chat {archived_chat}, not proposed in this chat.", style="yellow")
     if input(f"Authorize {rec['action']} ({selection})? [y/N] ").strip().lower() != "y":
         print("Not executed.")
         return
     follow_up = _execute(rec, selection, session, actions, terminal)
-    _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal, guidance=guidance)
+    if archived_chat:
+        # This chat's model did not propose it: the receipt is shown, no model turn follows.
+        terminal.line(f"No model follow-up: the proposal is from archived chat {archived_chat}. "
+                      f"/work {selection} shows its receipt.", style="dim")
+        return
+    _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal)
 
 
 def _execute(rec, selection, session, actions, terminal):
@@ -96,7 +111,7 @@ def _execute(rec, selection, session, actions, terminal):
             "If the result provides a reusable verified lesson, inspect learning evidence.")
 
 
-def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal, *, guidance):
+def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal):
     # The immutable action receipt is saved before any continuation.
     # Result data cannot authorize a further action.
     from .project_memory import action_scope
@@ -108,11 +123,19 @@ def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal, *, 
     agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
     agent.context_project = project or agent.legacy_focus
     agent.user_request = follow_up
-    with terminal.activity("Preparing the action follow-up") as progress:
-        outcome = agent.turn(
-            follow_up + "\n\n" + guidance
-            + ("\n\n<reviewed-behavior-reference>\n" + learned +
-               "\n</reviewed-behavior-reference>" if learned else ""),
-            progress=progress)
+    # The approved action ran before this turn: its receipt is the turn's first execution
+    # outcome, so a reply after a failed action is flagged like one after a failed run.
+    from .task_runtime import execution_failed
+    failed = execution_failed(actions.receipt(rec["id"], session))
+    agent.prior_execution = None if failed is None else {"tool": rec["action"], "failed": failed}
+    try:
+        with terminal.activity("Preparing the action follow-up") as progress:
+            outcome = agent.turn(
+                follow_up
+                + ("\n\n<reviewed-behavior-reference>\n" + learned +
+                   "\n</reviewed-behavior-reference>" if learned else ""),
+                progress=progress)
+    finally:
+        agent.prior_execution = None
     _acknowledge_behavior(home, session, learning_receipt)
     _display_turn(home, session, outcome, None, actions, terminal)

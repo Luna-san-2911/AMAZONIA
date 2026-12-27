@@ -7,7 +7,6 @@ The caller owns authorization, callback scope, scientific QC, and promotion.
 from __future__ import annotations
 
 from contextlib import ExitStack
-import hashlib
 import hmac
 import json
 import os
@@ -28,19 +27,27 @@ from .telemetry import report_event
 from .skill_assets import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
+from .route_context import OUTPUT_PIN, session_settings
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
+from .model_profiles import home_prompt, short_turn_note
+from .home_migration import upgrade as _upgrade_home_prompt
+# Re-exported: the previous Home prompt digests live in home_migration's table.
+from .home_migration import PR33_HOME_PROMPT_SHA256, R36_HOME_PROMPT_SHA256, R37_HOME_PROMPT_SHA256  # noqa: F401
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
-PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
-R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
+UNMIGRATABLE = ("Egin session binding changed; reconcile with the pinned version or start a new session. "
+                "amazonia sessions shows why; amazonia sessions --archive <session> keeps the old "
+                "checkpoint and frees the name")
+
+
+class DefinitionChanged(Blocked):
+    """The checkpoint was saved under another definition and cannot migrate; nothing ran."""
 
 
 def _turn_guidance(selection, steps):
-    if parse_model(selection)[1] != "nemotron-3-super-120b-a12b":
-        return ""
-    text = AGENT.joinpath("bounded_turn.md").read_text(encoding="utf-8").strip()
-    return text if steps <= 3 else text.splitlines()[0]
+    """Per-turn Home text: only the short-turn note of a family profile; see model_profiles."""
+    return short_turn_note(selection, steps)
 
 
 def endpoint_url(selection):
@@ -54,13 +61,24 @@ def endpoint_url(selection):
 
 
 def model_settings(selection):
-    """Return non-secret settings and a separate process-only credential map."""
-    provider, model = parse_model(selection)
-    from .providers import byok_route, credential_name, credential_scope
+    """Return non-secret settings and a separate process-only credential map.
+
+    The shipped context ceiling and no max_tokens apply here; EginSession.turn applies the
+    checkpoint's pinned ceiling and output cap (route_context), so callers without a
+    checkpoint keep 32,768 and no cap."""
+    provider, _ = parse_model(selection)
+    from .providers import credential_name, credential_scope
     scope = credential_scope(selection)
     credential = "ollama-local" if provider == "ollama-local" else read_credential(scope)
     if not credential:
         raise Blocked("Configure " + credential_name(scope) + " with amazonia setup")
+    return definition_settings(selection), {"AMAZONIA_EGIN_MODEL_KEY": credential}
+
+
+def definition_settings(selection):
+    """The non-secret settings of model_settings, without reading any credential."""
+    provider, model = parse_model(selection)
+    from .providers import byok_route
     settings = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
     if settings.get("tool_style") != "external":
         raise Blocked("AMAZONIA requires Egin external-tools-only mode")
@@ -73,7 +91,7 @@ def model_settings(selection):
     else:
         settings.update(model=model, provider="anthropic" if provider == "anthropic" else "openai",
                         base_url=endpoint_url(selection))
-    return settings, {"AMAZONIA_EGIN_MODEL_KEY": credential}
+    return settings
 
 
 def verified_binary(store=None):
@@ -111,26 +129,6 @@ class TurnBudgetExhausted(Blocked):
     """A committed running turn has exhausted its bounded step or time budget."""
 
 
-def _upgrade_home_prompt(state, identity, specs, instructions, binding):
-    """Migrate a verified prior Home prompt: settled PR #33, or settled/paused R36; never in-flight."""
-    if state.get("status") not in ("done", "running") or state.get("inflight") or not state.get("messages"):
-        return False
-    first = state["messages"][0]
-    if first.get("role") != "system" or not isinstance(first.get("content"), str):
-        return False
-    prompt, separator, environment = first["content"].partition("\n\n# Environment\n")
-    old = prompt.replace("\r\n", "\n") + "\n"
-    known = {R36_HOME_PROMPT_SHA256} | ({PR33_HOME_PROMPT_SHA256} if state["status"] == "done" else set())
-    if (not separator or hashlib.sha256(old.encode()).hexdigest() not in known
-            or state.get("binding") not in (digest([*identity, old, specs]),
-                                            digest([*identity, old.rstrip("\n"), specs]))):
-        return False
-    state["previous_definition"] = {"binding": state["binding"], "system_message": first}
-    state["messages"][0] = {**first, "content": instructions + separator + environment}
-    state["binding"] = binding
-    return True
-
-
 class EginSession:
     """One durable reasoning session, with an exclusive owner and bounded turns.
 
@@ -144,7 +142,9 @@ class EginSession:
         self.selection = selection
         self.home_chat = not instructions.strip()
         base = AGENT.joinpath("instructions.md").read_text(encoding="utf-8").strip()
-        self.instructions = base + ("\n\n" + instructions.strip() if instructions.strip() else "")
+        # Home guidance is chosen by model family and sent once, in the system prompt. Other
+        # sessions (workers, investigations, probes, benchmarks) bring their own instructions.
+        self.instructions = home_prompt(base, selection) if self.home_chat else base + "\n\n" + instructions.strip()
         self.functions, self.runner = tuple(functions), runner
         self.local_session = local_session
         self.review_steering = review_steering
@@ -190,18 +190,28 @@ class EginSession:
                                            if getattr(fn, "replay_safe_read", False)}
                             if resume_slice else None)
         caps.receipt = self._tool_receipt
-        window = limits(self.store, self.selection, settings, caps.specs)
-        identity = [EGIN_REVISION, binary_sha, self.selection, settings]
-        binding = digest([*identity, self.instructions, caps.specs])
         with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
+            # The context ceiling and output cap are pinned per checkpoint; see route_context.
+            settings, pins = session_settings(self.store, self.selection, state, settings)
+            window = limits(self.store, self.selection, settings, caps.specs)
+            identity = [EGIN_REVISION, binary_sha, self.selection, settings]
+            binding = digest([*identity, self.instructions, caps.specs])
             if state is None:
-                state = new_checkpoint(binding)
+                state = {**new_checkpoint(binding), **pins}
             if state.get("binding") != binding:
-                if not self.home_chat or not _upgrade_home_prompt(
-                        state, identity, caps.specs, self.instructions, binding):
-                    raise Blocked("Egin session binding changed; reconcile with the pinned version "
-                                  "or start a new session")
+                # A known previous Home definition migrates (home_migration); nothing else does.
+                if not self.home_chat:
+                    raise DefinitionChanged("Egin session binding changed; reconcile with the pinned version "
+                                            "or start a new session")
+                try:
+                    migrated = _upgrade_home_prompt(state, identity, self.instructions, binding)
+                except DefinitionChanged:
+                    raise
+                except Blocked as exc:  # packaged previous specs missing or changed: before any step
+                    raise DefinitionChanged(UNMIGRATABLE + " " + str(exc)) from None
+                if not migrated:
+                    raise DefinitionChanged(UNMIGRATABLE)
             if state.get("inflight"):
                 recover_local_step(self, state, resume_slice)
             baseline_stats = state.get("stats", {})
@@ -214,7 +224,8 @@ class EginSession:
                 message = start_turn(self, state, message, timeout=timeout, max_steps=max_steps,
                                      steering_id=steering_id,
                                      guidance=lambda: _turn_guidance(self.selection, max_steps))
-            log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments)
+            log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments,
+                          output_limit=state.get(OUTPUT_PIN))
             prepared = prepare_task(self, state, message, timeout=timeout, max_steps=max_steps, window=window,
                                     observe=log.context)
             caps.task = state["task"]

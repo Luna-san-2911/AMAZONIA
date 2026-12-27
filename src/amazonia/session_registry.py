@@ -41,11 +41,128 @@ def _exclusive_session(store: Store, session: str) -> Iterator[None]:
         yield
 
 
+# Archived Home chats (session_archive): an entry per archive round, and a marker per old
+# checkpoint ID. The checkpoint's own records stay in place under that ID.
+ARCHIVE = "archived_sessions"
+ARCHIVE_MARKERS = "archived_checkpoints"
+CHECKPOINT_RECORDS = ("egin_sessions", "egin_effect_intents", "egin_step_log")
+
+
+def marker(store: Store, checkpoint: str):
+    """The archive marker of a checkpoint ID, in any state, or None."""
+    found = store.get(ARCHIVE_MARKERS, ident(checkpoint))
+    return found if isinstance(found, dict) else None
+
+
+def unfinished(store: Store, session: str):
+    """The marker of this chat's archive or restore when it did not finish, else None."""
+    current = store.get("interactive_sessions", ident(session))
+    internal = current.get("egin_id") if isinstance(current, dict) else None
+    found = marker(store, internal) if isinstance(internal, str) else None
+    return found if found and found.get("state") in ("pending", "restoring") else None
+
+
+def refuse_unfinished(store: Store, session: str, *, required: bool = False) -> None:
+    """Blocked while an archive or restore of this chat is unfinished: nothing may change it.
+    With required, also when the chat has no interactive record (it was archived meanwhile)."""
+    if required and store.get("interactive_sessions", ident(session)) is None:
+        raise Blocked("Unknown conversation")
+    found = unfinished(store, session)
+    if found and found["state"] == "pending":
+        raise Blocked(f"The archive of session {session} did not finish; finish it with amazonia sessions "
+                      f"--archive {session} --yes")
+    if found:
+        raise Blocked(f"The restore of session {session} did not finish; run amazonia sessions --restore "
+                      f"{found['archive_id']} --yes again")
+
+
+def inbox_lock(store: Store, session: str):
+    """The Hub steering inbox lock of one chat (hub.queue_steering, take_steering, the archive)."""
+    return local_lock(store.root / "hub_inbox_locks" / (ident(session) + ".lock"),
+                      "The conversation inbox is busy")
+
+
+def archived_checkpoint(store: Store, session: str):
+    """The old checkpoint ID of the most recently archived chat with this name, or None."""
+    rows = [row for row in store.items(ARCHIVE) if isinstance(row, dict) and row.get("session") == session
+            and row.get("state") in ("pending", "complete")]
+    rows.sort(key=lambda row: row.get("archived_at") or 0)
+    return rows[-1].get("egin_checkpoint") if rows else None
+
+
+def _archived(store: Store, session: str) -> list:
+    """This name's archive entries whose chat is archived now (not restored), oldest first."""
+    current = store.get("interactive_sessions", ident(session))
+    own = current.get("egin_id") if isinstance(current, dict) else None
+    # The live chat's own entry (an archive or restore of it in progress) is not its predecessor.
+    rows = [row for row in store.items(ARCHIVE) if isinstance(row, dict) and row.get("session") == session
+            and row.get("state") in ("pending", "restoring", "complete") and row.get("egin_checkpoint") != own]
+    return sorted(rows, key=lambda row: (row.get("archived_at") or 0, row.get("round") or 0))
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def predecessor_proposals(store: Store, session: str, *, exclude: str = "") -> dict:
+    """{proposal ID: archive ID} for the proposals under this name that belong to an archived chat.
+
+    An archive entry links every proposal under the name that it found under the locks (exact,
+    no clocks). A proposal no entry links that was created before the current chat's record
+    belongs to the latest archived chat too: that catches one written after the archive and
+    before the new chat. A missing or non-numeric time is ambiguous and counts as archived, and
+    so does a clock that stepped back; the cost of a wrong tag is an explicit `approve <id>` and
+    no model follow-up, the cost of a missed one is a fresh model told it proposed it.
+    """
+    entries = [row for row in _archived(store, ident(session)) if row.get("archive_id") != exclude]
+    if not entries:
+        return {}
+    found = {key: entry["archive_id"] for entry in entries for key in entry.get("proposals") or []}
+    current = store.get("interactive_sessions", ident(session))
+    created = current.get("created_at") if isinstance(current, dict) else None
+    for row in store.items("proposals"):
+        if not isinstance(row, dict) or row.get("session") != session or row.get("id") in found:
+            continue
+        when = row.get("created_at")
+        if not (_number(created) and _number(when) and when > created):
+            found[row.get("id")] = entries[-1]["archive_id"]
+    return found
+
+
+def tag_proposals(store: Store, session: str, rows: list) -> list:
+    """The rows, each from an archived chat carrying `archived_chat` (its archive ID)."""
+    tags = predecessor_proposals(store, session) if rows else {}
+    return [{**row, "archived_chat": tags[row.get("id")]} if row.get("id") in tags else row for row in rows]
+
+
+def uncertain_predecessors(store: Store, session: str) -> list:
+    """Archive IDs of archived chats under this name whose last step may have had an effect."""
+    return [row["archive_id"] for row in _archived(store, ident(session))
+            if row.get("migration") in ("in_flight_uncertain", "in_flight_uncertain_current")]
+
+
+def _used(store: Store, internal: str) -> bool:
+    return marker(store, internal) is not None or any(
+        store.path(category, internal).exists() for category in CHECKPOINT_RECORDS)
+
+
+def _fresh(store: Store, session: str) -> str:
+    """The namespaced ID, or a new one when that ID belongs to an archived chat (its records stay
+    under it), so the old and the new chat's receipts, intents and step logs never mix."""
+    internal = "chat-" + digest(["AMAZONIA", "interactive", session])[:40]
+    for number in range(1, 101):
+        if not _used(store, internal):
+            return internal
+        internal = "chat-" + digest(["AMAZONIA", "interactive", session, number])[:40]
+    raise Blocked("Too many archived chats under this name; start this chat under another --session name, "
+                  "or restore an archived one (amazonia sessions --archived)")
+
+
 def _egin_id(store: Store, session: str) -> str:
-    """New sessions are namespaced; legacy direct-ID checkpoints are reused."""
-    if store.get("egin_sessions", session) is not None:
+    """New sessions are namespaced; legacy direct-ID checkpoints are reused unless archived."""
+    if store.get("egin_sessions", session) is not None and marker(store, session) is None:
         return session
-    return "chat-" + digest(["AMAZONIA", "interactive", session])[:40]
+    return _fresh(store, session)
 
 
 def _claimed_by_another_session(store: Store, internal: str, session: str) -> bool:
@@ -75,12 +192,13 @@ def open_interactive(store: Store, session: str, model: str) -> Iterator[str]:
             if not isinstance(current.get("egin_id"), str):
                 raise Blocked("Invalid interactive session checkpoint binding")
             internal = ident(current["egin_id"])
+            refuse_unfinished(store, session)
         else:
             internal = _egin_id(store, session)
             if _claimed_by_another_session(store, internal, session):
                 # An unregistered legacy checkpoint may belong to another
                 # interactive session. New sessions always get fresh namespaces.
-                internal = "chat-" + digest(["AMAZONIA", "interactive", session])[:40]
+                internal = _fresh(store, session)
             current = {"session": session, "egin_id": internal, "model": model,
                        "created_at": time.time(), "opens": 0}
         if _claimed_by_another_session(store, internal, session):
@@ -135,7 +253,24 @@ def list_sessions(store: Store, session: str = "") -> list[dict]:
                   reverse=True)
 
 
-def scoped_code_task_id(session: str, task_id: str) -> str:
+def code_task_scope(store: Store, session: str) -> str:
+    """The empty scope (the name's original one) unless an archived chat used this name before the current
+    chat: then the current chat's checkpoint ID, so its coding worktrees and worker runs never
+    meet an archived chat's. The first chat under the name (also once restored) keeps the empty scope, so
+    the derived task ID is byte-identical for every name that was never archived."""
+    rows = sorted((row for row in store.items(ARCHIVE) if isinstance(row, dict) and row.get("session") == session),
+                  key=lambda row: (row.get("archived_at") or 0, row.get("round") or 0))
+    if not rows:
+        return ""
+    current = (store.get("interactive_sessions", ident(session)) or {}).get("egin_id")
+    if current == rows[0].get("egin_checkpoint"):
+        return ""
+    if not isinstance(current, str) or not current:
+        raise Blocked("This name has archived chats and no current chat; propose coding work from an open chat")
+    return current
+
+
+def scoped_code_task_id(session: str, task_id: str, scope: str = "") -> str:
     """Separate same-named coding tasks from *different* interactive sessions.
 
     The branch/worktree is reused deliberately only for the same session and
@@ -144,4 +279,4 @@ def scoped_code_task_id(session: str, task_id: str) -> str:
     """
     session, task_id = ident(session), ident(task_id)
     return ("chat-" + task_id[:45] + "-" +
-            digest(["chat-code", session, task_id])[:24])
+            digest(["chat-code", session, task_id, *([ident(scope)] if scope else [])])[:24])

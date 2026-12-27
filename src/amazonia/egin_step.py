@@ -14,6 +14,8 @@ import uuid
 from .context_window import prepare_step
 from .egin_bridge import bridge, notify_progress
 from .process import ProcessTimeout
+from .route_context import OUTPUT_PIN, cut_dispatches, output_cut
+from .step_log import clean_tool
 from .storage import Blocked
 from .task_runtime import advance, finish_turn
 from .telemetry import report_event
@@ -115,9 +117,28 @@ def _stopped(owner, state, caps, reason, read_only_dispatches, log, **record):
     report_event(owner.store, "recovery", owner.session, status=reason)
 
 
-def _commit(owner, state, result, log):
+def _mark_cuts(state, result, known, unsafe):
+    """Flag outputs cut at the pinned output cap on the turn's task, by tool name only.
+
+    One model call per step, so an unsafe dispatch in this step came from its own output."""
+    limit = state.get(OUTPUT_PIN)
+    if limit is None:
+        return
+    task, events = state["task"], [e for e in result["events"] if isinstance(e, dict)]
+    ran = [clean_tool(name, known) for name in cut_dispatches(events, limit)]
+    if ran:
+        task["cut_tool_calls_dispatched"] = list(dict.fromkeys(task.get("cut_tool_calls_dispatched", []) + ran))[-8:]
+        if unsafe:
+            task["cut_unsafe_dispatch"] = True
+    replies = [e for e in events if e.get("type") == "assistant"]
+    if result["status"] == "done" and replies and output_cut(replies[-1], limit):
+        task["reply_truncated"] = True
+
+
+def _commit(owner, state, result, log, known=frozenset(), unsafe=0):
     """Save a step Egin completed; a completion AMAZONIA rejects is logged as failed and re-raised."""
     try:
+        _mark_cuts(state, result, known, unsafe)
         answer = finish_turn(state, result)
         state.update(messages=result["messages"], stats=result["stats"],
                      events=state["events"] + result["events"],
@@ -128,7 +149,9 @@ def _commit(owner, state, result, log):
     except Exception as exc:
         log.finish("failed", result=result, reason=type(exc).__name__)
         raise
-    log.finish(state["status"], result=result)
+    log.finish(state["status"], result=result,
+               failed_execution=bool(state["task"].get("reply_after_failed_execution"))
+               if state["status"] == "done" else None)
     return answer
 
 
@@ -193,7 +216,8 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             # The in-flight checkpoint stays as written; only the log learns how the step ended.
             log.finish("failed", response=response, reason=type(exc).__name__)
             raise
-        answer = _commit(owner, state, result, log)
+        answer = _commit(owner, state, result, log, frozenset(caps.functions),
+                         caps.dispatch_counts[1] - unsafe_before)
         if state["status"] == "running" and owner.local_session and owner.home_chat and owner.review_steering:
             owner._steer(state)
         if state["status"] == "done":

@@ -34,6 +34,9 @@ def _display_proposals(terminal, pending):
     terminal.line("Pending approval", style="bold yellow")
     for rec in pending:
         terminal.line(describe(rec, brief=True))
+        if rec.get("archived_chat"):
+            terminal.line(f"  from archived chat {rec['archived_chat']}: approve it only with approve <id>; "
+                          "no model follow-up after it runs", style="yellow")
     terminal.line("details <id>   approve <id>   reject <id>", style="dim")
 
 
@@ -47,7 +50,20 @@ def _display_turn(home, session, reply, memory_receipt, actions, terminal):
         acknowledge_session_brief(home.store, session, memory_receipt)
     except (Blocked, OSError, ValueError):
         print("AMAZONIA: memory-context receipt pending reconciliation.")
-    if reply.get("task", {}).get("phase") == "blocked":
+    task = reply.get("task", {})
+    if task.get("cut_tool_calls_dispatched"):
+        effect = ("It may have changed something: check /work and its result before relying on this answer."
+                  if task.get("cut_unsafe_dispatch") else "Its result may not match what was intended.")
+        terminal.line("Note: a tool call cut off at the model's output limit still ran ("
+                      + ", ".join(task["cut_tool_calls_dispatched"]) + "); this turn is not complete. " + effect,
+                      style="yellow")
+    if task.get("phase") == "blocked" and not task.get("cut_unsafe_dispatch"):
         terminal.line("The last tool failed. Check /work before relying on this answer.", style="yellow")
+    if reply.get("task", {}).get("reply_after_failed_execution"):
+        terminal.line("Note: the last execution in this turn failed; the reply may overstate success.",
+                      style="yellow")
+    if reply.get("task", {}).get("reply_truncated"):
+        terminal.line("Note: the reply was cut off at the model's output limit; it is incomplete. "
+                      "Ask to continue or narrow the request.", style="yellow")
     terminal.reply(reply["text"])
     _display_proposals(terminal, actions.pending(session))

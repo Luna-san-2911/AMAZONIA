@@ -82,6 +82,10 @@ def prepare_task(owner, state, message, *, timeout, max_steps, window, observe=N
     state["task"] = task_state(message or state.get("pending_message") or state["id"],
                                constraints={"max_steps": max_steps, "timeout": timeout},
                                criteria=["reply"])
+    # A Home approval follow-up starts from the approved action's outcome (chat_approvals).
+    seed = getattr(owner, "prior_execution", None)
+    if seed is not None:
+        state["task"]["last_execution"] = dict(seed)
     # Reject an oversized new request before replacing the last resumable state.
     prepared = prepare_step(owner.store, owner.session, state, window, owner.instructions, observe=observe)
     owner.store.put("egin_sessions", owner.session, state)

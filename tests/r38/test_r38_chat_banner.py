@@ -163,9 +163,10 @@ def test_local_model_is_free_and_provider_routes_are_not(home, capsys, monkeypat
     assert "sk-banner-secret" not in shown
 
 
-def test_navigator_route_used_for_guidance_is_byte_identical():
-    from amazonia import chat as chat_module
-    assert chat_module._NAVIGATOR_NEMOTRON_ROUTE == NAVIGATOR
+def test_navigator_route_gets_the_nemotron_profile():
+    """Guidance follows the model family (P3.3), so the banner's route needs no byte-identical copy."""
+    from amazonia.model_profiles import family_of
+    assert family_of(NAVIGATOR) == "nemotron"
 
 
 def test_context_percentage_comes_from_the_bound_checkpoint(home, capsys):

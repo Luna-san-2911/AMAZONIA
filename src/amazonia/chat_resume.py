@@ -20,10 +20,11 @@ needs `/resume <id>`, or a y/N confirmation in a terminal that names the ID and 
 resuming may repeat an effect already recorded as uncertain.
 
 Nothing is written before that choice. The chosen item still goes through its own function,
-which checks again, so a record that changed in the meantime is refused there. The turn's
-Egin binding (binary, route settings, tool specs) is not in the store, so `agent.turn` alone
-refuses a changed binding, before any step runs. A turn step that may have acted is never
-offered. It is listed with `/work` and the way out of a changed binding, next to a stopped
+which checks again, so a record that changed in the meantime is refused there. A saved turn
+that this release cannot run (session_status: saved under another definition and not
+migratable, or in flight under an old one) is not offered: it is listed with the
+`amazonia sessions --archive` hint, since `agent.turn` would refuse it before any step. A turn
+step that may have acted is never offered. It is listed with `/work` and the way out of a changed binding, next to a stopped
 turn and every proposal still executing or needing reconciliation that cannot resume.
 Displayed record values pass through `clean`, one printable line each.
 
@@ -40,7 +41,8 @@ from .banner_text import clean, state_flag
 from .chat_banner import checkpoint_key, stopped
 from .chat_display import _display_turn, render
 from .readable_outputs import when
-from .storage import ident
+from .session_registry import predecessor_proposals, uncertain_predecessors
+from .storage import Blocked, ident
 from .verification import describe_ssh_verification, verify_ssh
 
 KINDS = {"ssh": "SSH check", "turn": "model turn", "code": "coding task", "investigation": "investigation",
@@ -102,21 +104,53 @@ def _unresolved(rec, detail):
     return None
 
 
+def _predecessors(store, session, attention):
+    """An archived chat under this name whose last step may have had an effect."""
+    from .archive_text import reconcile_hint
+    from .session_status import ARCHIVE
+    for archive_id in uncertain_predecessors(store, session):
+        entry = store.get(ARCHIVE, archive_id) or {"archive_id": archive_id}
+        attention.append({"kind": "turn", "id": archive_id, "command": None, "state": (
+            f"archived chat {archive_id}: its last step may have had an effect. To reconcile it, "
+            + reconcile_hint(entry, session))})
+
+
 def _when(rec):
     value = rec.get("started_at") or rec.get("created_at")
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
 
 
+def _cannot_run(store, session, key):
+    """The migration status of a saved turn this release refuses before any step, else None."""
+    from .session_status import CURRENT_IN_FLIGHT, RUNNABLE, context, migration_status
+    model = (store.get("interactive_sessions", session) or {}).get("model")
+    if not isinstance(model, str):
+        return None
+    try:
+        found = migration_status(store, model, key, context(store))
+    except (Blocked, OSError, ValueError, KeyError, TypeError):
+        return None
+    return None if found in RUNNABLE | CURRENT_IN_FLIGHT | {"unverifiable"} else found
+
+
 def _turn(store, session, egin_session, found, attention):
     key = checkpoint_key(store, session, egin_session)
     state, kind = rules.checkpoint_turn(store, key)
-    if kind in rules.RESUMABLE_TURN:
+    status = _cannot_run(store, session, key) if kind in rules.RESUMABLE_TURN | {"uncertain"} else None
+    if status:
+        from .session_status import next_step
+        hint = f"saved under a definition this release cannot run ({status}): " + next_step(status, session)
+    if status and kind in rules.RESUMABLE_TURN:
+        # agent.turn would refuse it before any step (DefinitionChanged), so it is not offered.
+        attention.append({"kind": "turn", "id": key, "command": None, "state": hint})
+    elif kind in rules.RESUMABLE_TURN:
         found.append({"kind": "turn", "id": key, "at": _modified(store, "egin_sessions", key),
                       "state": "unfinished" if kind == "unfinished" else "interrupted before any recorded effect"})
     elif kind == "uncertain":
         attention.append({"kind": "turn", "id": key, "command": "/work", "state": (
             "last step may have had an effect; do not retry. If the Egin binding changed, use the pinned "
-            f"version or start a new chat with amazonia chat --new-session{state_flag(store)}")})
+            f"version or start a new chat with amazonia chat --new-session{state_flag(store)}"
+            + (". This turn was " + hint if status else ""))})
     elif kind == "stopped":
         attention.append({"kind": "turn", "id": key, "command": None, "state": stopped(store, state)})
     elif kind == "blocked":
@@ -133,11 +167,18 @@ def survey(store, session, egin_session=None):
         found.append({"kind": "ssh", "id": saved.get("alias"), "state": saved["status"] + stage,
                       "at": saved.get("observed_at")})
     _turn(store, session, egin_session, found, attention)
+    _predecessors(store, session, attention)
     rows = [rec for rec in store.items("proposals") if isinstance(rec, dict) and rec.get("session") == session]
     rows.sort(key=_when, reverse=True)
+    archived = predecessor_proposals(store, session)
     for rec in rows:
         kind, detail = _proposal(store, rec)
-        if kind:
+        if rec.get("id") in archived and (kind or _unresolved(rec, detail)):
+            # Never resumed from this chat: it belongs to an archived chat under the name.
+            attention.append({"kind": rec.get("action"), "id": rec.get("id"), "command": f"/work {rec.get('id')}",
+                              "state": f"from archived chat {archived[rec['id']]}: "
+                                       + (_unresolved(rec, detail) or f"{rec.get('status')}, {detail}")})
+        elif kind:
             found.append({"kind": kind, "id": rec["id"], "state": detail, "status": rec["status"],
                           "at": rec.get("started_at")})
         elif text := _unresolved(rec, detail):

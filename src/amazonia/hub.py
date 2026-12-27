@@ -10,9 +10,9 @@ from time import time
 from types import SimpleNamespace
 from uuid import uuid4
 
-from .session_registry import list_sessions
+from .session_registry import inbox_lock, list_sessions, predecessor_proposals, refuse_unfinished
 from .supervision import campaigns, outcomes, session_metrics
-from .storage import Blocked, digest, ident, local_lock
+from .storage import Blocked, digest, ident
 from .telemetry import recent_activity
 
 
@@ -70,6 +70,17 @@ def _project_plans(store):
     return views
 
 
+def _approvals(store, rows):
+    """Pending approvals; one from an archived chat under its session name carries `archived_chat`."""
+    shown = [_fields(row, ("id", "action", "session")) for row in rows if row["status"] == "pending"][:25]
+    for session in {row.get("session") for row in shown if isinstance(row.get("session"), str)}:
+        tagged = predecessor_proposals(store, session)
+        for row in shown:
+            if row.get("session") == session and row.get("id") in tagged:
+                row["archived_chat"] = tagged[row["id"]]
+    return shown
+
+
 def snapshot(store):
     sessions = list_sessions(store)[:30]
     approvals = sorted(store.items("proposals"), key=lambda row: row["created_at"], reverse=True)
@@ -84,8 +95,7 @@ def snapshot(store):
         "sessions": [{**_fields(row, ("id", "active", "checkpoint_status", "task_phase", "project_focus")),
                       "steering_pending": bool(store.get("hub_steering", row["id"], {}).get("pending"))}
                      for row in sessions],
-        "approvals": [_fields(row, ("id", "action", "session")) for row in approvals
-                      if row["status"] == "pending"][:25],
+        "approvals": _approvals(store, approvals),
         "projects": [_fields(row, ("id", "host", "status"))
                      for row in store.items("autonomous_home_projects")][:25],
         "ssh_checks": [_fields(row, ("alias", "status", "stage", "reason", "observed_at")) for row in checks[:12]],
@@ -100,8 +110,7 @@ def snapshot(store):
 
 
 def _inbox_lock(store, session):
-    return local_lock(store.root / "hub_inbox_locks" / (ident(session) + ".lock"),
-                      "The conversation inbox is busy")
+    return inbox_lock(store, session)
 
 
 def queue_steering(store, session, text):
@@ -111,6 +120,8 @@ def queue_steering(store, session, text):
     if store.get("interactive_sessions", session) is None:
         raise Blocked("Unknown conversation")
     with _inbox_lock(store, session):
+        # Again under the lock: an archive holds it while it moves the chat's records away.
+        refuse_unfinished(store, session, required=True)
         if store.get("hub_steering", session, {}).get("pending"):
             raise Blocked("This conversation already has a message to review in the terminal")
         message = {"id": uuid4().hex, "text": text.strip(), "observed_at": time(), "pending": True}

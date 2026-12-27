@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from amazonia.actions import Actions
-from amazonia.chat import _VERIFICATION_GUIDANCE, _prepare_prompt
+from amazonia.chat import _prepare_prompt
 from amazonia.core_tools import _context_tools
 from amazonia.egin_runtime import EginSession, verified_binary
 from amazonia.home import Home
@@ -46,12 +46,15 @@ def main():
         for arm in order:
             session = f"r20-{name}-{arm}"
             home.store.put("session_focus", session, {"project": "cedar"})
-            agent = EginSession(home.store, session, ROUTE, "", [_context_tools(home, session)[0]])
+            # Since R38 P3.3 the guidance is in the Home system prompt, chosen by model family:
+            # the baseline arm gets REPORTING_GUIDANCE plus the generic profile, the hint arm the
+            # Nemotron profile. See docs/R20.md for how this differs from the R20 receipt.
             if arm == "baseline":
-                with patch("amazonia.chat._home_guidance", return_value=_VERIFICATION_GUIDANCE):
-                    prompt, *_ = _prepare_prompt(home, agent, session, user)
+                with patch("amazonia.model_profiles.family_of", return_value="generic"):
+                    agent = EginSession(home.store, session, ROUTE, "", [_context_tools(home, session)[0]])
             else:
-                prompt, *_ = _prepare_prompt(home, agent, session, user)
+                agent = EginSession(home.store, session, ROUTE, "", [_context_tools(home, session)[0]])
+            prompt, *_ = _prepare_prompt(home, agent, session, user)
             status, answer = "returned", ""
             try:
                 answer = agent.turn(prompt, timeout=90, max_steps=2)["text"].strip()

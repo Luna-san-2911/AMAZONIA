@@ -23,6 +23,18 @@ def replay_safe_read(callback):
     callback.replay_safe_read = True
     return callback
 
+def invalid_argument(hook):
+    """Give a callback its own curated error for a value its schema rejects.
+
+    `hook(field, value)` returns an ArgumentError, or None for the generic schema error. It
+    runs only after the schema check failed, so it can never accept a value.
+    """
+    def mark(callback):
+        callback.invalid_argument = hook
+        return callback
+    return mark
+
+
 def notify_progress(observer, phase, name=""):
     if observer is not None:
         try:
@@ -90,8 +102,13 @@ class Capabilities:
                     required.append(key)
             schema = {"type": "object", "properties": props, "required": required,
                       "additionalProperties": False}
-            self.specs.append({"name": name, "description": inspect.getdoc(fn) or name,
-                               "inputSchema": schema})
+            description = inspect.getdoc(fn)
+            if not description:
+                # The description is part of the specs and so of the Egin binding: a stripped
+                # docstring (python -OO) must not silently change it.
+                raise TypeError(f"Capability {name} has no docstring; its description is part of the "
+                                "Egin binding (do not run AMAZONIA with python -OO)")
+            self.specs.append({"name": name, "description": description, "inputSchema": schema})
             self.functions[name] = (fn, sig, schema)
         if not self.functions or len(self.functions) > MAX_TOOLS:
             raise ValueError("Egin capability count must be 1-20")
@@ -134,7 +151,8 @@ class Capabilities:
                                 suggested_tools=tuple(n for n in ("action_schema", "search_code", "inspect_status")
                                                       if n in self.functions))
             try:
-                bound = check_arguments(name, sig, schema, args)
+                bound = check_arguments(name, sig, schema, args,
+                                        invalid=getattr(fn, "invalid_argument", None))
             except ToolError as exc:
                 # Recorded like a failed call, so NO_PROGRESS applies and a turn whose
                 # last call was invalid ends blocked (finish_turn), not completed.
@@ -153,13 +171,13 @@ class Capabilities:
                 if ignored is not None:
                     self.ignored_arguments.append(ignored)
                 if self.task is not None:
-                    observe_tool(self.task, name, args, error=public_error(exc)["code"])
+                    observe_tool(self.task, name, args, error=public_error(exc)["code"], ran=True)
                 if ticket:
                     ticket("failed", public_error(exc)["code"])
                 notify_progress(self.progress, "tool_failed", name)
                 raise
             if self.task is not None:
-                observe_tool(self.task, name, args)
+                observe_tool(self.task, name, args, result=result)
             if ticket:
                 # The receipt digests the tool's own result, the same as for a call with {}.
                 ticket("returned", digest(result))

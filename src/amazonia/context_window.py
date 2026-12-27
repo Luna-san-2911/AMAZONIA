@@ -2,6 +2,7 @@
 import json
 
 from .context_compaction import TRIGGER, compact, last_request, strip_reasoning
+from .route_context import cut_note
 from .storage import Blocked, canonical, digest, ident
 
 _DEFAULT = 32768
@@ -18,8 +19,15 @@ def limits(store, selection, settings, specs):
     reserve = configured.get("reply_tokens", min(4096, limit // 5))
     if type(reserve) is not int or not 256 <= reserve <= limit // 2:
         raise Blocked("Invalid response reserve")
-    # Approximate bytes per token, leaving headroom for provider-specific formatting.
-    return limit, (limit - reserve) * 3 - len(canonical(specs)) - 1024
+    # A session with a pinned output cap (route_context) keeps room for a whole capped reply.
+    output = settings.get("max_tokens")
+    reserve = max(reserve, output) if type(output) is int and output <= limit // 2 else reserve
+    # Approximate bytes per token, leaving headroom for provider-specific formatting: 3 for
+    # the shipped ceiling. A raised per-route ceiling (route_context) counts 1.75, so numeric
+    # data averaging at least 1.75 bytes per token (R38 P2.2 measured about 1.8) fills the
+    # budget without exceeding the limit minus the reply reserve. The budget is not in the binding.
+    numerator, denominator = (7, 4) if ceiling > _DEFAULT else (3, 1)
+    return limit, (limit - reserve) * numerator // denominator - len(canonical(specs)) - 1024
 
 
 def switch_scope(store, session, state, project):
@@ -69,6 +77,10 @@ def prepare_step(store, session, state, window, instructions, observe=None):
     dropped = removed = 0
     if compacted:
         messages, dropped, removed = compact(store, session, state, messages, available, finished)
+    # After a cut output, tell the model once (an Egin-marked note; not in the binding).
+    note = cut_note(state, messages)
+    if note is not None:
+        messages = messages + [note]
     state["messages"] = messages
     size = len(canonical(messages)) + overhead
     if observe is not None:

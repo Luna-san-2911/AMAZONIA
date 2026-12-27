@@ -7,6 +7,7 @@ from time import time, monotonic
 from .egin_bridge import replay_safe_read
 from .egin_runtime import EginSession, model_settings
 from .providers import parse_model
+from .route_context import CATEGORY, refresh, stored_record
 from .storage import Blocked, Store, digest
 
 
@@ -19,6 +20,8 @@ def probe(store, selection, *, allow_external=False):
     public = route(selection)
     if public["provider"] != "ollama-local" and not allow_external:
         raise Blocked("External inference can incur charges. Confirm with --allow-external")
+    # After the external-call confirmation: refresh a raised-ceiling route's context record.
+    context = refresh(store, selection)
     settings, _ = model_settings(selection)
     nonce = token_hex(6)
     reads = []
@@ -35,6 +38,10 @@ def probe(store, selection, *, allow_external=False):
     with TemporaryDirectory(prefix="amazonia-probe-") as tmp:
         isolated = Store(Path(tmp))
         isolated.put("runtime", "egin", store.get("runtime", "egin", {}))
+        record = stored_record(store, selection)
+        if record:
+            # The probe's new session then pins the same ceiling a new chat would.
+            isolated.put(CATEGORY, digest(selection), record)
         agent = EginSession(isolated, "probe", selection, "Use only the synthetic marker tool.", [read_marker])
         try:
             reply = agent.turn("Call read_marker once with check set to connectivity. Return only the exact marker it supplies.",
@@ -44,5 +51,7 @@ def probe(store, selection, *, allow_external=False):
             status = "unconfirmed"
     result = {**public, "status": status, "tool_calls": len(reads), "observed_at": time(),
               "seconds": round(monotonic() - started, 2), "transport": settings["provider"]}
+    if context is not None:
+        result["context"] = context
     store.put("model_probes", digest(selection), result)
     return result

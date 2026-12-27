@@ -83,6 +83,88 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   connectivity—it **does not** validate the user's API key. A transient
   provider/network failure is a warning, not proof of invalid credentials.
   **No model inference or potentially billable request is sent during setup.**
+- The context step shows the route's context limit and input budget for a new session.
+  Every route uses the shipped 32,768 tokens, except NaviGator Nemotron
+  (`nemotron-3-super-120b-a12b` at the NaviGator base URL). For that route only, the step
+  reads the context length from the route's own `/v1/models`: `max_input_tokens` (LiteLLM
+  gateways; NaviGator reports `max_input_tokens: 262144` and no `max_model_len`) or
+  `max_model_len` (vLLM), the smaller if a row has both. The request refuses redirects,
+  sends the key only to that HTTPS base URL, and uses an 8-second timeout for each socket
+  operation. This is the only part of the context step that contacts the provider, and
+  only for NaviGator Nemotron; it uses the route's key and calls no model. The value and
+  the field it came from are stored, without the key, as `model_contexts` in Home state.
+  Both setup and `amazonia model-check --allow-external` refresh it and report the value,
+  the field and the outcome: raised to 131,072, kept at 32,768, or probe failed with the
+  previous record kept. Re-running `amazonia setup` is the free refresh; `model-check`
+  also runs its synthetic model check, which is a model call that may be charged. A failed
+  request or a list without a usable value keeps the previous record; only a valid
+  reported number replaces it, so a smaller one lowers it. The ceiling stays at 131,072
+  even though NaviGator reports 262,144: that is the size the P2.2 traces support, and
+  it leaves a safety margin below what the gateway advertises.
+- The record affects new sessions only. When a session's checkpoint is created it pins
+  its ceiling (`context_ceiling`): 131,072 (`context_limit = context_focus = 131072`) if
+  the record reported at least that much, otherwise 32,768. Every later turn of that
+  session uses the pin, whatever the record says. A checkpoint without a pin, such as an
+  existing NaviGator Nemotron chat from R37 or earlier, keeps 32,768 and its binding, so
+  it is not stranded; start a new session with `amazonia chat --new-session` to use
+  131,072. A new 131,072 session has a different Egin binding from a 32,768 one on the
+  same route. A valid pin is honoured even if a later release changes or drops the route's
+  ceiling; a pin that is not a plausible integer blocks the session as a corrupt
+  checkpoint instead of silently changing its binding. A session pinned at 131,072 cannot
+  be opened by an earlier release (its binding differs), so downgrading needs a new
+  session. No other route's settings or binding change. A local `runtime/context_limits`
+  entry can still only lower the limit. The Home prompt and specs changes of this release
+  are migrated as described under "Upgrade from R37".
+- Output cap (R38 P3.4): a new NaviGator Nemotron session also pins `output_limit` =
+  8,192 and sends it to Egin as `max_tokens`, with or without a `model_contexts` record
+  (P2.2: 8,192 would have cut none of 2,941 normal calls; three runaway outputs of
+  63k–243k tokens took 27% of model time). A checkpoint without that pin, including a
+  P3.1 checkpoint created before this change, sends no `max_tokens` and keeps its binding;
+  a pin that is not a plausible integer blocks the session. No other route gets a cap,
+  `reasoning_effort` or sampling settings; those are added only for a model profile that
+  needs them. `agent.toml` sets no `deadline`, so Egin's low-effort retry of a slow call
+  stays off.
+- Cut outputs. Egin does not keep the provider's `finish_reason`, so AMAZONIA treats a
+  model output whose reported completion tokens reach the cap as cut off. Detection
+  depends on the provider reporting usage (NaviGator does, with reasoning counted in
+  completion tokens); without it a cut is not seen. What happens to a cut output:
+  - Egin refuses a tool call whose arguments are not valid JSON before anything is
+    dispatched. It runs blank arguments as `{}`, and a provider may re-close cut
+    arguments into valid JSON, so a cut call can still run. AMAZONIA then records the
+    tool names (never arguments) as `cut_tool_calls_dispatched` on the turn's task. The
+    turn is `unverified`, or `blocked` when the tool is not a replay-safe read: its
+    effect may not be what was intended, so check `/work` and the result.
+  - A cut final reply is flagged (`reply_truncated`) and the turn stays `unverified`,
+    never `completed`. Both outrank `awaiting_approval`; a pending proposal is still
+    listed.
+  - The next step tells the model once, in a note marked for Egin (never the system
+    prompt, so the binding is unchanged), that its output reached the 8,192-token limit
+    and to split large content.
+  - The notices for cut outputs and for a reply after a failed execution appear in Home
+    chat only. The step log and `amazonia trace` record them for every session
+    (`output_truncated`, `cut_tool_calls_dispatched`).
+- Egin's own model-list lookup (`model_info`: the You.com router list for a bare model ID,
+  the Vercel AI Gateway list for gateway/OpenAI IDs) never runs in AMAZONIA: the
+  external-mode patch skips it in the turn loop, and `agent.toml` keeps `vision`,
+  `review` and `helper` off, which closes the other paths. Tests assert both, and a native
+  test runs a step through a recording proxy that sees no request.
+- Egin's HTTP client has no connect timeout of its own. Adding one would change the
+  binary and so the binding of every session on every route, so it is deferred. Egin
+  itself retries a failed model call (including a failed connect) for up to 600 s. A hung
+  connection is bounded by the turn deadline: each `egin step` process gets the turn's
+  remaining time (600 s by default for a Home turn) and is killed when it runs out. The
+  step then ends as `process_timeout` with the checkpoint safe, and the turn continues
+  with `/resume-turn`.
+- The input budget counts 3 bytes per token at 32,768 tokens and 1.75 bytes per token
+  for a raised ceiling, after the reply reserve (4,096 tokens, or the session's output
+  cap when larger), the tool definitions (about 4,900 bytes for Home) and 1,024 bytes of
+  slack. For Home chat on NaviGator Nemotron with the 8,192 cap that is 67,768 bytes at
+  32,768 tokens (80,056 without the cap; a 60 KB request still fits) and 209,080 bytes at
+  131,072 tokens (216,248 without the cap). At 32k, compaction starts at about 17,600 tokens of
+  ordinary text (4 bytes per token), about 14,900 with the cap. Numeric data averaging at least 1.75 bytes per token (P2.2
+  measured about 1.8) then fills a capped 131k budget and the tool definitions with at
+  most about 122,300 tokens, below the 122,880 left after the reserve. Per-message
+  formatting tokens are not counted separately. The budget is not part of the binding.
 - Existing cloud keys can be reused from the operating system's credential
   vault and are shown only as **configured**, not as authenticated. Local
   Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.
@@ -200,6 +282,110 @@ AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 ```
 
 In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](AUDIT.md)
+
+### Upgrade from R37 (Home chats)
+
+R38 changes the Home tool specs and the Home system prompt, both part of every Home chat's
+Egin binding. The Egin binary, worker, investigation and benchmark sessions are unchanged.
+
+1. Before upgrading, finish or reconcile running turns. After upgrading, run
+   `amazonia sessions`: each chat has a `migration` field and its queue row's status
+   (`queue`), and nothing is changed. Each chat also has `attention` (stranded or stuck:
+   a checkpoint this release cannot run, an unfinished SSH check, coding task or
+   investigation, a proposal to reconcile, a blocked or interrupted queue row, an older
+   release's checkpoint lock) and `next`, the one command to run (a `/` command is typed in
+   the chat that `in` opens). A summary line on stderr counts them; `--stuck` lists only
+   those. Nothing is retried, reconciled or unlocked by the listing.
+   - `migratable`: a settled or paused (not in-flight) chat saved by R37, R36 or a settled
+     PR #33 chat. Its next turn, `/resume` or queued slice adopts the new prompt; the
+     old binding and system message stay in `previous_definition`, the history is kept.
+     Old NaviGator Nemotron chats keep 32,768 tokens and no output cap; only new chats get
+     the raised limits.
+   - `current` / `migrated`: runs as is.
+   - `in_flight`: its last step died before any recorded effect intent. It is never
+     migrated; archive it, or open it with the previous release to recover the step.
+   - `in_flight_uncertain`: its last step may have had an effect (an effect intent was
+     recorded, or the release recorded none). Reconcile it in the previous release, which can
+     run it, before you archive it; in this release `/work` only shows the step and its
+     receipts.
+   - `in_flight_current` / `in_flight_uncertain_current`: a chat of this release whose step
+     died in flight. `/resume` recovers it (check an uncertain one with `/work` first); the
+     previous release refuses it. It is archived only when named, never by
+     `--all-unmigratable`; once archived, its entry is marked `current` and its warning and the
+     new chat's hint say: restore it, then `/work` and `/resume` in this release.
+   - `not_migratable` (a known definition in a status that does not migrate, such as a
+     paused PR #33 chat or a stopped turn), `unknown_definition` (another release, binary
+     or route settings) and `unreadable`: cannot run under this release. `/resume` does not
+     offer such a turn; it lists it with the archive hint.
+   - `unverifiable`: the Egin binary is not verified; run `amazonia install` first.
+     Setting `AMAZONIA_EGIN_BIN`/`AMAZONIA_EGIN_SHA256` to another binary makes every saved
+     chat `unknown_definition`, because the binary digest is part of every binding: do not
+     archive in that state. `--all-unmigratable` refuses while either variable is set, and
+     when every judged chat is `unknown_definition`; name a chat to archive it anyway.
+   - `archive_pending`: an archive was interrupted; run the same `--archive ... --yes` again.
+   - `restore_pending`: a restore was interrupted; run the same `--restore <id> --yes` again.
+   - `definition_unavailable`: the packaged previous Home definitions are missing or changed;
+     reinstall AMAZONIA. A queued slice on such a chat stops as `blocked` with its reservation
+     returned.
+2. `amazonia sessions --archive <session>` or `--archive --all-unmigratable` reports what
+   would move; add `--yes` to move it. `--all-unmigratable` skips `in_flight_uncertain` chats
+   unless `--include-uncertain` is given; naming such a chat archives it. Only the records
+   keyed by the chat's name move into `archived_sessions/<id>`: the interactive record, queue
+   row, Hub steering message, project focus and the memory and learning receipts, each as its
+   exact bytes (base64) with its SHA-256, so an unreadable record moves and comes back
+   unchanged. The entry also records the IDs of the proposals under the name, and the time, the reason, the old checkpoint ID and, for an in-flight chat, the
+   interrupted step ID and the tool calls that started and never finished (tool name and
+   start time only).
+   - The Egin records (checkpoint, effect intents, step log) and tool receipts stay in place
+     under the old checkpoint ID as evidence; `amazonia trace <session>` still reads them.
+   - Proposals stay in place, so a new chat with that name still lists unresolved approvals.
+     One the entry links, or one created before the new chat's record (or without a valid
+     time), is shown as "from archived chat <archive id>" in the pending list, `/work`,
+     `/resume` and the banner. A bare `yes` never approves it (use `approve <id>`), `/resume`
+     never resumes it, and after it runs only its receipt is shown: the new chat's model gets
+     no follow-up turn for it. The new chat's banner and `/resume` also name an archived chat
+     whose last step may have had an effect. `ssh_verification` stays too: it is a
+     replayable, store-only check of a saved SSH profile that the new chat may continue.
+   - Every step holds the chat's session, queue, checkpoint and Hub inbox locks. The entry is
+     written first (`pending`); while it is pending the chat, the Hub inbox and the queue refuse
+     with "finish it with amazonia sessions --archive <session> --yes" (the Hub checks again
+     under its inbox lock), and a re-run picks up the same entry, refreshes the copy of any
+     record that changed and finishes. Each record is removed only after its copy in the
+     entry is read back and verified; the interactive record moves last. A crash at any
+     write, in any archive or restore round, finishes on a re-run of the same command, under
+     these conditions: the re-run judges the chat again (an interrupted `--force` archive
+     needs the chat idle, else it is refused unchanged), and if a new chat was opened
+     under the name meanwhile (after a restore crashed before writing the interactive
+     record), archive that chat with `--force` first, then re-run the restore. In a bulk archive an open
+     chat, and any other per-chat error, skips that one chat; an archive of a named chat
+     raises instead. A second run changes nothing.
+3. The name then starts a fresh chat with a new checkpoint ID (an ID that has an archive
+   marker or Egin records is never reused), so the old and the new chat never share
+   receipts, intents or step logs. The interrupted turn is listed only in the archive
+   (`amazonia sessions --archived`). `--restore <id> --yes` puts the name-keyed records back
+   if the name is free: it refuses when any record under the name is not the archived copy,
+   and says how to free it. A newer chat under the name, even one that could run, is
+   archived first with `amazonia sessions --archive <session> --force --yes` (a named, idle
+   chat only: no step in flight, no open turn, not open in a terminal, no unfinished restore
+   of its own; `--all-unmigratable` never forces). Then run the restore. The new chat's banner
+   and `/resume` name both commands when the archived chat's last step may have had an effect.
+   Once a name has an archive entry, a later chat's new coding task IDs (worktrees and worker
+   runs) include its checkpoint ID, so it never resumes the archived chat's coding work; the
+   first chat under the name, and every never-archived name, keep their task IDs.
+   It marks the entry and the marker `restoring`, writes the interactive record first, so
+   from then on the chat, the Hub and the queue refuse with "run amazonia sessions --restore
+   <id> --yes again", then the other records, then marks both `restored`. A crash before the
+   interactive record is written leaves nothing under the name for a new chat to inherit.
+4. Downgrading needs the old checkout and wheel: a migrated chat has the R38 binding and
+   R37 refuses it. Restore an archived chat with R38 first, then open it with the old
+   release to reconcile it.
+
+The R37, R36 and PR #33 records used by the tests were written by those releases' own code:
+`tests/fixtures/r38_p35_generate.py` run on `git archive` of 61a2ebf, 746ccda and def6b7b.
+CI also installs a real R37 wheel, writes a settled and a paused chat with native Egin, and
+runs one migrated step for each after the upgrade (`tests/test_upgrade_r37.py`). Locally,
+without a wheel build, set `AMAZONIA_R37_SOURCE` to the `src` folder of
+`git archive 61a2ebf src` and `AMAZONIA_EGIN_TEST_STATE`.
 
 ### Verify an upgrade from PR #33
 

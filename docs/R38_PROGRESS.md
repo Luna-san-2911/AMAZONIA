@@ -672,3 +672,366 @@ Decisions:
 - P3.6 must compare against both b5-after and b5-after2.
 - P3.6 must make the benchmark run store carry the route's `model_contexts` record (P3.1
   review M3). Otherwise the third run measures 32k, not the raised context.
+
+## P3.1 Per-route context limit (2118600)
+
+What changed:
+- New module `route_context.py` (156 lines).
+  - It probes `/v1/models` only at setup (the context step) and from `model-check
+    --allow-external`, never during a turn.
+  - It reads `max_input_tokens` (NaviGator, LiteLLM-style) or `max_model_len` (vLLM), and
+    takes the smaller value when both are present.
+  - It stores `model_contexts/digest(selection)` with the reported value, the field and the
+    time. No secret is stored.
+  - The key is sent only to the route's own `/models` URL. Redirects are refused, each socket
+    operation has an 8 s timeout, and responses are capped at 4 MiB. Malformed HTTP and
+    deeply nested JSON become Blocked.
+- Which sessions are raised:
+  - A new NaviGator Nemotron checkpoint pins `context_ceiling` from the record: 131,072 when
+    the reported value is at least 131,072, otherwise 32,768.
+  - Later turns use the pin, whatever the record says now.
+  - Unpinned checkpoints use 32,768.
+  - A corrupt pin is Blocked rather than silently changing the binding.
+- Budget:
+  - A raised session budgets 1.75 bytes per token: 218,079 bytes at 131k, about 126.4k tokens
+    of numeric data at 1.75 B/token, inside the 126,976 tokens left after the reply reserve.
+  - Every other session keeps 3 bytes per token. A 60 KB prose request on 32k routes is still
+    accepted (tested).
+- Setup and model-check report the outcome: raised, kept, or probe failed with the record
+  kept.
+
+Binding:
+- Unchanged for every other route (digests pinned from the pre-change code).
+- Unchanged for every existing NaviGator checkpoint. This is tested on
+  `tests/fixtures/r38-p31-previous-release-navigator-home.json`, generated at 575dd04 by
+  `tests/fixtures/r38_p31_generate.py`.
+- Only new NaviGator Nemotron sessions after a sufficient record get a new binding, so nothing
+  is stranded.
+- The pin test `test_phase_one_keeps_the_home_binding_inputs` (renamed `test_home_binding_inputs_are_pinned` in P3.2) passes unmodified.
+
+Evidence:
+- One authorized GET to NaviGator (recorded above) showed it reports `max_input_tokens:
+  262144`, not `max_model_len`. The first implementation would never have raised the limit.
+- 60 tests in `tests/r38/test_r38_route_context.py`. Against HEAD source: 15 failed, 27
+  errors, 6 passed. The 6 that pass are the "unchanged" guards.
+- Gates:
+  - full suite: 1198 passed, 67 skipped;
+  - native: 583 passed;
+  - architecture check, the CI ruff gate, compileall and full ruff on touched files: clean.
+
+Reviews:
+- Round 1, two HIGH, both fixed:
+  - a later probe flipped live sessions' bindings and stranded them;
+  - NaviGator does not report `max_model_len`.
+
+  Two MEDIUM, both fixed:
+  - the 1.75 budget had been applied to every route;
+  - the docs overstated "cannot overflow".
+- Round 2, no HIGH. MEDIUM, all fixed:
+  - only a pin matching the current CEILINGS was honoured;
+  - there was no previous-release fixture.
+
+  Also from round 2: P3.6 must carry the record into the benchmark run store. This was added
+  to the plan.
+
+Open:
+- A record never expires (L5).
+- A concurrent refresh can make a new session pin 32k (L6, rare).
+- The previous-release fixture test uses the fake step runner, because the real NaviGator URL
+  is part of the binding. Native Egin accepted a raised 131k configuration in the reviewer's
+  scratch run.
+- The local install has no `model_contexts` record yet. After the upgrade, setup or
+  model-check must run once before new chats get 131k.
+
+## P3.2 Valid choices in the schemas (43de8eb)
+
+Binding-breaking: this changes the Home tool definitions (specs), which are part of the binding.
+It does not reach main without P3.5.
+
+What changed:
+- `action_schema.action` is now a sorted enum of the 40 dispatchable action names, plus
+  `""`. The names come from a leaf module, `action_names.py`; `action_dispatch` raises at
+  import if its handler keys differ from it.
+- An unknown name sent to `action_schema` or `propose` gets one curated error: the field,
+  the allowed names, did-you-mean, and the `/ssh-connect` hint. It never echoes the model's
+  value. The error comes from a general bridge hook (`invalid_argument`) that can only
+  reword an error the schema has already raised, never accept a value.
+- `inspect_status`, `read_context`, `software_context`, `skill_library` and `action_history`
+  state their per-scope fields in a "By scope:" section. The reviewer checked every statement
+  against the code.
+- A capability without a docstring is refused (this matters under `python -OO`). 18
+  test-only fixture capabilities got docstrings.
+- Tool names, parameter names, types, required fields and approval fingerprints are
+  unchanged (the fingerprint pinned at `003f0a41`).
+
+Metrics:
+- Home specs grew from 3,105 to 4,936 bytes (+59%): the enum adds 803 bytes and the scope
+  text about 1,030. That is about 2% of the 32k input budget and under 1% at 131k. The bound
+  is pinned at 5,430 bytes.
+- The specs digest went from `fc5ab395` to `8b272f41`. The previous specs are frozen in
+  `tests/r38/fixtures/home_specs_r37.json`; that file plus the current identity reproduces a
+  previous-release checkpoint's binding exactly.
+- The pin test was renamed `test_home_binding_inputs_are_pinned`. It still asserts that the
+  instructions digest `e0a6212c` is unchanged.
+
+Evidence:
+- `tests/r38/test_r38_schema_choices.py`: 48 tests fail on the old code. The 6 that pass are
+  invariant checks: fixture digest, determinism, structure, binding inputs, fingerprint and
+  size.
+- Determinism holds across three hash seeds in subprocesses.
+- Gates:
+  - full suite: 1262 passed, 67 skipped;
+  - native: 647 passed;
+  - architecture check, CI ruff, compileall and full ruff on touched files: clean.
+  - One earlier run had a `test_hub` loopback flake that passed on rerun.
+
+Reviews:
+- No HIGH.
+- MEDIUM, fixed:
+  - the SSH hint was unreachable through the enum;
+  - "same curated error" was false;
+  - the strict xfail was replaced by an inline `pytest.raises` with a `TODO(P3.5)`.
+- MEDIUM, moved into the P3.5 plan text:
+  - the R36/PR33 migration path also breaks;
+  - every new action is binding-breaking;
+  - the release order.
+- LOW, fixed:
+  - trimmed text;
+  - exact "By scope:" text tests;
+  - the test rename;
+  - the leaf module;
+  - durable-only ARCHITECTURE wording;
+  - the docstring guard.
+
+Open:
+- Until P3.5 lands, the previous-release NaviGator fixture test asserts "binding changed".
+- Every Home checkpoint of the previous release is refused until P3.5.
+
+## P3.3 Model-family profiles and the failed-execution flag (d4763a2)
+
+Binding-breaking for Home chats: the Home instructions change. This ships only with P3.5.
+
+What changed:
+- The Home system prompt is `instructions.md` + REPORTING_GUIDANCE + a family profile from
+  `agent/profiles/`.
+  - The family is resolved from the model name only; the only family with its own profile
+    is `nemotron`, and everything else is `generic`.
+  - A listed family whose profile file is missing raises.
+  - The prompt is the same on Windows and Linux (CRLF is normalized; tested).
+- The static `<home-verification-guidance>` block no longer goes with every user message
+  or approval follow-up.
+  - The saved-SSH state stays per message, as `<home-session-state>`.
+  - So does the short-turn line, for nemotron turns of 3 steps or fewer.
+- REPORTING_GUIDANCE now covers `failed`, and asks the model to state the outcome of its
+  last execution and to keep a working result rather than replace it with an untested one.
+- The flag `reply_after_failed_execution`:
+  - What counts as failed:
+    - a returned top-level int `exit_code`/`returncode` that is non-zero;
+    - a null exit code, unless the status is idle, starting or running;
+    - an approved action's receipt that failed or needs reconciliation, or reports
+      `passed: false` or a non-zero exit;
+    - a later raise from the tool that produced the execution.
+  - Where it shows: task state, the step log, `amazonia trace`, and the Home chat line "Note:
+    the last execution in this turn failed; the reply may overstate success."
+  - The reply text is never altered.
+
+Metrics (Nemotron Home):
+- System prompt: 2,435 -> 4,627 bytes.
+- Static text per user message: 2,042 -> 0 bytes.
+- Over a 20-turn chat: about 43.3 KB -> 4.6 KB of guidance stored in the history.
+- For the generic family: 39.3 KB -> 4.4 KB.
+
+Binding:
+- Every Home checkpoint changes. The previous prompt is frozen in
+  `tests/r38/fixtures/home_prompt_r37.md` as `R37_HOME_PROMPT_SHA256 6de10387`. The reviewer
+  checked it independently against `git archive` of cf1747d.
+- New instruction digests: generic `4631eacf`, nemotron `a9e20a11`.
+- Unchanged: specs `8b272f41`, fingerprint `003f0a41`, and non-Home sessions.
+
+B5:
+- Both arms send byte-identical prompts and messages before and after
+  (`scratchpad/b5_view.py`). `start_turn` adds per-turn guidance only for Home chat.
+- Consequence for P3.6: it can measure the flag (B5's `run_solution` returns `exit_code`), but
+  not the new reporting sentence, which is Home-only.
+- Conservative decision: keep it out of `instructions.md`. Putting it there would change
+  every worker and investigation binding, and P3.5 migrates only Home.
+
+Evidence:
+- `tests/r38/test_r38_profiles.py`: 32 tests failed on the old code; 6 invariants passed.
+- Gates:
+  - full suite: 1325 passed, 68 skipped;
+  - native: 711 passed;
+  - architecture check, CI ruff, compileall and ruff on touched files: clean.
+
+Reviews:
+- No HIGH.
+- MEDIUM, fixed:
+  - the flag could not reach real Home turns (now it reads approved-action receipts);
+  - Home-only guidance (recorded above);
+  - `verify_r20` and `verify_r23` were broken or invalidated (both repaired; R20 is marked
+    not directly comparable);
+  - a running diagnostic counted as failed;
+  - a raise after a success escaped the flag.
+- My own M3 premise, that B5 lost per-turn guidance, was wrong. Non-Home sessions never
+  received it.
+- LOW, fixed:
+  - running steps record None;
+  - the family table now lists only families that have files;
+  - new tests: CRLF, continuation slice, old trace records;
+  - the docs were made verifiable.
+
+Open:
+- The flag ignores exit codes nested deeper than a receipt's `result`.
+- Hub-queued continuations do not show the notice; it is in the step log and trace.
+- The wheel build was not run locally (no setuptools offline); CI's distribution check covers
+  the profile packaging.
+
+## P3.4 Output cap and cut outputs, without an Egin rebuild (76da3f7)
+
+Decision (conservative, loop rule 8): the Egin binary is unchanged in R38. Its sha256 is part of
+every session's binding on every route. Rebuilding it would strand far more than P3.5 migrates,
+and would need new binaries everywhere.
+
+Plan items:
+- Model-list lookup: it is already never made in AMAZONIA's configuration. The existing
+  PATCHES entry covers `run.rs:452`, and `vision`, `review` and `helper` are false.
+  - Verified natively: with HTTP(S)_PROXY pointed at a recording proxy that refuses
+    everything, the proxy saw nothing and the mock saw only chat completions.
+  - Positive control: with external mode off, Egin went to `api.you.com`.
+  - For a bare model id, Egin's lookup targets the You.com router, not Vercel.
+  - Guards: the PATCHES entry, the `agent.toml` flags, and no `deadline` (which keeps the
+    low-effort `reasoning_effort` retry off).
+- `reasoning_effort` and sampling: not set. The Nemotron profile needs none.
+- Connect timeout: deferred. It would need a new binary. Today a hung connect is bounded by
+  the turn deadline (600 s by default for Home); the step ends as `process_timeout` with a safe
+  checkpoint and continues with `/resume-turn`. Egin itself retries failed calls for up to
+  600 s.
+
+What changed:
+- `max_tokens = 8192` for NaviGator Nemotron through route settings, pinned per session as
+  `output_limit` beside `context_ceiling`.
+  - New sessions always pin it. Unpinned checkpoints get no cap and keep their binding.
+  - A corrupt pin is Blocked.
+  - Other routes are byte-identical.
+  - B5 runs use a fresh store, so P3.6 runs get the cap.
+- The input budget reserves `max(reserve, max_tokens)`:
+  - 32k: 67,768 bytes (was 80,056 without the cap). Compaction now starts around 14.9k
+    prose tokens, down from about 17.6k. A 60 KB Home request still fits.
+  - 131k: 209,080 bytes.
+- Cut outputs: an assistant event with usage.completion at or above the pin counts as cut,
+  because Egin discards `finish_reason`.
+  - A cut final reply leaves the turn `unverified`.
+  - A cut tool call that Egin still dispatched (blank arguments become `{}`; a provider may
+    re-close cut JSON) is flagged as `cut_tool_call_dispatched` (tool names only). It makes
+    the turn `blocked` when the tool is not a replay-safe read.
+  - The model gets one fixed note to split large content.
+  - Home chat notices; the step log and trace record cuts everywhere.
+
+Evidence:
+- B5 data: the largest normal completion is 3,969 tokens, reasoning included. Completion is
+  at least reasoning in all 4,902 events, with a median reasoning share of 0.71. Only 5 events
+  reached 8,192, all runaways of 62,965 tokens or more.
+- Tests: `tests/r38/test_r38_route_output.py` (31 of 34 failed on the old code; 3 guards
+  passed) and `tests/r38/test_r38_output_cuts.py` (8 of 15 fail with the fixes disabled; the
+  rest are negative cases).
+- Natively confirmed: a cut tool call with invalid JSON is not dispatched; a cut call with
+  blank arguments is dispatched and gets flagged and blocked; the provider receives exactly one
+  note.
+- Gates:
+  - full suite: 1372 passed, 72 skipped (one flake on the first run; a clean rerun);
+  - native: 762 passed;
+  - architecture check, CI ruff, compileall and ruff on touched files: clean.
+
+Reviews:
+- No HIGH.
+- MEDIUM, fixed:
+  - the docs overstated Egin's refusal of cut tool calls (cut dispatches are now detected and
+    flagged);
+  - the model was never told its output was cut;
+  - the input budget had no room for the cap.
+- LOW, fixed:
+  - detection relies on reported usage;
+  - the evidence comment on `OUTPUT_LIMITS`;
+  - accurate connect-timeout wording;
+  - notices appear in Home chat only;
+  - approval phase precedence;
+  - the `deadline` guard.
+
+Open:
+- Detection needs reported usage; a provider that sends none (completion 0) is never flagged.
+- Hub and workers show cut and failed-execution flags only in the step log and trace.
+- The connect timeout waits for a release that changes the binary anyway.
+
+## P3.5 checkpoint migration and chat archive (620783f)
+
+- What changed: Home checkpoints whose stored binding exactly reproduces a known
+  earlier definition (R37 6de10387, R36 f4ab6c42, PR33 c2c040cb done-only; frozen
+  specs fc5ab395) migrate to the R38 definition. In-flight checkpoints never migrate.
+  Chats that cannot migrate are blocked (queue row `checkpoint_cannot_migrate` with a
+  next step) and can be archived and restored with `amazonia sessions --archive/--restore`
+  (`--force` for an idle runnable chat). Copies are verified raw bytes, and the archive
+  survives a crash at any write. Proposals of archived chats are tagged and need an
+  explicit approve, with no follow-up turn. Code-task IDs are scoped per chat once a
+  name has an archive.
+- Evidence: fixtures generated by R37 (61a2ebf), R36 (746ccda) and PR33 (def6b7b) code;
+  68 archive tests including an every-write crash matrix; `test_upgrade_r37` from source.
+  Gates: full suite 1477 passed / 73 skipped; native 900 passed / 4 skipped (browser);
+  architecture check, ruff and compileall clean. Specs 8b272f41, fingerprint 003f0a41
+  and the binding formula are unchanged.
+- Real install (read-only copy): 12 chats; 6 migratable (all R36), 3
+  in_flight_uncertain, 2 not_migratable, 1 not_started.
+- Review: six rounds. A HIGH was found in rounds 1–5 (crash recovery across rounds,
+  name reuse stranding uncertain chats, a current-binding in-flight chat blocking a
+  restore); all are fixed with tests. Round 6 had no HIGH; its two MEDIUMs (bulk archive
+  of recoverable current chats, reconciliation advice) were fixed afterwards. That
+  final fix round was not re-reviewed, as no HIGH was open.
+- Open:
+  - The CI wheel-upgrade step for R37 is unverified until CI runs.
+  - An uncertain step can only be reconciled by the previous release (old chats) or
+    by /work and /resume (current chats).
+  - session_archive.py is at 362 lines.
+
+## P3.6 launch (b5-after3)
+
+- The benchmark scripts were extended in b1eba19 (review: one HIGH, wrong-pin runs counted
+  as valid, fixed and re-reviewed clean). Plan b5-after3 was frozen at source 31e94d5 with
+  `model_context_pins` {context_ceiling 131072, output_limit 8192} from one authorized
+  NaviGator `/v1/models` probe. Both arms get the record, so the comparison stays
+  instructions-only. Note that b5-after and b5-after2 ran at 32k.
+- Launched 2026-12-26 14:27 via run-b5.ps1; the first full run (spaceship s1) scored 0.81264, bronze, in 9 model calls.
+
+## P3.6 results: b5-after3 (source 31e94d5, 131k context, 8192 output cap, both arms)
+
+All 30 runs completed between 14:27 and 14:57. No run was flagged wrong_context, and every checkpoint pinned 131072/8192.
+
+| arm | valid (of 15) | above median | budget hit (60 calls) |
+|---|---|---|---|
+| full, base2 / after / after2 / **after3** | 8 / 9 / 7 / **12** | 2 / 2 / 2 / **5** | 6 / 4 / 0 / **2** |
+| minimal, base2 / after / after2 / **after3** | 10 / 5 / 12 / **13** | 3 / 1 / 6 / **7** | 11 / 8 / 1 / **0** |
+
+Paired by task (valid, full vs minimal):
+
+| task | full | minimal |
+|---|---|---|
+| leaf | 3/3 | 3/3 |
+| nomad | 3/3 | 3/3 |
+| spaceship | 3/3 | 3/3 |
+| spooky | 3/3 | 3/3 |
+| pizza | 0/3 | 1/3 |
+
+Pizza full: two runs used all 60 calls, and one ended at 40 calls with model_status `running` and no submission.
+
+Above median, full vs minimal:
+
+| task | full | minimal |
+|---|---|---|
+| nomad | 3 | 3 |
+| spaceship | 2 | 3 |
+| pizza | 0 | 1 |
+
+Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky mean: full 0.618, minimal 0.593 (lower is better).
+
+- Phase 3 does not regress against P2.1. The full arm goes from 9 (after) and 7 (after2) valid to 12, and from 2 to 5 above median.
+- The full harness still does not beat the minimal arm: 12 vs 13 valid and 5 vs 7 above median. The gap is pizza plus one spaceship sample, and the difference is within noise at n=15.
+- Confound: b5-after and b5-after2 ran at 32k with no output cap. This run changes the context, the output cap, the profiles (P3.3) and the schema enums (P3.2) together, so it cannot attribute the gain to any one of them.
+- Open: the full arm on pizza (text and tabular). Two runs exhausted the budget without a valid submission; check their traces before claiming the full harness helps on harder tasks.

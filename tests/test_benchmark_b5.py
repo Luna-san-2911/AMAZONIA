@@ -379,7 +379,8 @@ def test_planned_commit_runs_record_their_identity_and_refuse_mismatches(repo, t
     assert plan["order"][0]["name"] == "b5-t-full-leaf-s1" and plan["binary_sha256"] == "e" * 64
     assert plan["limits"] == {"model_steps": 60, "worker_attempts": 10, "wall_seconds": 3600}
     assert set(plan["scripts_sha256"]) == {"benchmark_b3.py", "benchmark_b5_lib.py", "benchmark_b2.py",
-                                           "benchmark_b2_pilot.py"}
+                                           "benchmark_b2_pilot.py", "benchmark_b5_context.py"}
+    assert "model_context" not in plan  # a source before R38 P3.1 has no per-route ceiling
     assert plan["scripts_clean"] is False and len(plan["scripts_commit"]) == 40
     assert set(plan["inputs"]["leaf-classification"]) == {"public", "private"}
     assert call("freeze", "b5-t", "--commit", sha, "--steps", "60", "--executions", "10",
@@ -624,6 +625,20 @@ def test_freeze_like_allows_only_commit_and_binary_changes(repo, tmp_path):
     differs = call("freeze", "b5-other", "--like", "b5-t", "--commit", second, "--steps", "6",
                    "--allow-dirty-scripts")
     assert differs.returncode == 3 and "limits" in differs.stdout
+    (tmp_path / "stubs/benchmark_b2.py").write_text("# changed runner stub\n", encoding="utf-8")
+    scripts = call("freeze", "b5-new", "--like", "b5-t", "--commit", second, "--allow-dirty-scripts")
+    assert scripts.returncode == 3 and "scripts_sha256" in scripts.stdout
+    other = call("freeze", "b5-new", "--like", "b5-t", "--commit", second, "--allow-dirty-scripts",
+                 "--new-scripts", "benchmark_b3.py", "benchmark_b5_context.py")
+    assert other.returncode == 3 and "scripts_sha256" in other.stdout  # the runner change is not named
+    alone = call("freeze", "b5-new", "--commit", second, "--allow-dirty-scripts", "--steps", "60",
+                 "--executions", "10", "--wall-seconds", "3600", "--samples", "1",
+                 "--new-scripts", "benchmark_b2.py")
+    assert alone.returncode == 3 and "--like" in alone.stdout
+    allowed = call("freeze", "b5-new", "--like", "b5-t", "--commit", second, "--allow-dirty-scripts",
+                   "--new-scripts", "benchmark_b2.py")
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+    assert "scripts_sha256" in json.loads(allowed.stdout.strip().splitlines()[-1])["differences_from_like"]
 
 
 def test_r12_and_minimal_arms_use_the_r12_commit(repo, tmp_path):
@@ -685,3 +700,211 @@ def test_first_message_digest_ignores_the_per_step_egin_workspace():
     assert digest(line.format("wrsvfxev")) == digest(line.format("x0fxrsg3"))
     assert digest(line.format("wrsvfxev")) != digest(line.format("wrsvfxev").replace("Task", "Other"))
     assert digest(None) is None
+
+
+# R38 P3.6: the run store carries the NaviGator model_contexts record ----------------------------
+
+ROUTE = "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b"
+CONTEXT_STORAGE = '''import hashlib
+import json
+from pathlib import Path
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+class Store:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def path(self, category, key):
+        return self.root / category / (key + ".json")
+
+    def get(self, category, key, default=None):
+        path = self.path(category, key)
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+
+    def put(self, category, key, value):
+        self.path(category, key).parent.mkdir(parents=True, exist_ok=True)
+        self.path(category, key).write_text(json.dumps(value), encoding="utf-8")
+'''
+# Same contract as src/amazonia/route_context.py; the GET is replaced by a counted fake report.
+CONTEXT_RC = '''import os
+from pathlib import Path
+from .storage import digest
+
+ROUTE = "%s"
+CEILINGS = {ROUTE: 131072}
+OUTPUT_LIMITS = {ROUTE: 8192}
+CATEGORY, PIN, OUTPUT_PIN = "model_contexts", "context_ceiling", "output_limit"
+
+
+def stored_record(store, selection):
+    row = store.get(CATEGORY, digest(selection), {})
+    return row if isinstance(row, dict) and row.get("selection") == selection else {}
+
+
+def observe(store, selection):
+    with Path(os.environ["FAKE_PROBES"]).open("a", encoding="utf-8") as handle:
+        handle.write("GET /models\\n")
+    row = {"selection": selection, "reported_context": int(os.environ.get("FAKE_REPORTED", "262144")),
+           "reported_field": "max_input_tokens", "observed_at": 1.0}
+    store.put(CATEGORY, digest(selection), row)
+    return {"status": "reported", **row}
+
+
+def session_settings(store, selection, state, settings):
+    ceiling = CEILINGS.get(selection)
+    if ceiling is None or (stored_record(store, selection).get("reported_context") or 0) < ceiling:
+        ceiling = 32768
+    pins = {}
+    if state is None and selection in CEILINGS:
+        pins[PIN] = ceiling
+    if state is None and selection in OUTPUT_LIMITS:
+        pins[OUTPUT_PIN] = OUTPUT_LIMITS[selection]
+    return settings, pins
+''' % ROUTE
+CONTEXT_PILOT = STUB_PILOT.replace(
+    'from amazonia.egin_runtime import EginSession\n',
+    'from amazonia.egin_runtime import EginSession\nfrom amazonia.route_context import session_settings\n'
+    'from amazonia.storage import Store\n').replace(
+    '    agent = EginSession(None, "pilot", "route", task_instructions(), [])\n',
+    '    store = Store(run / "state")\n'
+    '    agent = EginSession(store, "pilot", "%s", task_instructions(), [])\n'
+    '    pins = {} if os.environ.get("STUB_DROP_PINS") else session_settings(store, "%s", None, {})[1]\n'
+    % (ROUTE, ROUTE)).replace(
+    'json.dumps({"messages": [first]})', 'json.dumps({"messages": [first], **pins})')
+
+
+@pytest.fixture
+def context_bench(repo, tmp_path, monkeypatch):
+    source, _ = repo
+    package = source / "src/amazonia"
+    (package / "storage.py").write_text(CONTEXT_STORAGE, encoding="utf-8")
+    (package / "route_context.py").write_text(CONTEXT_RC, encoding="utf-8")
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "route context")
+    root, sha, call = bench(tmp_path, (source, git(source, "rev-parse", "HEAD")))
+    (tmp_path / "stubs/benchmark_b2_pilot.py").write_text(CONTEXT_PILOT, encoding="utf-8")
+    probes = tmp_path / "probes.log"
+    monkeypatch.setenv("FAKE_PROBES", str(probes))
+    return root, sha, call, probes
+
+
+def test_freeze_probes_once_and_every_run_store_carries_the_record(context_bench):
+    root, sha, call, probes = context_bench
+    freeze_one(call, sha)
+    assert probes.read_text(encoding="utf-8").count("GET") == 1
+    plan = json.loads((root / "b5-plans/b5-t.json").read_text(encoding="utf-8"))
+    context = plan["model_context"]
+    assert context["pins"] == {"context_ceiling": 131072, "output_limit": 8192}
+    assert context["selection"] == ROUTE and context["record"]["reported_context"] == 262144
+    key = hashlib.sha256(json.dumps(ROUTE, sort_keys=True).encode()).hexdigest()
+    for variant in ("full", "minimal"):  # both arms run the same non-Home EginSession route
+        done = call("commit", "leaf-classification", f"b5-t-{variant}-leaf-s1", "--plan", "b5-t", "--sample",
+                    "1", *(["--minimal"] if variant == "minimal" else []))
+        assert done.returncode == 0, done.stdout + done.stderr
+        run = root / "runs" / f"b5-t-{variant}-leaf-s1"
+        stored = json.loads((run / "state/model_contexts" / (key + ".json")).read_text(encoding="utf-8"))
+        assert stored == context["record"]
+        record = json.loads((run / "b3.json").read_text(encoding="utf-8"))
+        assert record["checkpoint_pins"] == context["pins"] == record["model_context_pins"]
+    assert probes.read_text(encoding="utf-8").count("GET") == 1  # runs never probe
+
+
+def test_freeze_refuses_a_report_below_the_ceiling(context_bench, monkeypatch):
+    root, sha, call, _ = context_bench
+    monkeypatch.setenv("FAKE_REPORTED", "32768")
+    refused = call("freeze", "b5-t", "--commit", sha, "--steps", "60", "--executions", "10", "--wall-seconds",
+                   "3600", "--samples", "1", "--competitions", "leaf-classification", "--allow-dirty-scripts")
+    assert refused.returncode == 3 and "32768" in refused.stdout
+    assert not (root / "b5-plans/b5-t.json").exists()
+
+
+def test_missing_ceiling_trips_before_the_intent_and_any_model_call(context_bench):
+    root, sha, call, _ = context_bench
+    freeze_one(call, sha)
+    path = root / "b5-plans/b5-t.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    without = {k: v for k, v in plan.items() if k != "model_context"}
+    path.write_text(json.dumps(without), encoding="utf-8")
+    missing = call("commit", "leaf-classification", "b5-t-full-leaf-s1", "--plan", "b5-t", "--sample", "1")
+    assert missing.returncode == 3 and "model_contexts" in missing.stdout
+    plan["model_context"]["record"] = {}
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    empty = call("commit", "leaf-classification", "b5-t-full-leaf-s1", "--plan", "b5-t", "--sample", "1")
+    assert empty.returncode == 3 and "32768" in empty.stdout
+    assert not (root / "b5-intents/b5-t-full-leaf-s1.json").exists() and not (root / "runs").exists()
+
+
+def test_a_checkpoint_without_the_pins_fails_the_run(context_bench, monkeypatch):
+    root, sha, call, _ = context_bench
+    freeze_one(call, sha)
+    monkeypatch.setenv("STUB_DROP_PINS", "1")
+    done = call("commit", "leaf-classification", "b5-t-full-leaf-s1", "--plan", "b5-t", "--sample", "1")
+    assert done.returncode == 3 and "Run checkpoint pinned" in done.stdout
+    record = json.loads((root / "runs/b5-t-full-leaf-s1/b3.json").read_text(encoding="utf-8"))
+    assert record["checkpoint_pins"] == {"context_ceiling": None, "output_limit": None}
+    assert record["context_pins_ok"] is False
+    group, = b3["summarize"](root, "b5-t-")
+    assert group["flags"] == ["wrong_context"] and group["wrong_context"] == 1 and group["valid"] == 0
+    assert "1 wrong context pins" in b3["render"]([group])
+
+
+def test_good_pins_are_recorded_ok_and_a_second_freeze_of_the_name_makes_no_get(context_bench):
+    root, sha, call, probes = context_bench
+    freeze_one(call, sha)
+    assert call("commit", "leaf-classification", "b5-t-full-leaf-s1", "--plan", "b5-t", "--sample",
+                "1").returncode == 0
+    record = json.loads((root / "runs/b5-t-full-leaf-s1/b3.json").read_text(encoding="utf-8"))
+    assert record["context_pins_ok"] is True
+    group = next(g for g in b3["summarize"](root, "b5-t-") if g["arm"].startswith("full"))
+    assert group["flags"] == ["ok"] and group["valid"] == 1
+    (root / "b5-plans/b5-t.json").unlink()  # simulate a freeze that failed after its GET
+    again = call("freeze", "b5-t", "--commit", sha, "--steps", "60", "--executions", "10", "--wall-seconds",
+                 "3600", "--samples", "1", "--competitions", "leaf-classification", "--allow-dirty-scripts")
+    assert again.returncode == 3 and "b5-model-contexts" in again.stdout
+    assert probes.read_text(encoding="utf-8").count("GET") == 1
+
+
+def test_unplanned_run_at_a_ceiling_source_warns(context_bench):
+    root, sha, call, probes = context_bench
+    done = call("commit", "leaf-classification", "b5-u-full-leaf-s1", "--commit", sha, "--sample", "1")
+    assert done.returncode == 0 and "32,768" in done.stderr
+    assert not probes.exists()
+
+
+def test_session_guard_binds_store_and_selection_by_name():
+    class Session:
+        def __init__(self, store, session, selection, instructions, functions):
+            self.instructions = "Full identity\n\n" + instructions
+
+    seen = []
+    live = {"EginSession": Session}
+    b3["guard_sessions"](live, "Full identity", before=lambda store, selection: seen.append((store, selection)))
+    live["EginSession"]("S", "pilot", instructions="Task", functions=[], selection="route")
+    assert seen == [("S", "route")]
+
+
+def test_context_check_uses_the_real_route_context(tmp_path):
+    from amazonia import route_context, storage
+    ctx = b3["ctx"]
+    assert ctx.ROUTE == route_context.NAVIGATOR_NEMOTRON and ctx.applies(route_context)
+    assert (route_context.PIN, route_context.OUTPUT_PIN) == tuple(ctx.EXPECTED)
+    assert route_context.OUTPUT_LIMITS[ROUTE] == ctx.EXPECTED["output_limit"]
+    record = {"selection": ROUTE, "reported_context": 262144, "reported_field": "max_input_tokens",
+              "observed_at": 1.0}
+    context = {"selection": ROUTE, "record": record, "pins": dict(ctx.EXPECTED)}
+    store = storage.Store(tmp_path / "run")
+    assert ctx.check_new_session(route_context, storage, context, store=store) == ctx.EXPECTED
+    assert route_context.observed(store, ROUTE) == 262144  # written where observe writes it
+    for broken in ({}, {**record, "reported_context": 32768}):
+        with pytest.raises(RuntimeError, match="32768"):
+            ctx.check_new_session(route_context, storage, {**context, "record": broken}, folder=tmp_path)
+    with pytest.raises(RuntimeError, match="route"):
+        ctx.check_new_session(route_context, storage, context, store=store, selection="other")
+    with pytest.raises(RuntimeError, match="Run checkpoint"):
+        ctx.check_checkpoint({"context_ceiling": 32768, "output_limit": 8192}, context)
+    assert ctx.check_checkpoint({"context_ceiling": 131072, "output_limit": 8192}, context) == ctx.EXPECTED

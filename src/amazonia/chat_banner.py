@@ -1,9 +1,10 @@
 """Trusted chat banner: route, mode, sandbox, context, turn, approvals and cluster owners.
 
 Terminal output only. Nothing here reaches the model, its prompt, tool specs or Egin
-settings. The banner reads the local store and the shipped agent settings: it never
-contacts a Remote, a provider or Docker, and reads no credential. A section whose
-source fails shows as unavailable, so the banner never stops chat from starting.
+settings. The banner reads the local store and the shipped agent settings, with the
+context ceiling a checkpoint pinned (route_context): it never contacts a Remote, a
+provider or Docker, and reads no credential. A section whose source fails shows as
+unavailable, so the banner never stops chat from starting.
 Values read from the store are reduced to one printable line before display, and
 every row fits in 100 characters.
 """
@@ -25,6 +26,7 @@ from .project_authorization import ACTIVE
 from .providers import CLOUD_URL, NAVIGATOR_URL, parse_model
 from .readable_outputs import when
 from .resume_rules import checkpoint_turn, ssh_unfinished as _unfinished_ssh
+from .route_context import session_ceiling, with_ceiling
 from .skill_assets import AGENT
 from .storage import Blocked, ident
 
@@ -105,10 +107,12 @@ def _turn(store, session, egin_session):
     return checkpoint_turn(store, checkpoint_key(store, session, egin_session))
 
 
-def _limit(store, model):
-    """The limit context_window.limits would apply, read without credentials."""
+def _limit(store, model, state):
+    """The limit context_window.limits would apply, read without credentials or network:
+    the checkpoint's pinned ceiling, or for a new session the route's recorded ceiling."""
     configured = store.get("runtime", "context_limits", {}).get(model, {})
-    ceiling = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))["context_limit"]
+    shipped = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
+    ceiling = with_ceiling(shipped, session_ceiling(store, model, state))["context_limit"]
     limit = configured.get("tokens", ceiling)
     return limit if type(limit) is int and 2048 <= limit <= ceiling else None
 
@@ -119,7 +123,7 @@ def context(store, *, model, session, egin_session=None) -> list[str]:
     usage = usage if isinstance(usage, dict) else {}
     limit = usage.get("limit_tokens")
     if type(limit) is not int or limit <= 0:
-        limit = _limit(store, model) if model else None
+        limit = _limit(store, model, state) if model else None
     size, budget = usage.get("bytes"), usage.get("input_budget_bytes")
     limit_text = f"{limit:,}-token limit" if limit else "limit unknown"
     if type(size) is int and type(budget) is int and budget > 0 and size >= 0:
@@ -144,20 +148,30 @@ def stopped(store, state) -> str:
 
 
 def turn(store, *, session, egin_session=None, ssh_unfinished=False) -> list[str]:
+    from .archive_text import reconcile_hint
+    from .session_registry import ARCHIVE, uncertain_predecessors
     state, kind = _turn(store, session, egin_session)
+    archived = [f"archived chat {_clean(key, 44)} may have had an effect in its last step; to reconcile it, "
+                + reconcile_hint({**(store.get(ARCHIVE, key) or {}), "archive_id": _clean(key, 44)},
+                                 _clean(session, 60)) for key in uncertain_predecessors(store, session)[-1:]]
     if kind == "unfinished":
-        return ["last turn unfinished: " + ("/resume-turn" if ssh_unfinished else "/resume")]
+        return ["last turn unfinished: " + ("/resume-turn" if ssh_unfinished else "/resume")] + archived
     if kind == "stopped":
-        return [stopped(store, state)]
-    return [TURN[kind]] if kind in TURN else []
+        return [stopped(store, state)] + archived
+    return ([TURN[kind]] if kind in TURN else []) + archived
 
 
 def approvals(store, session) -> list[str]:
     rows = [row for row in store.items("proposals")
             if isinstance(row, dict) and row.get("session") == session]
+    from .session_registry import predecessor_proposals
     pending = sum(row.get("status") == "pending" for row in rows)
     uncertain = [_clean(row.get("id"), 40) for row in rows if row.get("status") == "needs_reconciliation"]
     text = f"{pending} pending: type pending to review" if pending else "none pending"
+    tagged = predecessor_proposals(store, session) if rows else {}
+    archived = sum(row.get("status") == "pending" and row.get("id") in tagged for row in rows)
+    if archived:
+        text += f" ({archived} from an archived chat: approve <id> only)"
     if uncertain:
         shown = uncertain[0] if len(uncertain) == 1 else "<id>"
         verb = "needs" if len(uncertain) == 1 else "need"

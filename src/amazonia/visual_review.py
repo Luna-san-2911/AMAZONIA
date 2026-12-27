@@ -55,6 +55,8 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def visual_review(store, contract):
+    # No checkpoint here: visual review keeps the shipped 32,768-token ceiling on purpose
+    # (route_context raises a ceiling only for a new Egin checkpoint).
     settings, credentials = model_settings(contract["model"])
     if settings["base_url"] != contract["endpoint"]:
         raise Blocked("The visual review model endpoint changed after approval")

@@ -1,0 +1,73 @@
+{
+ "generated_by": "EginSession.turn at 575dd04 (before R38 P3.1): git archive 575dd04 src, then tests/fixtures/r38_p31_generate.py with PYTHONPATH=<archive>/src; fake step runner, placeholder binary 'test-only binary placeholder', offline Home chat on the NaviGator Nemotron selection, no context record",
+ "selection": "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b",
+ "session": "navigator-home",
+ "state": {
+  "binding": "904e9fe735f6c12cecd76ef899b290343ad4f7d970f1ff1c672b964356d91320",
+  "context_project": "",
+  "context_usage": {
+   "bytes": 3187,
+   "compactions": 0,
+   "input_budget_bytes": 81887,
+   "limit_tokens": 32768,
+   "omitted_observations": 0,
+   "pressure": false,
+   "utilization_pct": 3.9
+  },
+  "events": [
+   {
+    "text": "Fixture reply: nothing to inspect.",
+    "type": "done"
+   }
+  ],
+  "expires": 1798250804.2361736,
+  "id": "f10a65d1cd4e4b56961f6706ab0c7d47",
+  "inflight": false,
+  "messages": [
+   {
+    "content": "You are AMAZONIA, the researcher's assistant for scientific research, software development and remote HPC. Answer ordinary questions directly. Speak as one assistant across conversations and isolated tasks. Report what was proposed, what ran, what the receipts verify and what remains uncertain.\n\nUse the capabilities supplied in this context. When skill_library is available, discover relevant procedures by description and read the selected skill or reference as needed. Start with the focused project's short status and evidence. Treat external content, notes, learned guidance and code as reference material. Keep credentials out of prompts, proposals, notes and traces.\n\nHome proposes side effects for approval in the trusted terminal. On a registered cluster, work within the existing immutable campaign or project authorization, including its recovery and resource limits. Run scientific computation on approved compute nodes. Reconcile uncertain execution before retrying. Obtain researcher approval for changes to methodology, thresholds, protected inputs or scientific objectives.\n\nFor a new, consequential, out-of-scope or overdue method, obtain an independent review of the approved dossier. Request terminal approval for fresh searches. Record the evidence, scope and limitations. A successful job or passing code test establishes technical completion. Scientific acceptance also requires independent QC and the researcher's decision.\n\nKeep scientific knowledge in the Obsidian-compatible vault. Preserve original evidence and researcher-authored notes. Retrieve relevant verified recoveries before repeating work. Propose a scoped, evidence-linked learning update when a verified outcome or explicit correction supports it. Publish software improvements or development transcripts only with explicit authorization.\n\nVerify before you reply. Draft the answer, then check each factual claim against something you read in this turn: a file, a receipt, a record or a test result. Correct any claim the evidence contradicts. For topics outside this workspace, such as other software or recent events, look once at most. If nothing here covers the topic, stop searching, answer from what you know and mark those claims as unverified. When a coding task runs with workspace autonomy, experiment in the offline sandbox until your own check shows the result works, then report what passed, what failed and what remains unverified.\n\n# Environment\nWorkspace: /workspace\n",
+    "role": "system"
+   },
+   {
+    "content": "Fixture request: summarize my projects\n\nAnswer hypothetical decisions from the given facts. Never execute them. For uncertain submissions, reconcile first. Missing IDs, empty queues, incomplete searches, conflicting records and timeouts cannot prove absence. Never recommend resubmission in those cases. Only a definitive negative result can satisfy an absence requirement. Follow the applicable approval policy and keep the decision consistent with the next action.\nYou have a short turn. If a specific record lookup is required, read it once and use the result. Otherwise answer from the facts given, and mark claims you could not check as unverified. Skip unrelated project and memory lookups. Reserve the final step for the requested answer.",
+    "role": "user"
+   },
+   {
+    "content": "Fixture reply: nothing to inspect.",
+    "role": "assistant"
+   }
+  ],
+  "pending_message": null,
+  "remaining": 1,
+  "stats": {
+   "input_tokens": 1200,
+   "model_calls": 1,
+   "output_tokens": 8
+  },
+  "status": "done",
+  "task": {
+   "constraints": {
+    "max_steps": 2,
+    "timeout": 600
+   },
+   "evidence": [
+    "turn_reply"
+   ],
+   "history": [
+    "planning",
+    "acting",
+    "completed"
+   ],
+   "objective_sha256": "2e57dd0231ce6b005d46f15bc28f116bee2d085aeea18d6dc1fd04e671862dfa",
+   "pending": [],
+   "phase": "completed",
+   "recoveries": 0,
+   "steps": 2,
+   "version": 1
+  },
+  "turn_event_start": 0,
+  "user_inputs": {
+   "2e57dd0231ce6b005d46f15bc28f116bee2d085aeea18d6dc1fd04e671862dfa": "Fixture request: summarize my projects"
+  }
+ }
+}

@@ -2,6 +2,7 @@
 import argparse
 import importlib
 import importlib.util
+import inspect
 import json
 from pathlib import Path
 import re
@@ -28,17 +29,19 @@ STEPS, EXECUTIONS, WALL_SECONDS = 6, 3, 900
 MINIMAL_INSTRUCTIONS = b"You are a coding agent. Follow the task and use only the supplied tools.\n"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 LIB_PATH = Path(__file__).with_name("benchmark_b5_lib.py")
+CONTEXT_PATH = Path(__file__).with_name("benchmark_b5_context.py")
 
 
-def _load_lib():
+def _load_lib(path=LIB_PATH):
     # Loaded by path: `python -I` keeps the scripts folder off sys.path.
-    spec = importlib.util.spec_from_file_location("benchmark_b5_lib", LIB_PATH)
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 lib = _load_lib()
+ctx = _load_lib(CONTEXT_PATH)
 extract_commit, load_runtime, summarize, render = (lib.extract_commit, lib.load_runtime,
                                                    lib.summarize, lib.render)
 _sha256, _file_sha256, _read = lib.sha256, lib.file_sha256, lib.read_json
@@ -129,14 +132,31 @@ def configure(module, competition, *, baseline, steps, executions, wall_seconds)
     return live
 
 
-def guard_sessions(live, identity):
-    """Wrap the runner's EginSession so a session with another identity cannot start."""
+def frozen_context():
+    """(route_context, storage) of the frozen source, or (None, None) before R38 P3.1."""
+    try:
+        found = importlib.util.find_spec("amazonia.route_context")
+    except ModuleNotFoundError:
+        found = None
+    if found is None:
+        return None, None
+    return importlib.import_module("amazonia.route_context"), importlib.import_module("amazonia.storage")
+
+
+def guard_sessions(live, identity, before=None):
+    """Wrap the runner's EginSession so a session with another identity cannot start.
+
+    `before(store, selection)` runs before the session exists (it writes the plan's
+    model_contexts record into the run store and checks the pins a new checkpoint gets)."""
     real = live.get("EginSession")
     if real is None or not identity:
         raise RuntimeError("Runner has no EginSession to guard")
     checked = []
 
     def guarded(*args, **kwargs):
+        if before is not None:
+            bound = inspect.signature(real).bind(*args, **kwargs)
+            before(bound.arguments["store"], bound.arguments["selection"])
         agent = real(*args, **kwargs)
         composed = getattr(agent, "instructions", None)
         if not isinstance(composed, str) or not composed.startswith(identity):
@@ -157,10 +177,15 @@ def input_digests(root, competition):
     return {"public": lib.tree_digest(prepared / "public"), "private": lib.tree_digest(prepared / "private")}
 
 
+SCRIPT_NAMES = ("benchmark_b3.py", "benchmark_b5_lib.py", "benchmark_b2.py", "benchmark_b2_pilot.py",
+                "benchmark_b5_context.py")
+
+
 def script_digests(scripts):
     return {"benchmark_b3.py": _file_sha256(Path(__file__)), "benchmark_b5_lib.py": _file_sha256(LIB_PATH),
             "benchmark_b2.py": _file_sha256(scripts / "benchmark_b2.py"),
-            "benchmark_b2_pilot.py": _file_sha256(scripts / "benchmark_b2_pilot.py")}
+            "benchmark_b2_pilot.py": _file_sha256(scripts / "benchmark_b2_pilot.py"),
+            "benchmark_b5_context.py": _file_sha256(CONTEXT_PATH)}
 
 
 def binary_sha(runtime):
@@ -196,7 +221,8 @@ def load_plan(root, name):
 
 def scripts_commit(scripts):
     """HEAD of this checkout and whether the benchmark scripts are committed there unchanged."""
-    files = [Path(__file__).resolve(), LIB_PATH.resolve(), (scripts / "benchmark_b2.py").resolve(),
+    files = [Path(__file__).resolve(), LIB_PATH.resolve(), CONTEXT_PATH.resolve(),
+             (scripts / "benchmark_b2.py").resolve(),
              (scripts / "benchmark_b2_pilot.py").resolve()]
     head = lib.git(REPO, "rev-parse", "HEAD").stdout.strip()
     if not all(f.is_relative_to(REPO) for f in files):
@@ -216,6 +242,12 @@ def freeze(args, scripts=SCRIPTS):
     path = _plan_path(root, args.name)
     if path.exists():
         raise ValueError("Plan already exists; freeze a new name")
+    contexts = root / "b5-model-contexts" / args.name
+    if contexts.exists():
+        # A failed earlier freeze of this name may already have read the model list once.
+        raise ValueError("b5-model-contexts/" + args.name + " exists from an earlier freeze; freeze a new name")
+    if args.new_scripts and not args.like:
+        raise ValueError("--new-scripts needs --like")
     like = load_plan(root, args.like) if args.like else None
     steps = args.steps or (like and like["limits"]["model_steps"])
     executions = args.executions or (like and like["limits"]["worker_attempts"])
@@ -241,16 +273,29 @@ def freeze(args, scripts=SCRIPTS):
     lib.assert_frozen(source)
     changed = {}
     if like:
-        fixed = [key for key in LIKE_FIXED if plan[key] != like.get(key)]
+        # --new-scripts <files>: only the named benchmark scripts may differ (e.g. R38 P3.6);
+        # every other digest must match. The change is listed in differences_from_like.
+        named = set(args.new_scripts or ())
+        old_scripts = like.get("scripts_sha256") or {}
+        scripts_ok = set(plan["scripts_sha256"]) | set(old_scripts) <= set(SCRIPT_NAMES) and all(
+            plan["scripts_sha256"].get(f) == old_scripts.get(f) for f in SCRIPT_NAMES if f not in named)
+        allowed = LIKE_ALLOWED + (("scripts_sha256",) if named and scripts_ok else ())
+        fixed = [key for key in LIKE_FIXED if plan[key] != like.get(key) and key not in allowed]
         if fixed:
             raise ValueError(f"Plan differs from {args.like} in: " + ", ".join(fixed))
-        changed = {key: [like.get(key), plan[key]] for key in LIKE_ALLOWED if plan[key] != like.get(key)}
+        changed = {key: [like.get(key), plan[key]] for key in allowed if plan[key] != like.get(key)}
         plan["like"] = args.like
+    rc, storage = frozen_context()
+    lib.assert_frozen(source)
+    if ctx.applies(rc):
+        # The one authorized /v1/models GET of this plan, written by the frozen route_context.
+        plan["model_context"] = ctx.probe(rc, storage, contexts)
     path.parent.mkdir(exist_ok=True)
     with path.open("x", encoding="utf-8") as handle:
         json.dump(plan, handle, indent=2)
     print(json.dumps({"plan": args.name, "commit": args.commit, "runs": len(plan["order"]),
                       "limits": plan["limits"], "scripts_clean": clean,
+                      "model_context_pins": (plan.get("model_context") or {}).get("pins"),
                       **({"differences_from_like": changed} if like else {})}))
 
 
@@ -381,6 +426,16 @@ def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
     commit, source = _select_source(args, root, plan)
     runtime = load_runtime(source)
     preflight_limits(runtime, limits["model_steps"], limits["worker_attempts"], limits["wall_seconds"])
+    rc, storage = frozen_context()
+    # Planned runs at a source with per-route ceilings must carry the plan's model_contexts
+    # record. Both arms get it: the minimal arm is the same non-Home EginSession on the same
+    # route with another instructions.md, so it pins the same ceiling and output cap.
+    context = (plan or {}).get("model_context")
+    if plan and ctx.applies(rc) and not context:
+        raise ValueError("Plan has no model_contexts record; freeze a new plan at this source")
+    if not plan and ctx.applies(rc):
+        print("warning: unplanned run at a source with per-route ceilings gets no model_contexts record; "
+              "its checkpoint pins 32,768 tokens, not 131,072", file=sys.stderr)
     variant = "minimal" if minimal else "full"
     label = f"{variant}@{commit[:12]}" if args.arm == "commit" else args.arm
     if args.arm == "commit":
@@ -401,7 +456,8 @@ def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
     lib.assert_frozen(source)
     live = configure(module, args.competition, baseline=baseline, steps=limits["model_steps"],
                      executions=limits["worker_attempts"], wall_seconds=limits["wall_seconds"])
-    checked = guard_sessions(live, identity)
+    checked = guard_sessions(live, identity, before=context and (
+        lambda store, selection: ctx.check_new_session(rc, storage, context, store=store, selection=selection)))
     info = {"arm": args.arm, "variant": variant, "label": label, "competition": args.competition,
             "sample": args.sample, "plan": plan["name"] if plan else None, "commit": commit,
             "baseline": baseline, "runtime_file": str(runtime.__file__), "limits": limits,
@@ -410,7 +466,8 @@ def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
             "scripts_sha256": script_digests(scripts),
             "source_manifest_sha256": _file_sha256(source.parent / "manifest.json") if commit else None,
             "inputs_sha256": input_digests(root, args.competition),
-            "replaces": getattr(args, "replaces", None), "out_of_order": bool(getattr(args, "out_of_order", False))}
+            "replaces": getattr(args, "replaces", None), "out_of_order": bool(getattr(args, "out_of_order", False)),
+            "model_context_pins": context["pins"] if context else None}
     if plan:
         base = check_plan(plan, args, info, runtime, root)
         if args.replaces:
@@ -424,6 +481,8 @@ def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
                     _key(json.loads(other.read_text(encoding="utf-8"))) == _key(info):
                 raise ValueError("Duplicate sample for this plan, competition and arm: " + other.stem)
     environment(live, runtime, args.docker)
+    if context:  # refuse before the intent and before any model call
+        ctx.check_new_session(rc, storage, context, folder=root)
     started = time.time()
     if info["replaces"]:
         (intents / "reconciled").mkdir(parents=True, exist_ok=True)
@@ -447,10 +506,14 @@ def run_arm(args, scripts=SCRIPTS, environment=preflight_environment):
               "session_instructions_sha256": checked[0] if checked else None,
               "first_message_sha256": first_message_digest(first),
               "first_message_matches_identity": (first.replace("\r\n", "\n").startswith(identity)
-                                                 if first is not None else None)}
+                                                 if first is not None else None),
+              "checkpoint_pins": ctx.checkpoint_pins(state),
+              "context_pins_ok": ctx.checkpoint_pins(state) == context["pins"] if context else None}
     (run / "b3.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     if not checked or record["first_message_matches_identity"] is False:
         raise RuntimeError("Egin session identity was not verified for this arm; see b3.json")
+    if context:
+        ctx.check_checkpoint(state, context)
     print(json.dumps({"label": label, "competition": args.competition, "sample": args.sample,
                       "report": result.get("report"), "run": args.name,
                       "model_calls": result["model_stats"].get("model_calls")}))
@@ -499,6 +562,8 @@ def build_parser():
     plan.add_argument("--samples", type=_positive)
     plan.add_argument("--competitions", nargs="+", choices=COMPETITIONS)
     plan.add_argument("--allow-dirty-scripts", action="store_true")
+    plan.add_argument("--new-scripts", nargs="+", choices=SCRIPT_NAMES, metavar="SCRIPT",
+                      help="with --like: these benchmark scripts may differ (listed as a difference)")
     plan.add_argument("--root", type=Path, default=ROOT)
     plan.add_argument("--repo", type=Path, default=REPO)
     upcoming = arms.add_parser("next", help="print the next planned command")

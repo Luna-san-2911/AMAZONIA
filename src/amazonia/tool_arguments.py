@@ -69,8 +69,12 @@ def ignored_arguments(tool, schema, args):
     return {"tool": tool, "keys": len(args), "names": names[:8]}
 
 
-def check_arguments(tool, sig, schema, args):
-    """Bind `args` to `sig` or raise an ArgumentError naming the first offending field."""
+def check_arguments(tool, sig, schema, args, *, invalid=None):
+    """Bind `args` to `sig` or raise an ArgumentError naming the first offending field.
+
+    `invalid(field, value)` may supply the tool's own curated error for a value the schema
+    rejects (egin_bridge.invalid_argument); None keeps the generic message.
+    """
     accepted = list(schema["properties"])
     if not isinstance(args, dict):
         form = "a JSON string" if isinstance(args, str) else "a non-object value"
@@ -91,6 +95,9 @@ def check_arguments(tool, sig, schema, args):
     for key, value in args.items():
         rule = schema["properties"][key]
         if not _valid(rule, value):
+            custom = invalid(key, value) if invalid is not None else None
+            if custom is not None:
+                raise custom
             quoted = isinstance(value, str) and "integer" in expected(rule)
             message = (f"Parameter {key} of {tool} must be {expected(rule)}"
                        + (" (send a JSON number, not a quoted string)." if quoted else "."))

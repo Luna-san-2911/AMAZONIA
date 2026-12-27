@@ -2,13 +2,19 @@
 from __future__ import annotations
 from typing import Literal
 from .storage import ident
+from .action_names import ACTION_NAMES
 from .skills import preferences, skill
 from .evolution import due_policies
 from .provenance import evidence_index
-from .egin_bridge import MAX_TOOLS, replay_safe_read
+from .egin_bridge import MAX_TOOLS, invalid_argument, replay_safe_read
 from .readable_outputs import Raw, activity_summary, presented
 from .tool_errors import ArgumentError, ToolError, require_id
 from .verification import remote_observations, verification_status
+
+# The approved action names, or blank to list them. A module-level Literal, because the
+# bridge resolves annotations in this module; the sorted tuple keeps the specs deterministic.
+ActionName = Literal[("", *ACTION_NAMES)]
+
 
 def create_tools(home, actions, session):
     """Expose a small stable capability surface, not every internal operation.
@@ -21,7 +27,12 @@ def create_tools(home, actions, session):
                                       "scientific_qc", "activity", "evolution", "autonomous_project"],
                        host: str = "", campaign: str = "", key: str = "",
                        limit: int = 30) -> dict:
-        """Read verified project, HPC, QC, activity or evolution status (no side effects)."""
+        """Read verified project, HPC, QC, activity or evolution status (no side effects).
+
+        By scope: overview, evolution: none; activity: limit, key raw = full records;
+        host: host, key verification = SSH checks; input: host, key = input ID;
+        campaign, scientific_qc, autonomous_project: host, campaign = campaign or project ID.
+        """
         if type(limit) is not int or not 1 <= limit <= 30:
             raise ArgumentError("limit", "Status history limit must be 1-30.")
         if scope == "overview":
@@ -77,6 +88,9 @@ def create_tools(home, actions, session):
 
     def propose(action: str, parameters: dict) -> dict:
         """Prepare an immutable terminal-approved action; NEVER execute it."""
+        if action not in ACTION_NAMES:
+            from .action_contracts import unknown_action
+            raise unknown_action(action)
         rec = actions.propose(action, parameters, session)
         return {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
                 "message": "Proposed only. Wait for the terminal approval."}
@@ -85,7 +99,10 @@ def create_tools(home, actions, session):
     @presented
     def action_history(scope: Literal["recent", "result"],
                        proposal_id: str = "") -> list | dict:
-        """Inspect real action receipts, including pending, failed and approved outcomes."""
+        """Inspect real action receipts, including pending, failed and approved outcomes.
+
+        By scope: recent: none; result: proposal_id from recent.
+        """
         if scope == "result":
             return actions.receipt(require_id(proposal_id, "proposal_id", "Scope result needs a proposal_id "
                                               "from action_history recent.", suggested_tools=("action_history",)),
@@ -95,8 +112,12 @@ def create_tools(home, actions, session):
         raise ValueError("Unsupported history scope")
 
     @replay_safe_read
-    def action_schema(action: str = "") -> dict:
-        """Get the approved operation schema without exposing extra tools."""
+    @invalid_argument(_unknown_action)
+    def action_schema(action: ActionName = "") -> dict:
+        """Get the approved operation schema without exposing extra tools.
+
+        Blank action lists the names.
+        """
         from .action_contracts import describe_action
         return describe_action(action)
 
@@ -148,6 +169,14 @@ def create_tools(home, actions, session):
     return tools
 
 
+def _unknown_action(field, value):
+    """action_schema's curated error for a name outside its enum, the same as propose gives."""
+    if field == "action" and isinstance(value, str) and value:
+        from .action_contracts import unknown_action
+        return unknown_action(value)
+    return None
+
+
 def need_project(project):
     return require_id(project, "project", "This scope needs a project ID in project; read_context projects "
                       "lists them.", suggested_tools=("read_context",))
@@ -160,7 +189,13 @@ def _context_tools(home, session):
                                     "learning", "instincts", "autonomous_projects", "entire_history"],
                      project: str = "", query: str = "",
                      role: Literal["all", "core", "code", "scout"] = "all") -> dict | list | str:
-        """Read bounded project notes, past evidence, research, or local preferences."""
+        """Read bounded project notes, past evidence, research, or local preferences.
+
+        By scope: projects, autonomous_projects, active_project, preferences, memory_domains: none;
+        focus, methods, entire_trail: project; method: project, query = method ID;
+        brief, dossiers: project, query (optional); entire_history: project, query;
+        notes: project (blank = shared), query; learning, instincts: optional project, role, query.
+        """
         if scope == "projects":
             return home.store.items("projects")
         if scope == "autonomous_projects":
@@ -251,7 +286,12 @@ def _context_tools(home, session):
                          host: str = "", tool_requirements: list | None = None,
                          python_candidates: list[str] | None = None,
                          recipe: dict | None = None) -> dict:
-        """Inventory software, group compatible requirements or validate a pinned recipe."""
+        """Inventory software, group compatible requirements or validate a pinned recipe.
+
+        By scope: inventory: host (optional, blank = Home); environments: tool_requirements (1-10 objects:
+        name, packages, python_requires, tests), python_candidates (optional); recipe: recipe (pinned
+        object), host (optional).
+        """
         if scope == "inventory":
             from .software import inventory, starter_recipes
             rows = (home.remote_factory(home.host(require_id(host, "host", "Use a registered host ID.")))
@@ -281,7 +321,11 @@ def _context_tools(home, session):
     @replay_safe_read
     def skill_library(scope: Literal["list", "read", "reference", "asset"],
                       name: str = "", reference: str = "") -> list[str] | str | dict:
-        """Read skills or inspect the exact current skill/role revision for evolution."""
+        """Read skills or inspect the exact current skill/role revision for evolution.
+
+        By scope: list: none; read: name; reference: name, reference = references/<file>.md;
+        asset: reference = skill or role, name.
+        """
         from .skills import skill_catalog, skill_reference, effective_asset
         if scope == "list":
             return skill_catalog()

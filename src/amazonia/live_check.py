@@ -7,6 +7,7 @@ No provider response body, token, or credential is printed or persisted.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -42,13 +43,13 @@ def _request(url: str, headers: dict, *, payload: dict | None = None,
             raise Blocked("Provider rate limit reached (HTTP 429).") from None
         raise Blocked("Provider request failed (HTTP " + str(exc.code) +
                       "); check model compatibility and account access.") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
         raise Blocked("Provider not reachable; check network access and endpoint availability.") from None
     if len(raw) > response_limit:
         raise Blocked("Provider response exceeded the safety limit.")
     try:
         obj = json.loads(raw.decode("utf-8"))
-    except (UnicodeError, ValueError):
+    except (UnicodeError, ValueError, RecursionError):  # RecursionError: deeply nested JSON
         raise Blocked("Provider returned an invalid JSON response.") from None
     if not isinstance(obj, dict):
         raise Blocked("Provider returned an unexpected response.")

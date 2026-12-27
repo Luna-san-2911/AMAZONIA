@@ -226,7 +226,10 @@ def _canonical(value):
 
 
 def run_flag(record, result):
-    """ok, unverified (arm identity not proven), no_model_call, or stopped_early.
+    """ok, unverified (arm identity not proven), wrong_context, no_model_call, or stopped_early.
+
+    wrong_context: the run's Egin checkpoint did not pin the plan's context ceiling and output
+    cap (R38 P3.6), so it did not measure the planned conditions; it is not counted as valid.
 
     stopped_early is a Blocked stop other than the step budget. It is usually a harness
     reliability failure (what R38 measures), not only infrastructure, so it stays in the
@@ -234,6 +237,8 @@ def run_flag(record, result):
     if "session_identity_checked" in record and (not record["session_identity_checked"]
                                                  or record.get("first_message_matches_identity") is False):
         return "unverified"
+    if record.get("context_pins_ok") is False:
+        return "wrong_context"
     calls = (result.get("model_stats") or {}).get("model_calls") or 0
     summary = str(result.get("summary") or "")
     if not calls:
@@ -248,7 +253,8 @@ SHARED = ("binary", "limits", "task_prompt", "inputs", "scripts")   # must match
 PER_ARM = ("agent_prompt", "first_message", "source")               # must match within an arm
 SERIES = ("samples", "flags", "scores", "above_median", "evaluator_execution", "model_calls",
           "wall_seconds", "model_status")
-COUNTS = ("runs", "valid", "crashed", "replaced", "no_model_call", "stopped_early", "unverified", "duplicates",
+COUNTS = ("runs", "valid", "crashed", "replaced", "no_model_call", "stopped_early", "unverified", "wrong_context",
+          "duplicates",
           "receipt_mismatch")
 
 
@@ -291,9 +297,10 @@ def summarize(root, prefix):
         group["no_model_call"] += flag == "no_model_call"
         group["stopped_early"] += flag == "stopped_early"
         group["unverified"] += flag == "unverified"
+        group["wrong_context"] += flag == "wrong_context"
         report = result.get("report") or {}
         valid = bool(report.get("valid_submission"))
-        group["valid"] += valid and flag != "unverified"  # the official grader count
+        group["valid"] += valid and flag not in ("unverified", "wrong_context")  # the official grader count
         for key, value in zip(SERIES, (sample, flag, report.get("score") if valid else None,
                                        report.get("above_median") if valid else None,
                                        result.get("evaluator_execution"),
@@ -332,7 +339,7 @@ def _cells(values, form=str):
 
 NOTES = (("crashed", "crashed or unfinished"), ("replaced", "replaced"), ("no_model_call", "no_model_call"),
          ("stopped_early", "stopped_early"),
-         ("unverified", "identity unverified"), ("duplicates", "duplicate samples"),
+         ("unverified", "identity unverified"), ("wrong_context", "wrong context pins"), ("duplicates", "duplicate samples"),
          ("receipt_mismatch", "receipt mismatch"))
 
 

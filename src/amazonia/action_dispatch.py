@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from .models import Campaign, Resources
 from .remote import Host
+from .action_names import ACTION_NAMES
 from .action_preflight import ENTIRE_CAPTURE_UNSUPPORTED, check_preconditions
 from .effects import checks_region
 from .storage import Blocked, canonical, ident
@@ -282,7 +283,11 @@ _HANDLERS = {
     "browser_check": _browser_check,
     "visual_review": _visual_review,
 }
-ACTIONS = frozenset(_HANDLERS)
+# A new action also needs an ACTION_NAMES entry, which changes the Home specs: see the
+# migration note in action_names and home_migration.DEFINITIONS.
+if set(_HANDLERS) != set(ACTION_NAMES):
+    raise RuntimeError("Action handlers and action_names.ACTION_NAMES disagree")
+ACTIONS = frozenset(ACTION_NAMES)
 
 
 def dispatch_action(home, store, action, p):

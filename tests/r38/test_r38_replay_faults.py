@@ -6,6 +6,7 @@ tests (no xfail): a failure means a change broke an invariant, not that a task l
 import json
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -105,15 +106,33 @@ def test_same_failing_call_twice_reports_no_progress(rpc_call):
     assert rpc_call(caps, "read_public", {"filename": "description.txt"})[1]["code"] != "NO_PROGRESS"
 
 
-# Computed on main 61a2ebf (src/ is identical at r38/reliability 2a81799).
-HOME_SPECS_SHA256 = "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab"
-HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
-BINDING = ("Phase 1 must be binding-safe (R38 plan rule 2): the Egin binding digest covers the "
-           "tool specs and instructions, so changing them strands every saved checkpoint. "
-           "Move the change to phase 3 with a migration tested on R37 checkpoints.")
+# The previous release's (R37) Home specs, computed on main 61a2ebf (src/ was identical at
+# r38/reliability until P3.2). tests/r38/fixtures/home_specs_r37.json is a frozen copy for P3.5.
+PREVIOUS_HOME_SPECS_SHA256 = "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab"
+# P3.2 (phase 3, binding-breaking by design) lists action names and per-scope fields in the specs.
+HOME_SPECS_SHA256 = "8b272f414a484ab031d852906acb31bcbecc9ddb515944d498556ce49da6bb8b"
+# The R37 Home prompt (instructions.md alone), frozen in fixtures/home_prompt_r37.md for P3.5.
+PREVIOUS_HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
+# P3.3 (phase 3, binding-breaking by design) adds the reporting rules and the family profile;
+# this is the generic family's Home prompt ("ollama-local:fixture").
+HOME_INSTRUCTIONS_SHA256 = "4631eacfefc77329c7e206aea16e34e87d438b43d2cc80639cab10afe3335816"
+BINDING = ("The Egin binding digest covers the tool specs and instructions, so changing them strands "
+           "every saved checkpoint (R38 plan rule 2). Only phase 3 may change them, and only with "
+           "the migration of settled R37 checkpoints (P3.5) updated to match.")
 
 
-def test_phase_one_keeps_the_home_binding_inputs(home):
+def test_home_binding_inputs_are_pinned(home):
+    """Phase 1 kept the binding inputs; phase 3 changes each of them once, deliberately.
+
+    The specs changed in P3.2 and the Home instructions in P3.3. The frozen previous specs and
+    prompt must still digest to the R37 values (P3.5 recomputes old bindings from them), and
+    the new values are pinned so any further change is deliberate.
+    """
+    fixtures = Path(__file__).parent / "fixtures"
+    previous = json.loads((fixtures / "home_specs_r37.json").read_text(encoding="utf-8"))
+    assert digest(previous) == PREVIOUS_HOME_SPECS_SHA256
+    prompt = (fixtures / "home_prompt_r37.md").read_text(encoding="utf-8").strip()
+    assert digest(prompt) == PREVIOUS_HOME_INSTRUCTIONS_SHA256
     specs = Capabilities(create_tools(home, Actions(home), "binding")).specs
     assert digest(specs) == HOME_SPECS_SHA256, BINDING
     agent = EginSession(Store(home.store.root / "binding"), "binding", "ollama-local:fixture", "", [])
