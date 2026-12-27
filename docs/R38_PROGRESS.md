@@ -1213,3 +1213,15 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - pr3: P4.4–P4.6
   - pr4: phase 5 plus release notes
 - PR #45 (pr1) is open.
+
+## P6.1 and P6.3 (2026-12-27)
+
+- PRs #45, #46, #47 and #48 merged into main. PR #48 needed two Linux-only fixes found by CI:
+  - 0fad8c9: the test's fake Apptainer wrapper was not executable.
+  - fb983d3: `evolution_worker.read_small` raised `IsADirectoryError` for a directory on POSIX; it now refuses it with `Blocked`.
+- Tag `v0.1.0a1-r38` on 3fb14e0. The egin-binaries workflow ran 52058823695 and uploaded attested Windows and Linux binaries.
+- The wheel and sdist (amazonia_research-0.1.0a1) are attached to the release.
+- `scripts/pin_egin_binaries.py v0.1.0a1-r38` verified the attestations and wrote the PINS table:
+  - Windows: e33044290e789940b686e72c0bee6cf8efcba8a77932ea70dc57e566bd7199f0
+  - Linux: 03cf8a07a6f13d11bdde82dc2bf985ebaed7a99a0d9fd2e487af5855ed9235ec
+- Full suite with the pins: 1813 passed, 80 skipped. Architecture check passes.

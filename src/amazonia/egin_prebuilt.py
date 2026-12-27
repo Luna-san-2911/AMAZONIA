@@ -28,7 +28,16 @@ from .egin_runtime import EGIN_REVISION
 # (Egin revision, platform triple) -> {"url": ..., "sha256": ...}. Empty until a release
 # tag's assets exist; see "Prebuilt Egin binaries" in docs/DEPLOYMENT.md.
 # BEGIN PINS (written by scripts/pin_egin_binaries.py)
-PINS: dict[tuple[str, str], dict[str, str]] = {}
+PINS: dict[tuple[str, str], dict[str, str]] = {
+    ("72cf605ab91258336009d7f9c59a16310ea58330", "x86_64-pc-windows-msvc"): {
+        "url": "https://github.com/Luna-san-2911/AMAZONIA/releases/download/v0.1.0a1-r38/egin-72cf605ab912-x86_64-pc-windows-msvc.exe",
+        "sha256": "e33044290e789940b686e72c0bee6cf8efcba8a77932ea70dc57e566bd7199f0",
+    },
+    ("72cf605ab91258336009d7f9c59a16310ea58330", "x86_64-unknown-linux-gnu"): {
+        "url": "https://github.com/Luna-san-2911/AMAZONIA/releases/download/v0.1.0a1-r38/egin-72cf605ab912-x86_64-unknown-linux-gnu",
+        "sha256": "03cf8a07a6f13d11bdde82dc2bf985ebaed7a99a0d9fd2e487af5855ed9235ec",
+    },
+}
 # END PINS
 
 # GitHub release downloads redirect from github.com to its asset hosts; nothing else.
