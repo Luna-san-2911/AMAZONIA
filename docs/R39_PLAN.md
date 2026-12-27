@@ -48,10 +48,25 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[B]` blocked on a pe
 
 ## Phase 2. Replace prompts with controls
 
-- [ ] F2.1 An effect-class tag on every action:
+- [x] F2.1 An effect-class tag on every action:
   - classes: read, local-write, egress-query, cluster, cost, self-change, credentials
   - the table is generated from code; CI fails on an untagged action
   - shown to the owner before F2.2
+  - Owner decision (2026-12-27): the table below. `sync_memory` is remote-maintenance (automatic under a grant). `code_task` and `investigate_code` are local-write (automatic under a grant). 2026-12-27 correction: install_software runs on Home, not a Remote; owner chose always-ask for it and for record_method.
+
+    | Class | Floor (always asks) | Actions |
+    |---|---|---|
+    | read | no | inspect_local, visual_review, preview_worktree, browser_check |
+    | local-write | no | code_task, investigate_code, test_worktree, set_visualization, remember |
+    | egress-query | no; query check first | search_literature, search_repositories, research_dossier, investigate_dossier |
+    | project-setup | no; also needs an F1.4 request | register_project, register_remote_project, register_host, register_input, import_engine_evidence, import_entire_evidence |
+    | remote-maintenance | no | sync_memory |
+    | local-exec | yes | install_software |
+    | pause | no | pause_campaign, pause_project |
+    | cluster | yes | submit_campaign, submit_scientific_qc, resume_campaign, resume_project, accept_campaign, answer_project, authorize_project |
+    | cost | yes | evaluate_learning_update, start_evolution, schedule_evolution, save_evolution_policy, set_evolution_enabled |
+    | self-change | yes | prepare_learning_update, control_learning_update, learn_instinct, record_method |
+    | publish-credentials | yes | publish_worktree, authorize_entire_capture, authorize_entire_review |
 - [ ] F2.2 Generalise `local_inspection.auto_approve`/`approved_under` into per-class grants that only the terminal installs:
   - `amazonia autonomy grant --class …`
   - per user and per Home, with an expiry
