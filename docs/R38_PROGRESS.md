@@ -1117,3 +1117,21 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - Nothing has run on a real cluster.
   - A real-size SSH transfer is untested.
   - `cli.py` and `remote.py` are at 398 lines.
+
+## P5.3 answer directive (a82b7eb)
+
+- Change: a new `answer_project` Home action, carried over the existing remote `project_directive` (`directive=answer`).
+  It applies to projects only, because campaigns cannot ask the researcher a question.
+  The answer is recorded in `researcher_answers` and as a `researcher_answered` event.
+- Fingerprint: an answer does not change the grant fingerprint, the grant scope, or the
+  campaign contract and acceptance (tested). Fingerprint 003f0a41 is unchanged. The
+  specs digest moved 0aec9172 → 49b2fc4c; both are unreleased, so no migration row is needed.
+- Evidence: 38 tests. Full suite 1690 passed / 77 skipped; native 1026 passed.
+- Review:
+  - Round 1 found one HIGH (the approval screen cut answers at 1200 of 4000 chars) and three MEDIUMs (non-idempotent retry, model-drafted text labelled as the researcher's, older-Remote check skipped by default). All fixed.
+  - Round 2 found no HIGH or MEDIUM.
+- Open (LOW):
+  - Superseding an answer publishes no event.
+  - The launch happens while the project lock is held.
+  - Older Remotes are detected by matching refusal text.
+  - The real R37 Remote test runs only with `AMAZONIA_R37_SOURCE`.
