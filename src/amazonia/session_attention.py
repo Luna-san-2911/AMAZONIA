@@ -15,6 +15,7 @@ from .banner_text import state_flag
 from .session_registry import marker
 from .session_status import CURRENT_IN_FLIGHT, RUNNABLE, next_step, survey
 from .storage import Blocked, local_lock
+from .turn_queue_clear import needs_reconciliation
 
 # Queue reasons that stop at a safe boundary with no step taken: /resume continues in the chat.
 # Every other reason (an interrupted or failed slice, a changed checkpoint, a reason this
@@ -61,14 +62,22 @@ def _queue(store, name, flag, migration):
     status = row.get("status") if isinstance(row, dict) else None
     reason = row.get("reason") if isinstance(row, dict) else None
     if status == "running" and not _slice_running(store, name):
-        return ("queue_slice_interrupted", "the last queued slice did not finish; `show` records it as "
-                "interrupted (it refuses while a slice holds the queue lock) and runs nothing", f"amazonia turn-queue show {name}" + flag)
+        return [("queue_slice_interrupted", "the last queued slice did not finish; `show` records it as "
+                "interrupted (it refuses while a slice holds the queue lock) and runs nothing", f"amazonia turn-queue show {name}" + flag)]
     if status != "blocked":
-        return None
+        return []
     why = f"the queued continuation stopped ({reason}); the queue row stays blocked"
     if reason == "checkpoint_cannot_migrate":
-        return "queue_" + reason, why, migration or "/work"
-    return "queue_" + str(reason), why, "/resume" if reason in SAFE_STOP else "/work"
+        first = migration or "/work"
+    else:
+        first = "/resume" if reason in SAFE_STOP else "/work"
+    # Clearing frees the chat for a new enqueue; it comes after /work, never instead of it.
+    uncertain = needs_reconciliation(row)
+    clear = (f"amazonia turn-queue clear {name}" + (" --reconciled" if uncertain else "") + flag)
+    return [("queue_" + str(reason), why, first),
+            ("queue_clear_" + ("after_reconcile" if uncertain else "blocked"),
+             "after " + first + ", clearing moves the blocked row to history so the chat can be enqueued again"
+             + (" (confirm at a terminal that /work reconciled the slice)" if uncertain else ""), clear)]
 
 
 def _resume(store, row, flag, flags):
@@ -108,8 +117,7 @@ def flags(store, row):
             why = ("the last step may have had an effect: reconcile it with /work in the previous release, "
                    f"then amazonia sessions --archive {row['id']} --yes{flag}")
         found.append(("migration_" + row["migration"], why, migration))
-    if queue := _queue(store, row["id"], flag, migration):
-        found.append(queue)
+    found.extend(_queue(store, row["id"], flag, migration))
     _resume(store, row, flag, found)
     return [{"flag": name, "why": why, "next": command} for name, why, command in found]
 

@@ -10,16 +10,11 @@ from . import covered_routes
 from .session_registry import refuse_unfinished
 from .storage import Blocked, digest, ident, local_lock
 from .egin_runtime import DefinitionChanged
+from .queue_checkpoint import checkpoint
 from .turn_continuation import resume
 
 
-def _checkpoint(store, session):
-    binding = store.get("interactive_sessions", session, {})
-    state = store.get("egin_sessions", binding.get("egin_id", session), {})
-    if (binding.get("session") != session or state.get("status") != "running"
-            or state.get("inflight")):
-        raise Blocked("A safely suspended Home turn is required")
-    return digest([binding["egin_id"], binding["model"], state])
+_checkpoint = checkpoint
 
 
 def _cost_limit(store, session, steps, hours):
@@ -162,7 +157,14 @@ def cli(args):
 
     home = Home(args.state, vault_path(args.state))
     try:
-        if args.operation == "schedule":
+        if args.operation != "clear" and getattr(args, "reconciled", False):
+            raise ValueError("--reconciled applies only to clear")
+        if args.operation == "clear":
+            from .turn_queue_clear import clear, terminal_confirm
+            if any(getattr(args, n) is not None for n in ("steps", "seconds", "hours", "polls", "interval")):
+                raise ValueError("Clear takes no limits")
+            result = clear(home, args.session, reconciled=args.reconciled, confirm=terminal_confirm)
+        elif args.operation == "schedule":
             if any(value is not None for value in (args.steps, args.seconds, args.hours)):
                 raise ValueError("Schedule uses the existing queue budget")
             result = schedule(home, args.session, polls=args.polls, interval=args.interval)

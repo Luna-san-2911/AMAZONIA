@@ -112,8 +112,9 @@ def parse():
     covered.add_argument("--max-hours", type=int, help="Most hours one queued session may use (1-24)")
     covered.add_argument("--yes", action="store_true", help="Confirm without a prompt (scripts only)")
     queue = sub.add_parser("turn-queue", help="Supervise a bounded continuation on a local or covered route")
-    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule"])
+    queue.add_argument("operation", choices=["enqueue", "tick", "show", "pause", "continue", "cancel", "schedule", "clear"])
     queue.add_argument("session")
+    queue.add_argument("--reconciled", action="store_true", help="clear: the uncertain slice was reconciled with /work")
     queue.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     for limit in ("steps", "seconds", "hours", "polls", "interval"):
         queue.add_argument("--" + limit, type=int)
