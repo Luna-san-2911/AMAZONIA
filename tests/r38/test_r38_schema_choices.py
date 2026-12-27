@@ -237,6 +237,8 @@ def test_valid_arguments_bind_exactly_as_before(home):
 
 
 def test_approval_fingerprints_are_unchanged(core_call, home):
+    from amazonia.user_turn import record_user_turn
+    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # R39 F2.2 gate
     failed, proposal = core_call("propose", {"action": "remember",
                                              "parameters": {"project": "project-1",
                                                             "text": "Use the reviewed pipeline."}})

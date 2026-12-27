@@ -165,3 +165,16 @@ def run_browser(store, contract):
             browser.close()
     return {"viewports": observations, "hashes": contract["hashes"],
             "passed": all(r["passed"] for r in observations)}
+
+
+def receipt_verification(store, record, result):
+    """A stale-evidence verification for a passed check whose files changed; None if current."""
+    from .outcomes import record as outcome_record
+    try:
+        fresh = current(store, record["parameters"], result)
+    except (Blocked, KeyError, OSError, ValueError):
+        fresh = False
+    if fresh:
+        return None
+    return outcome_record("web", [("current browser evidence", True, False)],
+                          next_step="Review the changed files and repeat the browser check.")

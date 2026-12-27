@@ -37,6 +37,15 @@ _BY_CLASS = {
 EFFECT_CLASS: dict[str, str] = {
     action: cls for cls, actions in _BY_CLASS.items() for action in actions
 }
+# F2.2 security review: actions in non-floor classes that a grant never auto-runs; they keep
+# the terminal y/N. The reason for each entry is its value.
+NEVER_AUTO = {
+    "remember": "its notes feed later prompts, so an unreviewed note could steer future turns",
+    "register_host": "adds a Remote that later actions can reach; no F1.4 request check exists",
+    "register_input": "registers research input data on a Remote",
+    "import_engine_evidence": "imports external evidence into project records",
+    "import_entire_evidence": "imports external evidence into project records",
+}
 
 
 def effect_class(action: str) -> str | None:
@@ -48,6 +57,12 @@ def is_floor(action: str) -> bool:
     """True if the action always asks the owner; unknown names count as floor."""
     cls = EFFECT_CLASS.get(action)
     return cls is None or cls in FLOOR
+
+
+def table_digest() -> str:
+    """Digest of the effect table, floor and NEVER_AUTO; a grant made under another table is stale."""
+    from .storage import digest
+    return digest([sorted(EFFECT_CLASS.items()), sorted(FLOOR), sorted(NEVER_AUTO)])
 
 
 def render() -> str:

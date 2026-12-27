@@ -228,20 +228,14 @@ class Actions:
 
     def receipt(self, proposal_id: str, session: str):
         record = self.get(proposal_id, session)
-        view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification") if key in record}
+        view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification", "approved_under") if key in record}
         view["status"] = shown_status(self.store, record)
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
         if record["action"] == "browser_check" and result.get("passed"):
-            from .browser_check import current
-            try:
-                fresh = current(self.store, record["parameters"], result)
-            except (Blocked, KeyError, OSError, ValueError):
-                fresh = False
-            if not fresh:
-                view["verification"] = outcome_record("web", [("current browser evidence", True, False)],
-                                                       next_step="Review the changed files and repeat the browser check.")
+            from .browser_check import receipt_verification
+            view["verification"] = receipt_verification(self.store, record, result) or view.get("verification")
         if (record["action"] == "investigate_code" and record["parameters"].get("acceptance")
                 and result.get("status") in {"completed", "partial"}):
             from .investigation_review import summarize
@@ -289,12 +283,14 @@ class Actions:
             self.store.put("proposals", key, rec)
         return {"rejected": key}
 
-    def execute(self, key, session, approved_fingerprint):
+    def execute(self, key, session, approved_fingerprint, approved_under=None):
         with self.store.transaction("approvals"):
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
             require_fresh(self.store, rec)
+            if approved_under is not None:  # F2.2: the grant, re-checked in this transaction
+                rec["approved_under"] = approved_under(rec)  # raises if it no longer holds
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
                                      criteria=["effect_receipt"])
             advance(rec["task"], "acting")

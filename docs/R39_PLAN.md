@@ -67,11 +67,12 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[B]` blocked on a pe
     | cost | yes | evaluate_learning_update, start_evolution, schedule_evolution, save_evolution_policy, set_evolution_enabled |
     | self-change | yes | prepare_learning_update, control_learning_update, learn_instinct, record_method |
     | publish-credentials | yes | publish_worktree, authorize_entire_capture, authorize_entire_review |
-- [ ] F2.2 Generalise `local_inspection.auto_approve`/`approved_under` into per-class grants that only the terminal installs:
+- [x] F2.2 Generalise `local_inspection.auto_approve`/`approved_under` into per-class grants that only the terminal installs:
   - `amazonia autonomy grant --class …`
   - per user and per Home, with an expiry
   - never synced to Remotes; Remotes refuse them
   - the floor stays manual
+  - NEVER_AUTO (action_effects.py; security review): `remember` (its notes feed later prompts), `register_host` (adds a reachable Remote; no F1.4 check), `register_input` (registers research input data), `import_engine_evidence` and `import_entire_evidence` (import external evidence into project records). Execution-time conditions (grant_conditions.py): `code_task`/`investigate_code` only on a free route (loopback Ollama or NaviGator), `test_worktree` only in the managed `--network=none` Docker sandbox (a custom AMAZONIA_TEST_SANDBOX asks); `browser_check` runs an offline Chromium context, so it needs none. At most 3 auto-runs per user turn per session; a grant made under another effect table is stale.
 - [ ] F2.3 Egress queries run automatically under a grant:
   - after a query check: no project paths, sample IDs or unpublished-file text
   - fetched text taints the chat: until the next user message, any write action needs y/N

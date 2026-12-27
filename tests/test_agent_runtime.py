@@ -15,6 +15,8 @@ def test_core_uses_scoped_capabilities_and_human_approval(tmp_path):
     assert names.isdisjoint({"bash", "execute", "approve", "write_code", "reject"})
     assert len(caps.specs) == len(names) == 8
     proposal = next(f for f in tools if f.__name__ == "propose")
+    from amazonia.user_turn import record_user_turn
+    record_user_turn(home.store, "core", "remember that scope matters")  # R39 F2.2 gate
     result = proposal("remember", {"project": "blueberry", "text": "Scope matters"})
     assert result["status"] == "pending"
     assert actions.pending("core")

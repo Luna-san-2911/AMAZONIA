@@ -20,8 +20,6 @@ CONFIRM_WORD = "autonomy"
 GRANT_QUESTION = ("Type autonomy to turn on workspace autonomy for the offline Docker sandbox, "
                   "or press Enter to keep supervised mode")
 USAGE = "Use /mode, /mode autonomy, /mode supervised, /mode inspect or /mode inspect off."
-INSPECT_QUESTION = ("Type inspect to let the model read files under registered project roots without "
-                    "asking each time (deny-list applies), or press Enter to keep asking")
 
 
 def mode_rows(store, model) -> list[str]:
@@ -96,23 +94,19 @@ def command(user, store, model, terminal, session="") -> bool:
     if not choice:
         terminal.line("/mode autonomy turns workspace autonomy on after you type autonomy; "
                       "/mode supervised turns it off.")
+        terminal.line("Full-auto action grants are made only in a terminal: "
+                      "amazonia autonomy grant --class <c> (see /auto).")
     return True
 
 
 def _inspect(enabled, store, terminal, session) -> bool:
-    """/mode inspect: the only way to install the local inspection grant; Enter declines."""
+    """/mode inspect: explains only (F2.2). It writes nothing; existing legacy inspection
+    grants are honoured until they expire."""
     if enabled:
-        if not sys.stdin.isatty():
-            raise Blocked("Grant local inspection from your own interactive terminal")
-        try:
-            answer = input(INSPECT_QUESTION + ": ")
-        except EOFError:
-            answer = ""
-        if answer.strip().lower() != "inspect":
-            terminal.line("Local inspection not granted; each inspect_local still needs your approval.")
-            return True
-    autonomy.set_local_inspection(store, enabled, session)
-    terminal.line("Local inspection " + ("granted for 30 days: inspect_local runs without a y/N. "
-                                         "Turn it off with /mode inspect off." if enabled else
-                                         "off: each inspect_local needs your approval."))
+        terminal.line("Local inspection without a y/N is now a read grant made in your own terminal:")
+        terminal.line(f"  amazonia autonomy grant --class read --session {session or '<id>'}"
+                      + state_flag(store))
+    else:
+        terminal.line("Revoke read grants in your terminal: amazonia autonomy revoke --class read"
+                      + state_flag(store))
     return True

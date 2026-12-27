@@ -1,7 +1,7 @@
 """F1.4: reduces unrequested proposals; approval remains the control.
 
-`propose` refuses register_project, register_remote_project, prepare_learning_update and
-learn_instinct unless the current user turn asks for them. When a turn starts, Home
+`propose` refuses register_project, register_remote_project, prepare_learning_update,
+learn_instinct and (F2.2) remember and register_input unless the current user turn asks for them. When a turn starts, Home
 (chat._prepare_prompt) classifies the raw user text and stores only the outcome under the
 AMAZONIA session:
     {"requested": [...], "affirmed": bool, "at": ts, "turn": n, "consumed": [], "suggested": ""}
@@ -36,6 +36,8 @@ _REGISTER_FORMS = ("register", "registered", "registering", "registration", "reg
 _LEARN = re.compile(r"\b(learn\w*|remember\w*|aprend\w*|recuerd\w*|keep (it |this |that )?in mind"
                     r"|save (it |this |that )?as an? (rule|skill|lesson|instinct)"
                     r"|update (yourself|your (skills?|instincts?|rules?)))\b")
+_KEEP = re.compile(r"\b(remember\w*|keep (it |this |that )?in mind|note (this|that|it) down|recuerda\w*)\b")
+AUTO_RUNS_PER_TURN = 3
 _AFFIRM = {"yes", "yeah", "ok", "okay", "sure", "go ahead", "do it", "please do",
            "sí", "si", "dale", "hazlo", "adelante"}
 
@@ -74,6 +76,8 @@ GATED_ACTIONS = {
     "register_remote_project": _register,
     "prepare_learning_update": lambda folded: bool(_LEARN.search(folded)),
     "learn_instinct": lambda folded: bool(_LEARN.search(folded)),
+    "remember": lambda folded: bool(_KEEP.search(folded)),
+    "register_input": _register,
 }
 
 MESSAGE = ("Not requested by the user this turn; suggest it in your reply instead of "
@@ -130,3 +134,23 @@ def consume(store, session, action):
         if row:
             store.put(COLLECTION, ident(session),
                       {**row, "consumed": sorted(set(row.get("consumed", [])) | {action})})
+
+
+def take_auto_run(store, session):
+    """F2.2: count one grant auto-run in this user turn; False past AUTO_RUNS_PER_TURN.
+
+    Call inside the approvals transaction. A new user turn resets the count; without a
+    recorded turn the count still accumulates, so a looping model stays bounded.
+    """
+    row = _row(store, session)
+    used = row.get("auto_runs", 0)
+    used = used if type(used) is int and used >= 0 else AUTO_RUNS_PER_TURN
+    if used >= AUTO_RUNS_PER_TURN:
+        return False
+    store.put(COLLECTION, ident(session), {**row, "auto_runs": used + 1})
+    return True
+
+
+def has_turn(store, session) -> bool:
+    """A user turn was recorded under this session name."""
+    return bool(_row(store, session).get("turn"))
