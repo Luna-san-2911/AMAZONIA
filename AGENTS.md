@@ -5,3 +5,11 @@
 - Keep research data and credentials outside the repository. Use the existing SSH and SLURM test fixtures and loopback mock provider. Real cluster jobs, research data access and paid model calls require explicit authorization.
 - Run `python -m pip install -e ".[agents,test]" build`, `python -m pytest -q` and the checks in `docs/DEPLOYMENT.md`. Set `AMAZONIA_EGIN_TEST_STATE` to run native tests with an installed binary. Use CI for fresh Windows and Linux native builds.
 - Add skills with matching directory and front-matter names and a single-line description. Use the read-only skill adapter for references. Describe how to verify a procedure and recover from expected failures.
+
+# Approval policy (R39)
+
+- Give every action exactly one effect class in `action_effects.EFFECT_CLASS`. CI fails when an action has no class, so classify new actions in the same change.
+- Install grants only in the trusted terminal with `amazonia autonomy grant --class ...`. The model never grants itself anything, and `/auto` in chat only explains the command. A grant names classes, one session or all sessions, and expires. A change to the effect table makes older grants stale.
+- Never auto-run the floor classes (cluster, cost, self-change, publish-credentials, local-exec) or the actions in `NEVER_AUTO`, even with a grant. They always wait for a terminal y/N.
+- Auto-run an egress query only when the leak check passes. After one runs, nothing else auto-runs in that session until the next user message (the taint). Each user turn allows at most `AUTO_RUNS_PER_TURN` auto-runs.
+- Report the mode and the grants in the result of `inspect_status` overview, never in a new capability.

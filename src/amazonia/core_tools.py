@@ -10,6 +10,7 @@ from .egin_bridge import MAX_TOOLS, invalid_argument, replay_safe_read
 from .readable_outputs import Raw, activity_summary, presented
 from .tool_errors import ArgumentError, ToolError, require_id
 from .verification import remote_observations, verification_status
+from .grant_status import overview as grant_overview
 
 # The approved action names, or blank to list them. A module-level Literal, because the
 # bridge resolves annotations in this module; the sorted tuple keeps the specs deterministic.
@@ -41,7 +42,8 @@ def create_tools(home, actions, session):
                     "autonomous_projects": home.projects(refresh=False),
                     "ssh_profiles": [{"alias": row["alias"], "connected": row["connected"]}
                                      for row in home.ssh_sessions.inventory()],
-                    "ssh_verification": verification_status(home, session)}
+                    "ssh_verification": verification_status(home, session),
+                    "autonomy": grant_overview(home.store, session)}
         if scope == "activity":
             from .telemetry import recent_activity
             # key="raw" returns the full ledger records; the default is a bounded summary.

@@ -151,6 +151,13 @@ def take_auto_run(store, session):
     return True
 
 
+def auto_runs_left(store, session) -> int:
+    """F2.4: read-only count of grant auto-runs still allowed in this user turn."""
+    used = _row(store, session).get("auto_runs", 0)
+    used = used if type(used) is int and used >= 0 else AUTO_RUNS_PER_TURN
+    return max(0, AUTO_RUNS_PER_TURN - used)
+
+
 def has_turn(store, session) -> bool:
     """A user turn was recorded under this session name."""
     return bool(_row(store, session).get("turn"))
