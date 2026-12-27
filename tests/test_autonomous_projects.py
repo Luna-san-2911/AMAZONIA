@@ -265,3 +265,18 @@ def test_pause_resume_events_are_distinct_and_idempotent(runtime):
         directive(store, grant.id, op, scheduler=scheduler)
     events = [e for e in store.items("autonomous_events") if e["type"] == "researcher_resumed"]
     assert sorted(e["payload"]["generation"] for e in events) == [1, 2]
+
+
+def test_answer_retry_launches_one_owner(runtime):
+    """R38 P5.3: repeating an applied answer calls launch_project again, which submits nothing new."""
+    from amazonia.project_runtime import directive
+    store, scheduler, config, _ = runtime
+    grant = grant_for(runtime)
+    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
+    ask = {f.__name__: f for f in _turn_functions(store, grant, config, scheduler)}
+    ask["request_scientific_decision"]("Use the 3 kb or 5 kb minimum contig length?")
+    question = project_status(store, grant.id)["question"]["id"]
+    first = directive(store, grant.id, "answer", scheduler=scheduler, question=question, answer="5 kb")
+    second = directive(store, grant.id, "answer", scheduler=scheduler, question=question, answer="5 kb")
+    assert len(scheduler.jobs) == 1 and second["controller"]["existing"]
+    assert first["question"] == second["question"] == question

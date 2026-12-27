@@ -11,6 +11,7 @@ or every saved Home chat is refused.
 
 ACTION_NAMES = (
     "accept_campaign",
+    "answer_project",
     "authorize_entire_capture",
     "authorize_entire_review",
     "authorize_project",

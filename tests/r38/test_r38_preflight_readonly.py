@@ -300,6 +300,7 @@ def approve(actions, action, params):
 
 PARAMETERS = {
     "accept_campaign": lambda w, ok: w.host(ok, id="c-1", fingerprint="f", evidence="e"),
+    "answer_project": lambda w, ok: w.host(ok, project="repo-1", question="q-" + "a" * 20, answer="a"),
     "authorize_project": World.authorize_project,
     "browser_check": World.browser_check,
     "code_task": World.code_task,

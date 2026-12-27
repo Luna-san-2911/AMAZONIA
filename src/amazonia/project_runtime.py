@@ -209,9 +209,14 @@ def run_controller(store: Store, project: str, *, scheduler=None, sleeper=time.s
     return "successor_pending"
 
 
-def directive(store: Store, project: str, operation: str, *, scheduler=None):
-    """Only the authenticated Home RPC can pause/resume/reconcile this project."""
-    if operation not in {"pause", "resume"}:
+def directive(store: Store, project: str, operation: str, *, scheduler=None, **answer):
+    """Only the authenticated Home RPC can pause/resume/answer/reconcile this project."""
+    if operation == "answer":
+        if set(answer) != {"question", "answer"}:
+            raise ValueError("The answer directive needs exactly a question ID and an answer")
+        from .project_answers import answer as record_answer
+        return record_answer(store, project, answer["question"], answer["answer"], scheduler=scheduler)
+    if operation not in {"pause", "resume"} or answer:
         raise ValueError("Unsupported project directive")
     grant = _load(store, project)
     with store.transaction("autonomous-project-" + digest(grant.id)[:24]):
@@ -219,6 +224,8 @@ def directive(store: Store, project: str, operation: str, *, scheduler=None):
         if row["status"] in TERMINAL | {"unresolved"}:
             raise Blocked("Completed or unresolved project requires deliberate reconciliation")
         if operation == "resume" and row["status"] in {"paused", "waiting_science"}:
+            from .project_answers import supersede
+            supersede(store, row)
             row["resume_generation"] = row.get("resume_generation", 0) + 1
         row["status"] = "paused" if operation == "pause" else "authorized"
         if operation == "resume":

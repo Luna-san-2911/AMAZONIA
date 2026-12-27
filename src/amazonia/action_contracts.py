@@ -43,6 +43,10 @@ def describe_action(action: str = "") -> dict:
                               "one terminal y/N authorizes all campaigns within this immutable scope"},
         "pause_project": {"host": "registered Remote ID", "project": "authorized research project ID"},
         "resume_project": {"host": "registered Remote ID", "project": "same unchanged approved grant"},
+        "answer_project": {"host": "registered Remote ID", "project": "authorized research project ID",
+                           "question": "open question ID (q-...) from project status",
+                           "answer": "the researcher's own answer, 1-4000 characters; "
+                                     "unblocks that question, never widens the grant"},
         "authorize_entire_capture": {"project": "registered Git project ID",
                                      "enabled": "explicit boolean for local-only Egin session capture"},
         "submit_campaign": {"contract": fieldnames(Campaign),

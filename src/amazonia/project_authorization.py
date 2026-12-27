@@ -347,12 +347,22 @@ def submit_plan(store: Store, grant: ProjectGrant, steps: list[dict], config: di
             "reserved_cpu_minutes": cpu, "reserved_gpu_minutes": gpu}
 
 
+def open_question(row: dict) -> dict | None:
+    """The question a waiting project asked; its ID is stable until it is answered (P5.3)."""
+    if row.get("status") != "waiting_science" or not row.get("decision"):
+        return None
+    return {"id": "q-" + digest([row["fingerprint"], row.get("resume_generation", 0),
+                                 row["decision"]])[:20], "text": row["decision"]}
+
+
 def project_status(store: Store, grant_id: str):
     grant_id = ident(grant_id)
     row = store.get("autonomous_projects", grant_id)
     if not row:
         raise Blocked("Unknown autonomous research project")
     result = dict(row)
+    if open_question(row):
+        result["question"] = open_question(row)
     result["campaigns"] = [
         {"id": x["campaign"], "submission": x["state"],
          "status": store.get("states", x["campaign"], {}).get("status", "planned"),

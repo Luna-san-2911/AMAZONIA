@@ -201,7 +201,8 @@ def dispatch(store: Store, request: dict, *, scheduler: Slurm | None = None):
         return project_status(store, p["project"])
     if op == "project_directive":
         from .project_runtime import directive
-        return directive(store, p["project"], p["directive"], scheduler=scheduler)
+        return directive(store, p["project"], p["directive"], scheduler=scheduler,
+                         **{k: p[k] for k in ("question", "answer") if k in p})
     if op == "profile":
         profile = store.get("host", "profile")
         if profile is not None:
