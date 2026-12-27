@@ -39,7 +39,7 @@ import sys
 from pathlib import Path
 
 from .storage import Blocked, ident
-from .tool_errors import ToolError
+from .tool_errors import ArgumentError, ToolError, require_id
 
 MAX_TEXT = 32_000
 MAX_OFFSET = 2_000_000
@@ -70,8 +70,14 @@ def denied_parts(parts) -> bool:
     return any(denied_name(p) for p in parts) or any(pair in _PAIRS for pair in zip(folded, folded[1:]))
 
 
-def _refused(message):
-    return ToolError("PERMISSION_DENIED", message, retryable=True, suggested_tools=("action_schema",))
+_PARAMETERS = ("path", "project", "offset")
+_SCHEMA = ("action_schema",)
+
+
+def _refused(message, field="path", suggested_tools=_SCHEMA, *, code="PERMISSION_DENIED", retryable=True):
+    """A curated refusal; `field` only when changing that argument can fix it."""
+    extra = {"field": field} if field else {}
+    return ToolError(code, message, retryable=retryable, suggested_tools=suggested_tools, **extra)
 
 
 def _roots(store):
@@ -111,7 +117,7 @@ def _check_real(store, root: Path, real: Path, asked=()):
     if not _inside(real, root):
         raise _refused("Path is outside every registered project root")
     if _inside(real, Path(store.root).resolve()):
-        raise _refused("The AMAZONIA state directory is not inspectable")
+        raise _refused("The AMAZONIA state directory is not inspectable", None, ())
     relative = real.relative_to(root).parts
     if any(":" in part for part in relative):
         raise _refused("Streams and device names are refused")
@@ -119,30 +125,50 @@ def _check_real(store, root: Path, real: Path, asked=()):
         raise _refused("Credential and key paths are not inspectable")
 
 
-def locate(store, p: dict):
-    """(project, root, resolved path) for approved parameters; ToolError otherwise."""
-    if not isinstance(p, dict) or not set(p) <= {"project", "path", "offset"} or "path" not in p:
-        raise ValueError("Give path, and project for a relative path; optional offset")
+def _parameters(p):
+    """(path, project, offset) of well-formed parameters; ArgumentError naming the field otherwise."""
+    if not isinstance(p, dict):
+        raise ArgumentError("parameters", "inspect_local parameters must be an object with path, "
+                            "optional project and optional offset.", suggested_tools=_SCHEMA)
+    extra = sorted(k for k in p if k not in _PARAMETERS)
+    if extra:
+        raise ArgumentError("parameters", "inspect_local accepts only path, project and offset.",
+                            allowed=_PARAMETERS, value=extra[0], suggested_tools=_SCHEMA)
+    if "path" not in p:
+        raise ArgumentError("path", "inspect_local needs path: a file or directory relative to the "
+                            "registered project, or an absolute path inside one.", suggested_tools=_SCHEMA)
     raw, project = p["path"], p.get("project") or ""
     offset = p.get("offset", 0)
     if not isinstance(raw, str) or not raw or len(raw) > 1000 or "\0" in raw:
-        raise ValueError("path must be a bounded string")
+        raise ArgumentError("path", "path must be a non-empty string of at most 1000 characters.",
+                            suggested_tools=_SCHEMA)
     if type(offset) is not int or not 0 <= offset <= MAX_OFFSET:
-        raise ValueError(f"offset must be an integer from 0 to {MAX_OFFSET}")
+        raise ArgumentError("offset", f"offset must be an integer from 0 to {MAX_OFFSET}; "
+                            "use the next_offset of the previous page.", suggested_tools=_SCHEMA)
+    return raw, project, offset
+
+
+def locate(store, p: dict):
+    """(project, root, resolved path) for approved parameters; ToolError otherwise."""
+    raw, project, _ = _parameters(p)
     _check_raw(raw)
     roots = dict(_roots(store))
     if project:
-        if ident(project) not in roots:
-            raise _refused("Register the project before inspecting its files")
-        candidates = {ident(project): roots[ident(project)]}
+        project = require_id(project, "project", "project must be a registered project ID.",
+                             suggested_tools=("inspect_status",))
+        if project not in roots:
+            raise _refused("Register the project before inspecting its files; inspect_status overview "
+                           "lists the registered local projects.", "project", ("inspect_status",))
+        candidates = {project: roots[project]}
     else:
         candidates = roots
     given = Path(raw)
     if not given.is_absolute() and not project:
-        raise _refused("A relative path needs the registered project")
+        raise ArgumentError("project", "A relative path needs the registered project in project; "
+                            "inspect_status overview lists them.", suggested_tools=("inspect_status",))
     if not given.is_absolute() and (given.drive or given.root):
-        raise _refused("Use a relative path or a full absolute path")
-    lexical = given if given.is_absolute() else candidates[ident(project)] / given
+        raise ArgumentError("path", "Use a relative path or a full absolute path.", suggested_tools=_SCHEMA)
+    lexical = given if given.is_absolute() else candidates[project] / given
     try:
         real = lexical.resolve(strict=True)
     except (OSError, RuntimeError):
@@ -153,7 +179,7 @@ def locate(store, p: dict):
     key, root = max(match, key=lambda item: len(item[1].parts))
     if _too_wide(root):
         raise _refused("The registered root is the home directory, an ancestor of it or a drive; "
-                       "register the project directory itself")
+                       "register the project directory itself", "project")
     try:
         asked = lexical.relative_to(root).parts
     except ValueError:
@@ -238,7 +264,8 @@ def _file(store, root, real, offset):
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode):
-            raise Blocked("Only regular files and directories are inspectable")
+            raise _refused("Only regular files and directories are inspectable", None, (),
+                           code="OPERATION_BLOCKED", retryable=False)
         if info.st_nlink > 1:
             raise _refused("Files with more than one hard link are not inspectable")
         final = _final_path(handle.fileno())
