@@ -1166,3 +1166,21 @@ Leaf full s2 scored 4.2788 (log-loss), a valid but trivial submission. Spooky me
   - Each run re-hashes the image, which costs time.
   - Stale cache entries are cleaned up by hand.
   - Same-uid processes can write the config; this is documented.
+
+## P5.7 evolution worker isolation (abd996b)
+
+- Before: `_evolve` ran with `--state <store>`, and model-generated candidates could write any Home record.
+- After: the worker gets a private work dir with home, appdata, XDG and temp redirected. The parent imports a validated result.
+  Isolation needs a declared separate-uid or container wrapper, or an explicit same-uid risk opt-in, which is recorded.
+  The declared mode is checked against what the worker reports; this is an attestation plus a basic check, not a proof.
+- Evidence: 29 tests. Full suite 1787 passed / 80 skipped; native 1124 passed. Binding-safe.
+- Review: three rounds.
+  - Round 1: two HIGHs. HOME exposed `~/.amazonia`, and runs that were `worker_running` before the upgrade were orphaned.
+  - Round 2: no HIGH; one MEDIUM, that the isolation mode was only declared.
+  - All fixed.
+- Open:
+  - There is no reconcile command for evolution runs; the steps are manual and documented in DEPLOYMENT.md.
+  - The model key stays in the worker environment, because ShinkaEvolve reads it by name.
+  - Option (b), running candidates in a Docker or cluster sandbox, is not done.
+  - evolution.py is at 400 lines.
+  - ShinkaEvolve is not installed here, so the path through the evaluator shim has not run end to end.

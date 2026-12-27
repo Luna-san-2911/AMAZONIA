@@ -196,12 +196,12 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done (with commit or PR),
   OnDemand.
 - [x] P5.5 (66ccfe1) Cluster sandbox policy: `run_experiment` is off on the cluster unless an
   operator-configured Apptainer wrapper exists.
-- [~] P5.7 Evolution worker isolation (found in P1.7 review): `_evolve` runs with
+- [x] P5.7 (abd996b) Evolution worker isolation (found in P1.7 review): `_evolve` runs with
   `--state <store.root>` inside the operator wrapper, and model-generated programs run in
   the same wrapper, so they could write any Home record (proposals, autonomy grants,
   covered routes). Give the worker only the state it needs (its lease and results), or run
   candidate programs in the read-only Docker sandbox.
-- [ ] P5.8 A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
+- [~] P5.8 A blocked queue row cannot be cleared or re-enqueued (`cancel` keeps it;
   `enqueue` refuses an existing row). Add a terminal `turn-queue clear` for terminal
   states, keeping the record in history.
 - [B] P5.6 HiPerGator synthetic project (R36 checklist, `afterany` under kill and
