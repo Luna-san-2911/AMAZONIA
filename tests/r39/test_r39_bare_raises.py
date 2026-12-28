@@ -44,7 +44,7 @@ ALLOWED = Path(__file__).with_name("fixtures") / "bare_raises.json"
 ENTRY_POINTS = ("core_tools", "actions", "action_dispatch", "action_preflight")
 EXCLUDED: dict[str, str] = {}
 BARE = {"ValueError", "Blocked"}
-TOTAL_CEILING = 1177
+TOTAL_CEILING = 1176
 
 
 def _file(module, package=None):

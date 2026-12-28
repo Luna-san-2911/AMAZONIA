@@ -12,7 +12,10 @@ The `inspect_local` action. Rules, each checked at proposal and again before rea
 - a best-effort deny-list (it cannot know every secret format) refuses credentials, keys, `.git`, AppData and browser profiles by any path
   component below the root, case folded. The root's own path components are exempt: the
   operator approved that directory when registering it. The AMAZONIA state directory
-  (home-config.json included) is refused by resolved path;
+  (home-config.json included) is refused by resolved path, except one carve-out: an
+  AMAZONIA worktree (`<state>/worktrees/<id>`, recorded in `worktrees` for a registered
+  project) is a root of that project, addressed by absolute path with or without
+  project. Only inside that worktree; its `.git` file is denied like any `.git`;
 - after opening, the file's final path is read back from the handle and must equal the
   checked path (a swap between check and open is refused); a file with more than one hard
   link is refused; a directory must resolve to the same path and inode before and after
@@ -78,6 +81,23 @@ def _roots(store):
             continue
 
 
+def _worktrees(store, roots):
+    """(project, resolved path) of AMAZONIA's own worktrees whose project is registered."""
+    base = Path(store.root).resolve() / "worktrees"
+    for rec in store.items("worktrees"):
+        try:
+            path = Path(rec["path"]).resolve(strict=True)
+            if rec["project"] in roots and path.parent == base and path.name == rec["id"] and path.is_dir():
+                yield rec["project"], path
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+            continue
+
+
+def _carved(store, root: Path) -> bool:
+    """True only when root is itself a recorded worktree of a registered project."""
+    return any(path == root for _, path in _worktrees(store, dict(_roots(store))))
+
+
 def _check_raw(raw: str):
     if raw.startswith(("\\\\?\\", "\\\\.\\", "//?/", "//./")):
         raise _refused("Device and extended-length paths are refused")
@@ -95,7 +115,7 @@ def _check_real(store, root: Path, real: Path, asked=()):
     """The checks every resolved path passes: inside root, not state, not denied."""
     if not _inside(real, root):
         raise _refused(_OUTSIDE)
-    if _inside(real, Path(store.root).resolve()):
+    if _inside(real, Path(store.root).resolve()) and not _carved(store, root):
         raise _refused("The AMAZONIA state directory is not inspectable", None, ())
     relative = real.relative_to(root).parts
     if any(":" in part for part in relative):
@@ -138,9 +158,10 @@ def locate(store, p: dict):
         if project not in roots:
             raise _refused("Register the project before inspecting its files; inspect_status overview "
                            "lists the registered local projects.", "project", ("inspect_status",))
-        candidates = [(project, roots[project])]
-    else:  # absolute paths: registered projects, then the owner's extra roots (key "")
-        candidates = [*roots.items(), *(("", root) for root in extra_roots(store))]
+        candidates = [(project, roots[project]),
+                      *((key, path) for key, path in _worktrees(store, roots) if key == project)]
+    else:  # absolute paths: registered projects and their worktrees, then the owner's extra roots
+        candidates = [*roots.items(), *_worktrees(store, roots), *(("", root) for root in extra_roots(store))]
     given = Path(raw)
     if not given.is_absolute() and not project:
         raise ArgumentError("project", "A relative path needs the registered project in project; "
@@ -216,7 +237,7 @@ def _wrap(text):
 
 def _listing(store, root, real):
     before = os.stat(real)
-    state = Path(store.root).resolve()
+    state, carved = Path(store.root).resolve(), _carved(store, root)
     entries, hidden, more = [], 0, 0
     with os.scandir(real) as it:
         rows = sorted(it, key=lambda e: e.name.casefold())
@@ -227,7 +248,8 @@ def _listing(store, root, real):
         info = entry.stat(follow_symlinks=False)
         link = stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400
         cloud = getattr(info, "st_file_attributes", 0) & _RECALL  # never opened, so never fetched
-        if denied_name(entry.name) or (not link and not cloud and _inside(Path(entry.path).resolve(), state)):
+        inner = not link and not cloud and Path(entry.path).resolve()
+        if denied_name(entry.name) or (inner and _inside(inner, state) and not (carved and _inside(inner, root))):
             hidden += 1
             continue
         if len(entries) >= MAX_ENTRIES:
@@ -275,7 +297,7 @@ def _file(store, root, real, offset):
 def inspect(store, p: dict) -> dict:
     """The approved read; every check of `locate` is repeated first."""
     key, root, real = locate(store, p)
-    shown = ((key + "/" + real.relative_to(root).as_posix()).rstrip("/.") if key
+    shown = ((key + "/" + real.relative_to(root).as_posix()).rstrip("/.") if key and not _carved(store, root)
              else real.as_posix())
     body = (_listing(store, root, real) if real.is_dir()
             else _file(store, root, real, p.get("offset", 0)))

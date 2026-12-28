@@ -362,3 +362,39 @@ def test_preflight_check_is_read_only(home, monkeypatch, tmp_path, binary, actio
         assert raised is None, f"{action}: {raised!r}"
     else:
         assert isinstance(raised, PreconditionFailed), f"{action}: {raised!r}"
+
+
+# --- R39 F3.4: the code_task continuation checks are read-only too -------------------------
+
+@pytest.mark.parametrize("case", ["continues", "repeat_other_model", "same_inputs", "tests_deferred", "open_run"])
+def test_code_task_continuation_preflight_is_read_only(home, monkeypatch, tmp_path, binary, case):
+    from amazonia.git_worktrees import worktree_key
+    World(home, tmp_path, monkeypatch, binary)
+    store = home.store
+    key = worktree_key("repo-1", "fix-1")
+    (tmp_path / "wt").mkdir()
+    store.put("worktrees", key, {"id": key, "project": "repo-1", "path": str(tmp_path / "wt"),
+                                 "branch": "amazonia/" + key, "base": "0" * 40})
+    earlier = {"project": "repo-1", "task_id": "fix-1", "objective": "Alpha", "write": True}
+    store.put("proposals", "p-a", {"id": "p-a", "action": "code_task", "session": "setup",
+                                   "parameters": earlier, "status": "completed"})
+    store.put("worker_runs", key, {"contract": "c" * 64, "status": "open" if case == "open_run" else "completed",
+                                   "proposal": "p-a", "intent_sha256": digest("Alpha"),
+                                   "selection": "ollama-local:other" if case == "repeat_other_model"
+                                   else "ollama-local:fixture", "workspace_autonomy": None,
+                                   })
+    objective = "Alpha" if case in {"repeat_other_model", "same_inputs"} else "Beta"
+    params = {**earlier, "objective": objective, "_proposal": "p-b", "_resume": False, "_intent": digest(objective)}
+    if case == "tests_deferred":  # judged later on live Git, under the lock
+        params["preflight_tests"] = [["python", "-m", "pytest", "-q"]]
+    with read_only() as events:
+        try:
+            action_preflight._CHECKS["code_task"](home, store, params)
+            raised = None
+        except Exception as exc:  # noqa: BLE001 - classified below
+            raised = exc
+    assert events == [], f"continuation preflight had effects: {events}"
+    if case in {"continues", "same_inputs", "tests_deferred"}:
+        assert raised is None, repr(raised)
+    else:
+        assert isinstance(raised, PreconditionFailed), repr(raised)

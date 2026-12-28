@@ -20,7 +20,8 @@ A refusal there leaves the proposal pending with no `approved_under`: it waits f
   auto-runs in that session until the next user message; proposals wait for a y/N.
 - `project-setup`: only register_project and register_remote_project can auto-run, and only
   after the F1.4 request gate at propose.
-- At most user_turn.AUTO_RUNS_PER_TURN auto-runs per user turn per session.
+- At most user_turn.AUTO_RUNS_PER_TURN auto-runs per user turn per session; only
+  user_turn.CAP_EXEMPT (inspect_local) is not counted (F3.4).
 - Home only. Remotes have no proposals; nothing here is sent by `Home.sync` or any Remote
   request, and the grant collection is not part of any export.
 - Legacy `/mode inspect` records (autonomy.local_inspection_grant) are honoured until they
@@ -179,7 +180,7 @@ def _gate(actions, session):
     def check(rec):
         from .user_turn import take_auto_run
         found = find(actions.store, rec.get("action"), session, rec.get("parameters"), actions.home)
-        if not found or not take_auto_run(actions.store, session):
+        if not found or not take_auto_run(actions.store, session, rec.get("action") or ""):
             raise NotGranted("OPERATION_BLOCKED", "No grant applies now; the proposal waits for "
                              "the terminal approval.", retryable=False)
         return {"grant": found[0], "digest": found[1]}
@@ -203,6 +204,28 @@ def auto_approve(actions, rec, session):
         if actions.get(rec["id"], session).get("status") == "pending":
             return None
     return actions.receipt(rec["id"], session)
+
+
+PENDING = "Proposed only. Wait for the terminal approval."
+
+
+def pending_note(actions, rec, session) -> str:
+    """F3.4: the propose message for a proposal left pending: why a grant did not run it,
+    and any identical pending proposal, so the model does not propose it again."""
+    from .user_turn import AUTO_RUNS_PER_TURN, CAP_EXEMPT, auto_runs_left, tainted
+    note = PENDING
+    if (rec.get("action") not in CAP_EXEMPT and not tainted(actions.store, session)
+            and auto_runs_left(actions.store, session) == 0
+            and find(actions.store, rec.get("action"), session, rec.get("parameters"), actions.home)):
+        note = (f"A grant covers this action, but this user turn already used its {AUTO_RUNS_PER_TURN} "
+                "automatic runs, so it waits for the terminal approval. Continue with the results "
+                "you have, or tell the user what is pending.")
+    same = sorted(r["id"] for r in actions.pending(session)
+                  if r["id"] != rec["id"] and r.get("fingerprint") == rec["fingerprint"])
+    if same:
+        note += (" It is identical to pending proposal " + ", ".join(same)
+                 + ": do not propose it again.")
+    return note
 
 
 def show(store, now=None) -> list[dict]:

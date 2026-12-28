@@ -88,7 +88,7 @@ class Remote:
         return ssh(self.host, argv, data, timeout=timeout, runner=self.runner)
 
     def request(self, operation: str, **payload):
-        mark_effect()
+        mark_effect("remote")
         request = {"protocol": PROTOCOL, "operation": operation, "payload": payload}
         if len(canonical(request)) > 500_000:
             raise Blocked("Remote request exceeds size limit")

@@ -34,11 +34,24 @@ class PreconditionFailed(Blocked):
 EFFECT_LEDGER = contextvars.ContextVar("amazonia_effect_ledger", default=None)
 
 
-def mark_effect() -> None:
-    """Record a possible effect: a durable write, a subprocess or a Remote request."""
+class ReadOnlyViolation(RuntimeError):
+    """A write, a Remote request or a non-read process inside effects.reads(); never caught as Blocked."""
+
+
+def mark_effect(kind: str = "effect") -> None:
+    """Record a possible effect: a durable write, a subprocess or a Remote request.
+
+    Inside effects.reads() only a hardened read-only git call (kind "git-read", see
+    process.run) is allowed and left unmarked; anything else raises ReadOnlyViolation.
+    """
     ledger = EFFECT_LEDGER.get()
-    if ledger is not None:
-        ledger.effects += 1
+    if ledger is None:
+        return
+    if getattr(ledger, "reading", False):
+        if kind != "git-read":
+            raise ReadOnlyViolation(f"{kind} inside a read-only region")
+        return
+    ledger.effects += 1
 
 
 def ident(value: str) -> str:
@@ -75,7 +88,7 @@ def fsync_dir(path: Path) -> None:
 
 
 def atomic_bytes(path: Path, value: bytes) -> None:
-    mark_effect()
+    mark_effect("write")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, name = tempfile.mkstemp(prefix=".write-", dir=path.parent)
     try:

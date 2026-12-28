@@ -1,0 +1,98 @@
+{
+ "completed": {
+  "worker_runs": {
+   "contract": "7469eee0113be381f6c8a2fe47312d026cd97d540a40ebcd451f9947fc8271c0",
+   "result": {
+    "development_capture": "disabled",
+    "diff_stat": "",
+    "preflight": null,
+    "scientifically_validated": false,
+    "status": "?? alpha.txt",
+    "summary": "wrote alpha.txt",
+    "trace": "<STATE>\\code_runs\\w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201\\turn-abe199f712af4f9a9ac87bb4502569b3.json",
+    "verification_status": "checks_not_configured",
+    "worktree": {
+     "base": "<BASE>",
+     "branch": "amazonia/w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201",
+     "id": "w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201",
+     "path": "<STATE>\\worktrees\\w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201",
+     "project": "repo-1"
+    }
+   },
+   "status": "completed",
+   "task": {
+    "constraints": {
+     "contract": "7469eee0113be381f6c8a2fe47312d026cd97d540a40ebcd451f9947fc8271c0",
+     "rounds": 2
+    },
+    "evidence": [
+     "<STATE>\\code_runs\\w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201\\turn-abe199f712af4f9a9ac87bb4502569b3.json"
+    ],
+    "history": [
+     "planning",
+     "acting",
+     "unverified"
+    ],
+    "objective_sha256": "5f8f50970b5d8496fe416e2d4a97e52bebb692968fab298decebbaf9cf223337",
+    "pending": [
+     "verification"
+    ],
+    "phase": "unverified",
+    "recoveries": 0,
+    "steps": 2,
+    "version": 1
+   }
+  },
+  "worktrees": {
+   "base": "<BASE>",
+   "branch": "amazonia/w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201",
+   "id": "w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201",
+   "path": "<STATE>\\worktrees\\w-399aa34b777ff22b469f7ff2a23a4d9eaae2b201",
+   "project": "repo-1"
+  }
+ },
+ "model_turn": {
+  "worker_runs": {
+   "baseline": null,
+   "coding_deadline": 115296.0,
+   "contract": "fdcf165cf21eb88324ebada261fd10ab2ca0de87af2b598dad130c5dd0633557",
+   "experiments": 0,
+   "expires": 1798415619.9165835,
+   "exploration_left": 0,
+   "index": 0,
+   "outputs": [],
+   "project": "repo-1",
+   "regressions": [],
+   "status": "model_turn",
+   "task": {
+    "constraints": {
+     "contract": "fdcf165cf21eb88324ebada261fd10ab2ca0de87af2b598dad130c5dd0633557",
+     "rounds": 2
+    },
+    "evidence": [],
+    "history": [
+     "planning",
+     "acting"
+    ],
+    "objective_sha256": "5f8f50970b5d8496fe416e2d4a97e52bebb692968fab298decebbaf9cf223337",
+    "pending": [
+     "verification"
+    ],
+    "phase": "acting",
+    "recoveries": 0,
+    "steps": 1,
+    "version": 1
+   },
+   "turn_id": "db7115fa7a1f4ae5a2b9867dc20389e3",
+   "used": 0
+  },
+  "worktrees": {
+   "base": "<BASE>",
+   "branch": "amazonia/w-e550136bebbcc48f38573ddab16dbb15ce32c1ed",
+   "id": "w-e550136bebbcc48f38573ddab16dbb15ce32c1ed",
+   "path": "<STATE>\\worktrees\\w-e550136bebbcc48f38573ddab16dbb15ce32c1ed",
+   "project": "repo-1"
+  }
+ },
+ "source": "v0.1.0a1-r38"
+}

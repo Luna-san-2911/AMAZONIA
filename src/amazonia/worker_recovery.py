@@ -6,12 +6,13 @@ from .coding_checks import require_current, snapshot
 from .storage import Blocked, read_json
 
 
-def worker_turn(store, key, cursor, agent, prompt, timeout):
+def worker_turn(store, run_key, cursor, agent, prompt, timeout, *, checkpoint_key=None):
+    """run_key names the worker_runs record; checkpoint_key the run's Egin checkpoint (default run_key)."""
     if cursor["status"] != "model_turn":
         cursor.update(status="model_turn", turn_id=uuid4().hex)
-        store.put("worker_runs", key, cursor)
+        store.put("worker_runs", run_key, cursor)
     else:
-        state = store.get("egin_sessions", key, {})
+        state = store.get("egin_sessions", checkpoint_key or run_key, {})
         if not cursor.get("turn_id") or state.get("worker_turn_id") != cursor["turn_id"]:
             raise Blocked("Missing matching model checkpoint. Reconcile this turn")
         if state.get("status") == "done" and not state.get("inflight"):

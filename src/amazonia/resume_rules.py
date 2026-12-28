@@ -76,8 +76,21 @@ def code_interrupted(rec) -> bool:
 
 
 def code_checkpoint(store, rec):
-    """resume_code: the worker's saved state, or None when it is not a safe checkpoint."""
-    status = store.get("worker_runs", code_work_id(rec["parameters"]), {}).get("status")
+    """resume_code: the worker's saved state, or None when it is not a safe checkpoint.
+
+    The record must belong to this proposal: a continuation run of another proposal is never
+    resumed under this one. A record without a proposal (R38, or run 0 dispatched without one)
+    is accepted only as run 0; run_worker then still refuses any contract other than its own.
+    """
+    if (rec.get("verification") or {}).get("refusal") == "code_task_continuation":
+        return None  # refused before its own run started: nothing of its own to resume
+    if "contract differs" in str(rec.get("error") or ""):
+        return None  # fallback for R38 receipts, which carry only the refusal text
+    record = store.get("worker_runs", code_work_id(rec["parameters"]), {})
+    owner = record.get("proposal")
+    if (owner != rec.get("id")) if owner else record.get("run"):
+        return None
+    status = record.get("status")
     return status if status in CODE_CHECKPOINTS else None
 
 

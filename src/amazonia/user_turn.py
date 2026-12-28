@@ -38,6 +38,7 @@ _LEARN = re.compile(r"\b(learn\w*|remember\w*|aprend\w*|recuerd\w*|keep (it |thi
                     r"|update (yourself|your (skills?|instincts?|rules?)))\b")
 _KEEP = re.compile(r"\b(remember\w*|keep (it |this |that )?in mind|note (this|that|it) down|recuerda\w*)\b")
 AUTO_RUNS_PER_TURN = 3
+CAP_EXEMPT = frozenset({"inspect_local"})  # F3.4: local, bounded file reads only
 _AFFIRM = {"yes", "yeah", "ok", "okay", "sure", "go ahead", "do it", "please do",
            "sí", "si", "dale", "hazlo", "adelante"}
 
@@ -136,12 +137,18 @@ def consume(store, session, action):
                       {**row, "consumed": sorted(set(row.get("consumed", [])) | {action})})
 
 
-def take_auto_run(store, session):
+def take_auto_run(store, session, action=""):
     """F2.2: count one grant auto-run in this user turn; False past AUTO_RUNS_PER_TURN.
 
     Call inside the approvals transaction. A new user turn resets the count; without a
     recorded turn the count still accumulates, so a looping model stays bounded.
+    F3.4: only CAP_EXEMPT actions, proven local and cheap, are not counted (dogfood
+    r39-coder spent the cap on inspect_local). Every other action counts, including other
+    `read`-class ones (visual_review calls a model, browser_check launches a browser) and a
+    call that names no action; a code_task is one run whatever its worker reads.
     """
+    if action in CAP_EXEMPT:
+        return True
     row = _row(store, session)
     used = row.get("auto_runs", 0)
     used = used if type(used) is int and used >= 0 else AUTO_RUNS_PER_TURN
