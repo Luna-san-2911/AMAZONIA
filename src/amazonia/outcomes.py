@@ -159,6 +159,9 @@ def assess(proposal, result=None, error=None, *, no_effect=False):
                              else "unresolved", next_step="Reconcile the saved action before any retry.")
         else:
             outcome = _assess(proposal["action"], proposal["parameters"], result)
+        refusal = (getattr(error, "details", None) or {}).get("refusal") if error is not None else None
+        if isinstance(refusal, str):
+            outcome["refusal"] = refusal  # a structured marker, e.g. a code_task continuation refusal
         outcome["approval"] = proposal["fingerprint"]
         outcome["result_sha256"] = digest(result)
         return outcome

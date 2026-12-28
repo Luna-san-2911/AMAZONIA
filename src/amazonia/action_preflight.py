@@ -70,6 +70,35 @@ def _code_task(home, store, p):
     if not registered:
         raise PreconditionFailed("Register the repository first")
     _directory(registered["path"], "The registered repository directory is unavailable")
+    if not p.get("_resume"):
+        _no_open_code_task(store, p)
+        from .worker_continuation import preflight as continuation_checks
+        require(continuation_checks, store, p)  # Blocked, ValueError and ToolError all fail cleanly
+
+
+def _no_open_code_task(store, p):
+    """A fresh code_task never starts while another one on the same worktree is executing or
+    needs reconciliation with a resumable checkpoint. A stuck (crashed), non-resumable one does
+    not lock the label: a run still open is refused anyway by the worktree lock and by the
+    worker record's own status (worker_continuation.check_next)."""
+    from .resume_rules import code_checkpoint, code_work_id
+    work = code_work_id(p)
+    for other in store.items("proposals"):
+        if (not isinstance(other, dict) or other.get("action") != "code_task"
+                or other.get("id") == p.get("_proposal") or other.get("status") not in {
+                    "executing", "needs_reconciliation"}):
+            continue
+        if require(code_checkpoint, store, other) is None:
+            continue
+        try:
+            same = code_work_id(other["parameters"]) == work
+        except (KeyError, TypeError):
+            continue
+        if same:
+            raise PreconditionFailed(f"code_task proposal {other.get('id')} on worktree {work} is "
+                                     f"{other['status']}. Finish it in the terminal first: /resume {other.get('id')} "
+                                     "in chat (`amazonia sessions` lists the chats and their proposals), or use a "
+                                     "new task_id")
 
 
 WORKTREE_UNAVAILABLE = "The recorded worktree directory is unavailable; inspect the worktree record"

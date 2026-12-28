@@ -25,13 +25,17 @@ def register_project(store: Store, project: str, directory: str):
     return rec
 
 
+def worktree_key(project: str, task_id: str) -> str:
+    return "w-" + digest([ident(project), ident(task_id)])[:40]
+
+
 def prepare_worktree(store: Store, project: str, task_id: str):
     project, task_id = ident(project), ident(task_id)
     rec = store.get("projects", project)
     if not rec:
         raise Blocked("Register the repository first")
     repo = Path(rec["path"]).resolve(strict=True)
-    key = "w-" + digest([project, task_id])[:40]
+    key = worktree_key(project, task_id)
     branch = "amazonia/" + key
     path = store.root / "worktrees" / key
     with store.transaction("git-" + digest(project)[:24], wait=15):

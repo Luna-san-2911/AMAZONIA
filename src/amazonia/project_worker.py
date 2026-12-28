@@ -14,7 +14,6 @@ from typing import Literal
 
 from .diagnostic_process import Diagnostic
 from .investigation_plan import Candidate, cancelled
-
 from .code import validate_preflight
 from .egin_runtime import EginSession, verified_binary
 from .managed_code import (approved_test, exploration_endpoint, offline_test, test_runtime_available,
@@ -24,7 +23,7 @@ from .remote_config import is_remote
 from .storage import Blocked, Store, digest, ident, write_json
 from .telemetry import report_event
 from .worker_models import approved_default
-
+from .worker_continuation import before_worktree, carried, first_run, session_key, still_continuing
 from .acceptance import requirements, scoped_protection
 from .worker_recovery import confirmed_check, worker_turn
 from .budgets import coding_budget
@@ -131,7 +130,7 @@ def _agent(store, root, work, evidence, selection, write, budget, protected, bas
     if cursor.get("regressions") or cursor.get("outputs"):
         instructions += " Required new regression files and output checks: " + json.dumps(
             [cursor["regressions"], cursor["outputs"]])
-    agent = EginSession(store, work["id"], selection, instructions, capabilities)
+    agent = EginSession(store, session_key(work, cursor), selection, instructions, capabilities)
     if cursor.get("autonomy"):
         agent.autonomous_steps = 60
     if cursor.get("batch"):
@@ -155,7 +154,7 @@ def _reproduce(store, work, evidence, budget, cursor, deadline, prompt):
     check = test_round(approved_test, store, root, [argv], end)[0]
     unchanged = verification_digest(root) == initial_sha and git(root, "rev-parse", "HEAD") == work["base"]
     reproduced = unchanged and matches_failure(check, reproduction)
-    path = evidence / "reproduction.json"
+    path = evidence / (f"reproduction-r{cursor['run']}.json" if cursor.get("run") else "reproduction.json")
     reproduction_receipt = {"reproduced": reproduced, "check": check,
                             "expected_exit_code": reproduction["exit_code"],
                             "worktree_sha256": initial_sha, "worktree_unchanged": unchanged,
@@ -205,7 +204,7 @@ def _complete(store, work, cursor, receipt, started):
             evidence=receipt["evidence"] if receipt else cursor["trace"],
             satisfied=["approved_tests"] if receipt else [])
     store.put("worker_runs", work["id"], {"contract": cursor["contract"], "status": "completed",
-                                         "task": task, "result": result})
+                                         "task": task, "result": result, **carried(cursor)})
     report_event(store, "code_task", work["id"], status="completed",
                  metrics={"elapsed_seconds": round(time.monotonic() - started, 4)})
     return result
@@ -252,7 +251,8 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
             cursor["index"] = index
             cursor["coding_deadline"] = time.monotonic() + turn_timeout
             try:
-                response = worker_turn(store, work["id"], cursor, agent, prompt, turn_timeout)
+                response = worker_turn(store, work["id"], cursor, agent, prompt, turn_timeout,
+                                       checkpoint_key=session_key(work, cursor))
             finally:
                 agent.diagnostic.close()
             cursor.update(_capture(store, work.get("project", cursor["project"]), work, evidence, response))
@@ -285,7 +285,8 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                write: bool = False, model: str = "", timeout: int = 600,
                preflight_tests=None, preflight_timeout: int = 180,
                max_preflight_repairs: int = 1, verification_paths=None, exploration_seconds: int = 0,
-               reproduction_test=None, regression_paths=None, output_checks=None, _candidate=None):
+               reproduction_test=None, regression_paths=None, output_checks=None, _candidate=None,
+               _proposal="", _resume=False, _intent=""):
     """Run one approved objective; separate projects may progress independently."""
     project, task_id = ident(project), ident(task_id)
     if (not isinstance(objective, str) or not objective.strip() or len(objective) > 40000
@@ -328,6 +329,8 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
         owner = [project, task_id]
     contract = digest(fields)
     with work_lock(store, "project-owner-" + digest(owner)[:24]):
+        continued = before_worktree(store, project, task_id, contract, objective, _candidate, _resume,
+                                    first_run(_proposal, _intent, selection, autonomy), (tests, paths, outputs))
         work = prepare_worktree(store, project, task_id)
         if _candidate and (work["base"] != _candidate.revision
                            or git(Path(work["path"]), "rev-parse", "HEAD") != _candidate.revision):
@@ -336,9 +339,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
         evidence = store.root / "code_runs" / work["id"]
         evidence.mkdir(parents=True, exist_ok=True)
         with work_lock(store, "worktree-" + digest(work["id"])[:24]):
-            prior = store.get("worker_runs", work["id"])
-            if prior and prior.get("contract") != contract:
-                raise Blocked("Existing worker contract differs; choose a new task ID")
+            prior = still_continuing(store, work, contract, continued)  # None: a new objective continues here
             if prior and prior.get("status") == "completed":
                 result = prior["result"]
                 if tests:
@@ -356,7 +357,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
             protected = verification_protection(root, tests, paths + sources) if tests else None
             if regressions:
                 protected = scoped_protection(root, protected, regressions, new=not prior)
-            cursor = prior or {"contract": contract, "status": "running", "project": project,
+            cursor = prior or {"contract": contract, "status": "running", "project": project, **continued,
                                "regressions": regressions, "outputs": outputs,
                                "used": 0, "index": 0, "expires": time.time() + timeout - (time.monotonic() - started),
                                "baseline": verification_digest(root, protected) if protected else None,
@@ -376,7 +377,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
             except (Blocked, OSError, ValueError, TypeError):
                 record = store.get("worker_runs", work["id"])
                 if record["status"] == "model_turn":
-                    state = store.get("egin_sessions", work["id"], {})
+                    state = store.get("egin_sessions", session_key(work, record), {})
                     if state.get("worker_turn_id") != record.get("turn_id"):
                         record["status"] = "unresolved"
                 check = store.get("worktree_checks", work["id"], {})

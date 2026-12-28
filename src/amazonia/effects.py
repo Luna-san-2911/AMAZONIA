@@ -22,10 +22,10 @@ from .storage import EFFECT_LEDGER, Blocked, PreconditionFailed
 
 
 class Ledger:
-    __slots__ = ("effects", "regions", "open", "clean")
+    __slots__ = ("effects", "regions", "open", "clean", "reading")
 
     def __init__(self):
-        self.effects, self.regions, self.open, self.clean = 0, 0, False, None
+        self.effects, self.regions, self.open, self.clean, self.reading = 0, 0, False, None, False
 
 
 @contextlib.contextmanager
@@ -61,6 +61,37 @@ def checks_region():
         raise
     finally:
         ledger.open = False
+
+
+@contextlib.contextmanager
+def reads():
+    """Audited read-only code (e.g. `git diff`, `git rev-parse`): its processes are not effects.
+
+    Only for call sites reviewed as reads; any other effect inside raises ReadOnlyViolation. Used by
+    worker_continuation.before_worktree so a refusal there can be a no-effect failure.
+    """
+    ledger = EFFECT_LEDGER.get()
+    if ledger is None or ledger.reading:
+        yield
+        return
+    ledger.reading = True
+    try:
+        yield
+    finally:
+        ledger.reading = False
+
+
+def refusal(exc) -> PreconditionFailed:
+    """A handler's refusal after reads only: a no-effect failure while nothing is marked.
+
+    Outside a ledger, or once any effect was marked, it is an ordinary Blocked that reconciles.
+    """
+    failure = PreconditionFailed(str(exc)[:2000] or type(exc).__name__)
+    failure.details = dict(getattr(exc, "details", {}) or {})
+    ledger = EFFECT_LEDGER.get()
+    if ledger is not None and ledger.effects == 0 and not ledger.open:
+        ledger.clean = failure
+    return failure
 
 
 def no_effect(ledger, exc) -> bool:

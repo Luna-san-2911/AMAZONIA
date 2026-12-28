@@ -77,9 +77,11 @@ def test_failure_after_a_possible_effect_still_reconciles(home, monkeypatch, rai
     assert execute(home, code_task(home))["status"] == "needs_reconciliation"
 
 
-def test_worker_contract_conflict_after_worktree_creation_reconciles(home, monkeypatch, tmp_path):
-    # Real post-effect raise site: run_worker creates the worktree, then project_worker.py raises
-    # "Existing worker contract differs" for a prior run recorded under a different contract.
+def test_worker_contract_conflict_with_an_existing_worktree_fails_cleanly(home, monkeypatch, tmp_path):
+    # The worktree exists and a prior run is recorded under a different contract. R39 F3.4:
+    # run_worker refuses under the project lock before prepare_worktree, after reads only
+    # (effects.reads), so the refusal is a no-effect failure and the proposal ends `failed`.
+    # The fake dispatcher skips preflight, so this is run_worker's own backstop.
     repo = tmp_path / "repo"
     repo.mkdir()
     for args in (("init", "-q"), ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
@@ -87,6 +89,9 @@ def test_worker_contract_conflict_after_worktree_creation_reconciles(home, monke
         git(repo, *args)
     register_project(home.store, "repo-1", str(repo))
     key = "w-" + digest(["repo-1", "fix-1"])[:40]
+    # R39 F3.4: a run recorded without its worktree is refused before prepare_worktree; here the
+    # unfinished run's worktree exists, as it would after that run started.
+    prepare_worktree(home.store, "repo-1", "fix-1")
     home.store.put("worker_runs", key, {"contract": "0" * 64, "status": "running"})
     monkeypatch.setattr(project_worker, "approved_default", lambda root, model: "ollama-local:fixture")
     monkeypatch.setattr(project_worker, "verified_binary", lambda store: None)
@@ -94,7 +99,7 @@ def test_worker_contract_conflict_after_worktree_creation_reconciles(home, monke
                         lambda home, store, action, p: project_worker.run_worker(store, **p))
     saved = execute(home, code_task(home))
     assert (home.store.root / "worktrees" / key).is_dir() and home.store.get("worktrees", key)
-    assert saved["status"] == "needs_reconciliation" and "contract differs" in saved["error"]
+    assert saved["status"] == "failed" and "contract differs" in saved["error"]
 
 
 def test_missing_recorded_worktree_still_reconciles(home, monkeypatch, tmp_path):

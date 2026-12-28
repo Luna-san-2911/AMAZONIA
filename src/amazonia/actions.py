@@ -17,7 +17,7 @@ from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
 from .models import Campaign, Resources
 from .remote_transport import Host
-
+from .worker_continuation import run_parameters, with_continuation
 from .action_dispatch import ACTIONS, dispatch_action
 from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
                            investigation_settled)
@@ -264,7 +264,7 @@ class Actions:
                 view["result"] = {**result, "verification_status": "stale_or_unresolved"}
                 view["verification"] = outcome_record("code", [("current evidence", True, False)],
                                                       next_step="Recheck the current worktree and review patch.")
-        return view
+        return with_continuation(record, view, self.store)
 
     def get(self, key, session):
         rec = self.store.get("proposals", ident(key))
@@ -326,7 +326,7 @@ class Actions:
         taint_before_dispatch(self, rec, fresh)  # F2.3: outside the ledger, before any fetch
         try:
             with effect_ledger() as ledger:
-                result = self._dispatch(rec["action"], rec["parameters"])
+                result = self._dispatch(rec["action"], run_parameters(rec, fresh))
         except Exception as exc:
             # Only a fresh run can prove nothing happened: a resumed one may follow earlier effects.
             if fresh and no_effect(ledger, exc):

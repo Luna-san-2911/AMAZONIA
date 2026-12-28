@@ -105,8 +105,8 @@ def create_tools(home, actions, session):
         if ran:
             kind = "local inspection" if ran.get("approved_under", {}).get("grant") == "local_inspection" \
                 else "effect-class"
-            return {**ran, "fingerprint": rec["fingerprint"],
-                    "message": f"Ran under the {kind} grant made in the terminal."}
+            from .worker_continuation import auto_ran
+            return auto_ran(ran, rec["fingerprint"], f"Ran under the {kind} grant made in the terminal.")
         return {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
                 "message": pending_note(actions, rec, session)}
 

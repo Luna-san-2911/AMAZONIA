@@ -278,5 +278,10 @@ def scoped_code_task_id(session: str, task_id: str, scope: str = "") -> str:
     resulting task ID is included in the operator's signed approval receipt.
     """
     session, task_id = ident(session), ident(task_id)
+    if len(task_id) > 45:
+        # The scoped ID keeps 45 characters; a longer label could not be proposed again to continue.
+        from .tool_errors import ArgumentError
+        raise ArgumentError("task_id", "task_id must be at most 45 characters, so the same label can "
+                            "continue this work later.")
     return ("chat-" + task_id[:45] + "-" +
             digest(["chat-code", session, task_id, *([ident(scope)] if scope else [])])[:24])

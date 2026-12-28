@@ -123,12 +123,30 @@ def publish_worktree(store: Store, key: str, title: str, body: str,
             receipt = run.get("result", {}).get("preflight") or {}
             if receipt.get("patch") and git(root, "write-tree") != receipt["patch"]["tree"]:
                 raise Blocked("Staged tree differs from the replayed review patch")
-        git(root, "commit", "-m", title)
+        before = git(root, "rev-parse", "HEAD")
+        store.put("worktrees", ident(key), {**rec, "publishing": True})  # ends code_task continuation
+        try:
+            git(root, "commit", "-m", title)
+        except Exception:
+            _undo_publishing(store, key, rec, root, before)
+            raise
         commit = git(root, "rev-parse", "HEAD")
         git(root, "push", "-u", "origin", rec["branch"], timeout=180)
+        store.put("worktrees", ident(key), {**rec, "publishing": True, "published": commit})
         url = checked([*gh, "pr", "create", "--head", rec["branch"], "--title",
                        title, "--body", body, "--draft"], cwd=root, timeout=120).strip()
         return {"commit": commit, "pull_request": url, "draft": True}
+
+
+def _undo_publishing(store, key, rec, root, before):
+    """Clear the publishing mark only when HEAD proves nothing was committed; else it stays,
+    so continuation remains refused until the owner reconciles the worktree."""
+    try:
+        unchanged = git(root, "rev-parse", "HEAD") == before
+    except Exception:  # noqa: BLE001 - unknown HEAD: keep the mark
+        unchanged = False
+    if unchanged:
+        store.put("worktrees", ident(key), rec)
 
 
 def preview_worktree(store: Store, key: str):

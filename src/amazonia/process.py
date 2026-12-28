@@ -24,7 +24,7 @@ def run(argv: list[str], *, cwd: Path | None = None, data: str | None = None,
         timeout: int = 60, limit: int = 1_000_000, env: dict | None = None) -> Result:
     if not argv or not all(isinstance(v, str) and "\0" not in v for v in argv):
         raise ValueError("Expected non-empty argv")
-    mark_effect()
+    mark_effect("git-read" if is_git_read(argv, env) else "process")
     # Spool output rather than loading unbounded logs into memory.
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -51,6 +51,20 @@ def run(argv: list[str], *, cwd: Path | None = None, data: str | None = None,
                 raise Blocked("Command output exceeded limit; inspect evidence separately")
             return b.decode("utf-8", errors="replace")
         return Result(proc.returncode, read(stdout), read(stderr))
+
+
+GIT_READ = ("git", "-c", "core.fsmonitor=false", "-C")
+
+
+def is_git_read(argv, env) -> bool:
+    """A git call built by read_git: no fsmonitor and no optional (index refresh) locks."""
+    return tuple(argv[:len(GIT_READ)]) == GIT_READ and bool(env) and env.get("GIT_OPTIONAL_LOCKS") == "0"
+
+
+def read_git(root, *args, timeout=60) -> str:
+    """A read-only git query; the only process allowed inside effects.reads()."""
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    return checked([*GIT_READ, str(root), *args], env=env, timeout=timeout).strip()
 
 
 def checked(argv: list[str], **kwargs) -> str:
