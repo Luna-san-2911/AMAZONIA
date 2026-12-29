@@ -225,9 +225,10 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             log.finish("failed", response=response, reason=type(exc).__name__)
             raise
         waited = caps.deferred.apply(result)
-        if owner.home_chat:
-            # The model still gets to report an action that outlasted the turn's clock.
-            state["expires"] += waited
+        # The model still gets to report an action that outlasted the turn's clock. A worker
+        # extends only up to `extend_until`, its approved walltime less the test reserve.
+        bound = float("inf") if owner.home_chat else getattr(owner, "extend_until", 0)
+        state["expires"] = max(state["expires"], min(state["expires"] + waited, bound))
         answer = _commit(owner, state, result, log, frozenset(caps.functions),
                          caps.dispatch_counts[1] - unsafe_before)
         if state["status"] == "running" and owner.local_session and owner.home_chat and owner.review_steering:

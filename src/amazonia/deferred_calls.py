@@ -84,23 +84,28 @@ class DeferredCalls:
         return outcome["response"]
 
     def wait(self):
-        for worker, *_ in self._pending:
+        """Join the calls answered early and forget them; returns them.
+
+        A step that stopped never takes its placeholders, so they must not reach a later one.
+        """
+        pending, self._pending = self._pending, []
+        for worker, *_ in pending:
             worker.join()
+        return pending
 
     def apply(self, result):
         """Wait, then swap each placeholder in a step result for the real result.
 
         Returns the seconds spent waiting after the first early answer.
         """
-        if not self._pending:
+        pending = self.wait()
+        if not pending:
             return 0.0
-        self.wait()
-        waited = time.monotonic() - self._pending[0][3]
-        for _, outcome, placeholder, _ in self._pending:
+        waited = time.monotonic() - pending[0][3]
+        for _, outcome, placeholder, _ in pending:
             # A call that raised has no response; the placeholder sends the model to the receipts.
             if outcome.get("response"):
                 real = _shown(outcome["response"])
                 for key in ("messages", "events"):
                     result[key] = _replace(result[key], placeholder, real)
-        self._pending = []
         return waited

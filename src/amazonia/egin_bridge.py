@@ -304,14 +304,15 @@ def bridge(capabilities, *, defer=False):
             # A dropped client or a failed handler: keep the traceback out of the chat.
             log_traceback(capabilities.log_path, sys.exc_info()[1])
 
-    with Server(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            yield f"http://127.0.0.1:{server.server_port}/mcp", token
-        finally:
-            server.shutdown()
-            thread.join()
-            capabilities.deferred.wait()
-
-
+    try:
+        with Server(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                yield f"http://127.0.0.1:{server.server_port}/mcp", token
+            finally:
+                server.shutdown()
+                thread.join()
+    finally:
+        # Only after the server has joined its handlers: one may still be answering early.
+        capabilities.deferred.wait()

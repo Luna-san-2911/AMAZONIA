@@ -237,6 +237,7 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
             advance(cursor["task"], "acting")
             cursor["index"] = index
             cursor["coding_deadline"] = time.monotonic() + turn_timeout
+            agent.extend_until = time.time() + coding
             try:
                 response = worker_turn(store, work["id"], cursor, agent, prompt, turn_timeout,
                                        checkpoint_key=session_key(work, cursor), renew=resume)

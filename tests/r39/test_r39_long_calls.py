@@ -10,6 +10,7 @@ import os
 import socket
 import struct
 import sys
+import threading
 import time
 import tomllib
 import urllib.error
@@ -20,10 +21,12 @@ import pytest
 
 from amazonia import chat as chat_module
 from amazonia import egin_bridge, egin_runtime
+from amazonia import project_worker as worker
 from amazonia.egin_bridge import Capabilities, bridge
 from amazonia.process import Result
 from amazonia.skill_assets import AGENT
 from amazonia.storage import Blocked, Store, checksum
+from r39.test_r39_continuation import repo, run  # noqa: F401 - fixtures
 
 
 def call(name, arguments, ident=1):
@@ -174,3 +177,95 @@ def test_native_egin_reads_the_real_result_of_a_deferred_call(tmp_path, mock_pro
     else:
         assert json.loads(shown[0])["note"] == "a \u2192 b"
     assert "still_running" not in json.dumps(store.get("egin_sessions", "native"))
+
+
+def fire(env):
+    request = urllib.request.Request(
+        env["AMAZONIA_EGIN_BRIDGE_URL"], data=call("long_action", {"value": "x"}),
+        headers={"Authorization": "Bearer " + env["AMAZONIA_EGIN_BRIDGE_TOKEN"]})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.load(response)["result"]["content"][0]["text"]
+    except OSError:
+        return ""
+
+
+def done_step(payload, content):
+    out = {"messages": payload.get("messages", []) + [{"role": "assistant", "content": content}],
+           "events": [{"type": "done", "text": content}], "stats": {}, "status": "done"}
+    return Result(0, json.dumps({"result": out}) + "\n", "")
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["answered", "in_flight"])
+def test_a_stopped_steps_wait_is_never_credited_to_the_retry(tmp_path, binary, monkeypatch, answered):
+    """The placeholder of a stopped step must not stay pending (Home chat extends by the wait)."""
+    monkeypatch.setattr(egin_bridge, "REPLY_DEADLINE", 0.2 if answered else 0.6)
+
+    def long_action(value: str) -> dict:
+        """Fixture capability."""
+        time.sleep(1.2)
+        return {"status": "completed"}
+
+    long_action.replay_safe_read = True
+    store, expires = Store(tmp_path / "state"), []
+
+    def runner(argv, **kwargs):
+        expires.append(store.get("egin_sessions", "core")["expires"])
+        if len(expires) == 1:
+            client = threading.Thread(target=fire, args=(kwargs["env"],))
+            client.start()
+            client.join() if answered else time.sleep(0.2)
+            return Result(1, "", "")
+        time.sleep(1.0)
+        return done_step(json.loads(kwargs["data"]), "ready")
+
+    session = egin_runtime.EginSession(store, "core", "ollama-local:fixture", "", [long_action], runner=runner)
+    assert session.turn("Run it", timeout=60, max_steps=5)["text"] == "ready"
+    assert store.get("egin_sessions", "core")["expires"] == expires[0]
+
+
+@pytest.mark.parametrize("room", [100, 0.5, 0])
+def test_a_worker_step_clock_is_extended_only_up_to_its_bound(tmp_path, binary, monkeypatch, room):
+    monkeypatch.setattr(egin_bridge, "REPLY_DEADLINE", 0.2)
+
+    def long_action(value: str) -> dict:
+        """Fixture capability."""
+        time.sleep(1.5)
+        return {"status": "completed"}
+
+    store, seen, expires = Store(tmp_path / "state"), [], []
+    inner = egin_like(seen, 5)
+
+    def runner(argv, **kwargs):
+        if not expires:
+            expires.append(store.get("egin_sessions", "core")["expires"])
+            session.extend_until = expires[0] + room
+        return inner(argv, **kwargs)
+
+    session = egin_runtime.EginSession(store, "core", "ollama-local:fixture", "Use the tool.",
+                                       [long_action], runner=runner)
+    session.turn("Run it", timeout=60, max_steps=5)
+    extended = store.get("egin_sessions", "core")["expires"] - expires[0]
+    if room == 100:
+        assert 1.0 < extended < 3
+    else:
+        assert extended == pytest.approx(room, abs=1e-3)
+
+
+def test_worker_turns_bound_their_extension_by_the_approved_walltime(home, repo, monkeypatch):
+    bounds = []
+
+    class Session:
+        def __init__(self, store, session, selection, instructions, functions):
+            pass
+
+        def turn(self, prompt, *, timeout, max_steps=30):
+            bounds.append(getattr(self, "extend_until", None))
+            return {"text": "done", "turn_events": [], "stats": {}}
+
+    monkeypatch.setattr(worker, "EginSession", Session)
+    monkeypatch.setattr(worker, "approved_default", lambda root, model: "ollama-local:fixture")
+    monkeypatch.setattr(worker, "verified_binary", lambda store: None)
+    before = time.time()
+    run(home, "Alpha first step", timeout=300)
+    assert bounds[0] is not None and before + 200 < bounds[0] <= time.time() + 300
