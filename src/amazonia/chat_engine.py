@@ -72,6 +72,10 @@ def needs_terminal(rec):
     return is_floor(action) or action in NEVER_AUTO
 
 
+SURFACE_WORDING = {"terminal": "in the terminal", "terminal-cli": "in the terminal (amazonia approve)",
+                   "client": "in the client (ACP)"}
+
+
 @dataclass
 class Executed:
     """What running one approved proposal did, for any surface to show.
@@ -157,16 +161,17 @@ class ChatEngine:
 
     # -- approvals: one code path for the terminal y/N and for a client such as ACP ----------
 
-    def execute_approved(self, rec, selection, *, activity=None):
+    def execute_approved(self, rec, selection, *, activity=None, via="terminal"):
         """Run the approved action once and say what happened. It prints nothing.
 
         The caller has already shown the exact record and obtained the decision. Only an
-        unexpected failure with no failed/needs_reconciliation receipt is raised."""
+        unexpected failure with no failed/needs_reconciliation receipt is raised.
+        `via` is the approving surface recorded in the receipt (actions.APPROVED_VIA)."""
         activity = activity or (lambda text: nullcontext())
         actions, session = self.actions, self.session
         try:
             with activity("Running approved action " + rec["action"].replace("_", " ")):
-                result = actions.execute(selection, session, rec["fingerprint"])
+                result = actions.execute(selection, session, rec["fingerprint"], approved_via=via)
         except ToolError as exc:
             if not exc.details.get("state", "").startswith("expired"):
                 raise
@@ -185,7 +190,8 @@ class ChatEngine:
                 "Choose safe checks to learn what happened before proposing a recovery. "
                 "Never replay a potentially applied effect."))
         return Executed("executed", result=result, receipt=actions.receipt(selection, session), follow_up=(
-            f"A trusted terminal executed proposal {selection}. "
+            f"The owner approved proposal {selection} {SURFACE_WORDING.get(via, SURFACE_WORDING['terminal'])} "
+            "and it was executed. "
             "Retrieve its recorded result with action_history. "
             "Continue within the approved scope; propose new effects for review. "
             "If the result provides a reusable verified lesson, inspect learning evidence."))
@@ -239,7 +245,7 @@ class ChatEngine:
         if predecessor_proposals(self.home.store, self.session).get(rec["id"]):
             raise Blocked("This proposal is from an archived chat; approve it in the trusted terminal")
         started = time.time()
-        done = self.execute_approved(rec, rec_id)
+        done = self.execute_approved(rec, rec_id, via="client")
         bus.emit("approval_result", id=rec_id, status=done.status)
         outcome = ApprovalOutcome(done.status, receipt=done.receipt)
         if done.follow_up is None:

@@ -322,7 +322,7 @@ def test_client_proposal_asks_permission_then_runs_once_with_the_exact_fingerpri
     assert {o["kind"] for o in params["options"]} == {"allow_once", "reject_once"}
     assert all(o["optionId"].endswith(rec["fingerprint"]) for o in params["options"])
     assert Actions(home).get(rec["id"], sid)["status"] == "completed"
-    assert len(prompts) == 2 and "executed proposal " + rec["id"] in prompts[1]
+    assert len(prompts) == 2 and "approved proposal " + rec["id"] + " in the client (ACP)" in prompts[1]
     texts = [u["content"]["text"] for u in client.updates if u["sessionUpdate"] == "agent_message_chunk"]
     assert texts[-1] == "Follow-up done"  # the follow-up turn streamed in the same prompt turn
     assert home.store.get("projects", "cedar")

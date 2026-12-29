@@ -24,6 +24,22 @@ from .resume_rules import (code_checkpoint, code_interrupted, intact, investigat
                            investigation_settled, walltime_exhausted, walltime_message)
 
 
+# Who approved: the surface, recorded in the receipt (R40). A closed set, never model-chosen.
+APPROVED_VIA = ("terminal", "terminal-cli", "client", "grant")
+STARTED = {"executing", "completed", "failed", "needs_reconciliation"}
+
+
+def approval_source(record):
+    """The surface that approved a started proposal. Receipts written before R40 read as terminal
+    (or grant when they carry `approved_under`); a proposal nobody approved yet has none."""
+    if record.get("status") not in STARTED:
+        return None
+    via = record.get("approved_via")
+    if via in APPROVED_VIA:
+        return via
+    return "grant" if record.get("approved_under") else "terminal"
+
+
 class Actions:
     def __init__(self, home):
         self.home = home
@@ -233,6 +249,8 @@ class Actions:
         record = self.get(proposal_id, session)
         view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification", "approved_under") if key in record}
         view["status"] = shown_status(self.store, record)
+        if via := approval_source(record):
+            view["approved_via"] = via
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
@@ -286,7 +304,12 @@ class Actions:
             self.store.put("proposals", key, rec)
         return {"rejected": key}
 
-    def execute(self, key, session, approved_fingerprint, approved_under=None):
+    def execute(self, key, session, approved_fingerprint, approved_under=None, approved_via=None):
+        """Run one approved proposal. `approved_via` names the surface (APPROVED_VIA); the default
+        is the chat y/N, or `grant` when a class grant is passed."""
+        approved_via = approved_via or ("grant" if approved_under is not None else "terminal")
+        if approved_via not in APPROVED_VIA:
+            raise ToolError("TERMINAL_REQUIRED", "Unknown approval surface")
         with self.store.transaction("approvals"):
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
@@ -294,6 +317,7 @@ class Actions:
             require_fresh(self.store, rec)
             if approved_under is not None:  # F2.2: the grant, re-checked in this transaction
                 rec["approved_under"] = approved_under(rec)  # raises if it no longer holds
+            rec["approved_via"] = approved_via
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
                                      criteria=["effect_receipt"])
             advance(rec["task"], "acting")
