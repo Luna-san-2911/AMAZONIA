@@ -1,5 +1,7 @@
 """Terminal-only `amazonia code-task accept|abandon <proposal ID>`: the owner settles a stuck worker run.
 
+`amazonia code-task restore` (worker_restore) shares this parser and its terminal-only rules.
+
 A code_task whose worker did not finish keeps its proposal `executing` or `needs_reconciliation`,
 and its task ID cannot continue. Only the owner decides what that uncertain work is worth:
 `accept` takes the worktree as it is (run completed, explicitly unverified, so the task ID
@@ -26,9 +28,12 @@ QUESTIONS = {
 
 def add_parsers(sub) -> None:
     parser = sub.add_parser("code-task", help="Settle a stuck coding run from the terminal")
-    parser.add_argument("operation", choices=DECISIONS)
-    parser.add_argument("proposal", help="The code_task proposal ID (see amazonia sessions)")
+    parser.add_argument("operation", choices=(*DECISIONS, "restore"))
+    parser.add_argument("proposal", help="The code_task proposal ID (see amazonia sessions); "
+                                         "restore also takes a worktree ID")
     parser.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    parser.add_argument("--run", type=int, help="restore: the snapshot run number")
+    parser.add_argument("--path", help="restore: the worktree file to put back")
 
 
 def _stuck(store, key, decision):
@@ -149,6 +154,9 @@ def _show(store, rec, work, record):
 
 def cli(args) -> int:
     """Refuse without a terminal; show the run; settle only after a typed y."""
+    if args.operation == "restore":  # a file from a run snapshot (worker_restore)
+        from .worker_restore import cli as restore_cli
+        return restore_cli(args)
     store = Store(args.state)
     if not (sys.stdin and sys.stdin.isatty()):
         raise Blocked("amazonia code-task needs an interactive terminal")
