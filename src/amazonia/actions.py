@@ -13,6 +13,7 @@ from .task_runtime import advance, task_state
 from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
+from .project_tests import tests_note, with_default_tests
 from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
 from .models import Campaign, Resources
@@ -85,6 +86,7 @@ class Actions:
         parameters = {**parameters, "guidance_snapshot": code_guidance(
             self.store, parameters.get("skills", []), ident(parameters["project"]),
             parameters["objective"])}
+        parameters = with_default_tests(self.store, parameters)
         from .acceptance import requirements
         requirements(parameters.get("write"), parameters.get("preflight_tests"),
                      parameters.get("regression_paths"), parameters.get("output_checks"))
@@ -209,7 +211,7 @@ class Actions:
         key = "p-" + uuid.uuid4().hex
         body = {"action": action, "parameters": parameters, "session": session}
         rec = {"id": key, **body, "fingerprint": digest(body),
-               "status": "pending", "created_at": time.time()}
+               "status": "pending", "created_at": time.time(), **tests_note(self.store, action, parameters)}
         with self.store.transaction("approvals"):
             self.store.put("proposals", key, rec)
         return rec
