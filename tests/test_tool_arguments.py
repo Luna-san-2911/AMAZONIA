@@ -154,7 +154,7 @@ def test_invalid_calls_are_observed_but_never_dispatched():
 
     caps = Capabilities([ping])
     caps.task = task_state("fixture", constraints={}, criteria=["reply"])
-    assert rpc_call(caps, "ping", {"value": "1"})[1]["code"] == "INVALID_ARGUMENTS"
+    assert rpc_call(caps, "ping", {"value": "one"})[1]["code"] == "INVALID_ARGUMENTS"
     assert caps.task["last_failure"]["count"] == 1 and caps.dispatch_counts == (1, 0) and calls == []
     assert rpc_call(caps, "ping", {"value": 1}) == (False, 1)
     assert "last_failure" not in caps.task
@@ -184,7 +184,7 @@ def test_invalid_last_call_leaves_the_turn_blocked():
 
     caps = Capabilities([ping])
     caps.task = task_state("fixture", constraints={}, criteria=["reply"])
-    assert rpc_call(caps, "ping", {"value": "1"})[0]
+    assert rpc_call(caps, "ping", {"value": "one"})[0]
     state = {"task": caps.task}
     finish_turn(state, {"status": "done", "events": [{"type": "done", "text": "Done."}]})
     assert state["task"]["phase"] == "blocked"
