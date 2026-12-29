@@ -169,3 +169,14 @@ def test_a_stopped_step_forgets_its_reads(tmp_path):
     _stopped(owner, {"remaining": 5}, caps, "timeout", 2, log)
     assert "last_read" not in caps.task
     assert isinstance(read(caps), dict) and isinstance(read(caps), dict)
+
+
+def test_whole_file_reads_of_unchanged_text_are_cut_too(tmp_path):
+    caps = bridge(tmp_path)
+    first = caps.invoke("read_code", {"path": "sim.py"})
+    assert caps.invoke("read_code", {"path": "sim.py"}) == first
+    with pytest.raises(ToolError) as caught:
+        caps.invoke("read_code", {"path": "sim.py"})
+    assert caught.value.details["code"] == "NO_PROGRESS"
+    (tmp_path / "sim.py").write_text(SOURCE + "# changed\n", encoding="utf-8")
+    assert "# changed" in caps.invoke("read_code", {"path": "sim.py"})  # new text is read again

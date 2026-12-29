@@ -112,7 +112,7 @@ READ_TOOL = "read_code_range"
 REPEATS_ALLOWED = 2
 
 
-def track_read(task, name, result=None):
+def track_read(task, name, result=None, arguments=None):
     """Update task["last_read"] after a call; only consecutive successful reads keep it.
 
     A live worker read lines 134-150 of one file 41 times (limits 19, 17, 15, ...) and spent its
@@ -121,8 +121,11 @@ def track_read(task, name, result=None):
     first read returned, which also covers the same call with a slightly different limit. Any
     other call, a failed read or new text starts over. Like last_failure the field lives on the
     task record, so it is saved and restored with each checkpoint; a record without it starts
-    at zero. It holds a hash and line numbers only, never the path or the text."""
-    if name != READ_TOOL or not isinstance(result, dict):
+    at zero. A whole-file read_code repeats when it returns the same text for the same path.
+    It holds a hash and line numbers only, never the path or the text."""
+    if name == "read_code" and isinstance(result, str):  # a whole file: the same text again is a repeat
+        result = {"path": digest(arguments), "start_line": 1, "text": "", "sha256": digest(result)}
+    elif name != READ_TOOL or not isinstance(result, dict):
         task.pop("last_read", None)
         return
     start, text, sha = result.get("start_line"), result.get("text"), result.get("sha256")
@@ -152,7 +155,7 @@ def observe_tool(task, name, arguments, *, error=None, result=None, ran=False):
     """
     key = digest([name, arguments])
     prior = task.get("last_failure", {})
-    track_read(task, name, None if error else result)
+    track_read(task, name, None if error else result, arguments)
     if error:
         count = 1 + (prior.get("count", 0) if prior.get("key") == key else 0)
         task["last_failure"] = {"key": key, "tool": name, "code": error, "count": count}
