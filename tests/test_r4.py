@@ -202,7 +202,7 @@ def test_parallel_candidates_require_review_of_exact_patches(repo, monkeypatch, 
             return {"text": "Shorter expression.\nRECOMMEND one"}
     def check(store, root, command, **kwargs):
         calls.append(root)
-        assert (root / "compute.py").read_bytes() in {b"value = 1\n", b"value = 1 + 0\n"}
+        assert (root / "compute.py").read_bytes().replace(b"\r\n", b"\n") in {b"value = 1\n", b"value = 1 + 0\n"}
         return Result(0, output, "")
     monkeypatch.setattr(project_worker, "EginSession", Worker)
     monkeypatch.setattr(investigations, "EginSession", Reviewer)

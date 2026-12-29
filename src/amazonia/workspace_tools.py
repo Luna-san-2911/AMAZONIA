@@ -31,14 +31,12 @@ def tool_call(config, tool, args):
             raise Blocked("This task is read-only")
         path = workspace_path(root, args["path"], create=True)
         content = args["content"]
+        if isinstance(content, str) and path.is_file() and path.stat().st_size <= MAX_FILE:
+            content = keep_endings(content, path.read_bytes().decode("utf-8", errors="replace"))
         if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_FILE or "\0" in content:
             raise Blocked("Write requires bounded UTF-8 text")
         if path.is_dir():
             raise Blocked("Cannot replace a directory")
-        if path.is_file() and path.stat().st_size <= MAX_FILE:
-            content = keep_endings(content, path.read_bytes().decode("utf-8", errors="replace"))
-            if len(content.encode("utf-8")) > MAX_FILE:
-                raise Blocked("Write requires bounded UTF-8 text")
         # Do not mutate a hard-linked file; atomically replace only an ordinary path.
         atomic_bytes(path, content.encode("utf-8"))
         return "Saved " + args["path"]
