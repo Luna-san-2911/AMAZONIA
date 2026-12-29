@@ -102,6 +102,9 @@ def parse():
     run.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     run.add_argument("--events", choices=("jsonl",), default="jsonl")
     run.add_argument("prompt", nargs="?", help="The user message, or - to read it from stdin")
+    acp = sub.add_parser("acp", help="Serve AMAZONIA as an Agent Client Protocol (v1) agent on stdio")
+    acp.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    acp.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     continuation = sub.add_parser("resume-turn", help="Continue a saved Home turn for one bounded slice")
     continuation.add_argument("session")
     continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -277,7 +280,7 @@ def main():
             if args.check is not None:
                 return check_remote(args.state, args.check)
             return setup_remote(args.state, python=args.python)
-        if args.command in {"setup", "chat", "run", "sandbox-check", "models", "use-model"}:
+        if args.command in {"setup", "chat", "run", "acp", "sandbox-check", "models", "use-model"}:
             from .onboarding import setup, load_home
             if args.command == "sandbox-check":
                 from .sandbox import inspect
@@ -325,6 +328,15 @@ def main():
             try:
                 return run_turn(home, model=args.model, session=args.session, prompt=prompt,
                                 out=sys.stdout, err=sys.stderr)
+            finally:
+                home.ssh_sessions.close()
+        if args.command == "acp":
+            from .acp import serve
+            from .home import Home
+            from .installation import vault_path
+            home = Home(args.state, vault_path(args.state))
+            try:
+                return serve(home, model=args.model)
             finally:
                 home.ssh_sessions.close()
         if args.command == "chat":

@@ -11,7 +11,7 @@ from __future__ import annotations
 from .actions import Actions
 from .chat_engine import ChatEngine
 from .core_tools import create_tools
-from .events import EventBus, JsonlSink
+from .events import WARNING_TEXT, EventBus, JsonlSink, turn_warnings
 from .storage import Blocked, ident
 
 DONE, FAILED, BUDGET, WAITING = 0, 1, 3, 4
@@ -70,6 +70,8 @@ def run_turn(home, *, model, session, prompt, out, err):
             print(f"AMAZONIA: {type(exc).__name__}: {str(exc)[:1000]}", file=err)
             return FAILED
         _settle(home, session, outcome, err)
+        for code in turn_warnings(outcome.reply):
+            print(f"AMAZONIA: note: {WARNING_TEXT[code]}", file=err)
         if outcome.proposals:
             print(f"AMAZONIA: {len(outcome.proposals)} proposal(s) wait for approval in the trusted "
                   "terminal (amazonia chat --session " + session + ").", file=err)

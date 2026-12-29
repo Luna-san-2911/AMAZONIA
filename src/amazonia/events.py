@@ -32,6 +32,9 @@ SCHEMA = {
     "error": ("message",),
 }
 COMMON = ("type", "session", "seq", "at")
+# Codes of `turn_finished.warnings`, the notes the terminal prints under a reply.
+WARNINGS = ("cut_tool_calls_dispatched", "cut_unsafe_dispatch", "last_tool_failed",
+            "reply_after_failed_execution", "reply_truncated")
 
 
 
@@ -79,7 +82,35 @@ def validate(event):
         raise EventError("proposal awaiting must be auto, client or terminal")
     if kind == "turn_finished" and event["stop"] not in STOPS:
         raise EventError("turn_finished stop must be one of " + ", ".join(STOPS))
+    if kind == "turn_finished" and not set(event.get("warnings", ())) <= set(WARNINGS):
+        raise EventError("turn_finished warnings must be codes from " + ", ".join(WARNINGS))
     return event
+
+
+def turn_warnings(reply):
+    """The warning codes for a reply, decided exactly as chat_display._display_turn prints them."""
+    task = (reply or {}).get("task") or {}
+    found = []
+    if task.get("cut_tool_calls_dispatched"):
+        found.append("cut_tool_calls_dispatched")
+        if task.get("cut_unsafe_dispatch"):
+            found.append("cut_unsafe_dispatch")
+    if task.get("phase") == "blocked" and not task.get("cut_unsafe_dispatch"):
+        found.append("last_tool_failed")
+    if task.get("reply_after_failed_execution"):
+        found.append("reply_after_failed_execution")
+    if task.get("reply_truncated"):
+        found.append("reply_truncated")
+    return found
+
+
+WARNING_TEXT = {
+    "cut_tool_calls_dispatched": "a tool call cut off at the model's output limit still ran; this turn is not complete.",
+    "cut_unsafe_dispatch": "it may have changed something: check the result before relying on this answer.",
+    "last_tool_failed": "the last tool failed; check the result before relying on this answer.",
+    "reply_after_failed_execution": "the last execution in this turn failed; the reply may overstate success.",
+    "reply_truncated": "the reply was cut off at the model's output limit; it is incomplete.",
+}
 
 
 class JsonlSink:
