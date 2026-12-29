@@ -49,7 +49,11 @@ def _review_input(user, home, session, agent, actions, terminal):
     return True
 
 
-def _approve(selection, home, session, agent, actions, terminal):
+def review_and_confirm(selection, home, session, actions, terminal):
+    """Show the exact record and fingerprint and ask [y/N]; return (rec, archived_chat) or None.
+
+    Shared by the chat and `amazonia approve`: one display, one question. None means the
+    owner declined (nothing runs). Raises Blocked for a non-pending or expired proposal."""
     from .presentation import describe, trusted_qc_review
     from .session_registry import predecessor_proposals
     rec = actions.get(selection, session)
@@ -69,7 +73,15 @@ def _approve(selection, home, session, agent, actions, terminal):
         terminal.line(f"From archived chat {archived_chat}, not proposed in this chat.", style="yellow")
     if input(f"Authorize {rec['action']} ({selection})? [y/N] ").strip().lower() != "y":
         print("Not executed.")
+        return None
+    return rec, archived_chat
+
+
+def _approve(selection, home, session, agent, actions, terminal):
+    reviewed = review_and_confirm(selection, home, session, actions, terminal)
+    if reviewed is None:
         return
+    rec, archived_chat = reviewed
     follow_up = _execute(rec, selection, session, actions, terminal)
     if follow_up is None:  # expired before it started: no receipt, no model turn
         return
@@ -81,9 +93,12 @@ def _approve(selection, home, session, agent, actions, terminal):
     _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal)
 
 
-def _execute(rec, selection, session, actions, terminal):
-    """Run the approved action once through the shared engine; return the follow-up request."""
-    done = ChatEngine(None, None, actions, session).execute_approved(rec, selection, activity=terminal.activity)
+def _execute(rec, selection, session, actions, terminal, via="terminal"):
+    """Run the approved action once through the shared engine; return the follow-up request.
+
+    `via` is the approving surface recorded in the receipt (`terminal-cli` for amazonia approve)."""
+    done = ChatEngine(None, None, actions, session).execute_approved(
+        rec, selection, activity=terminal.activity, via=via)
     if done.status == "expired":
         # It expired while the y/N was open: execute refused before any change.
         terminal.line(f"Proposal {selection} expired before it started; nothing ran. "

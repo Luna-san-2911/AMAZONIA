@@ -105,6 +105,8 @@ def parse():
     acp = sub.add_parser("acp", help="Serve AMAZONIA as an Agent Client Protocol (v1) agent on stdio")
     acp.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     acp.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
+    acp.add_argument("--env-file", type=Path, default=os.environ.get("AMAZONIA_ENV_FILE") or None,
+                     help="Private (mode 600) file of export NAME=value credential lines to load first")
     continuation = sub.add_parser("resume-turn", help="Continue a saved Home turn for one bounded slice")
     continuation.add_argument("session")
     continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -120,6 +122,11 @@ def parse():
     autonomy.add_argument("--slices", type=int, help="continue: most automatic continuation slices (1-50)")
     autonomy.add_argument("--hours", type=float, help="continue: most hours of automatic continuation (0.1-24)")
     autonomy.add_argument("--revoke", action="store_true", help="continue: remove the default limits")
+    approve = sub.add_parser("approve", help="Approve a pending proposal of another session from this terminal")
+    approve.add_argument("proposal", nargs="?", default="", help="Proposal ID (see --list)")
+    approve.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    approve.add_argument("--session", default="", help="The proposal's session (default: read from the proposal)")
+    approve.add_argument("--list", action="store_true", help="List pending proposals of every session")
     covered = sub.add_parser("covered-route", help="Show, declare or revoke a paid route for unattended queue slices")
     covered.add_argument("operation", choices=["show", "declare", "revoke"])
     covered.add_argument("model", nargs="?", default="", help="Model selection, e.g. ollama-cloud:gemma4:31b, or an ID from show")
@@ -205,6 +212,17 @@ def main():
                 return 0
             finally:
                 home.ssh_sessions.close()
+        if args.command == "approve":
+            from .approve_cli import approve_command
+            return approve_command(args)
+        if args.command == "acp" and args.env_file:
+            from .env_file import load
+            loaded = load(args.env_file)  # before anything reads the environment; values are never printed
+            if loaded["rejected"]:
+                print(f"AMAZONIA: ignored {loaded['rejected']} line(s) of the env file that are not credentials.",
+                      file=sys.stderr)
+            if not args.model:
+                args.model = os.environ.get("AMAZONIA_MODEL")
         if args.command == "autonomy":
             from . import autonomy as workspace, class_grants
             store = Store(args.state)
