@@ -17,6 +17,14 @@ from .grant_status import overview as grant_overview
 ActionName = Literal[("", *ACTION_NAMES)]
 
 
+def _continuation(home, session):
+    """`continuation` and `ledger` for the overview. The surface that runs turns (chat, headless,
+    ACP) installs `home.continuation_status`; capability code never imports the module that reads
+    the covered-route declarations, so it cannot reach them (tests/r38/test_r38_covered_routes.py)."""
+    report = getattr(home, "continuation_status", None)
+    return report(home.store, session, getattr(home, "active_model", None)) if report else {}
+
+
 def create_tools(home, actions, session):
     """Expose a small stable capability surface, not every internal operation.
 
@@ -43,7 +51,8 @@ def create_tools(home, actions, session):
                     "ssh_profiles": [{"alias": row["alias"], "connected": row["connected"]}
                                      for row in home.ssh_sessions.inventory()],
                     "ssh_verification": verification_status(home, session),
-                    "autonomy": grant_overview(home.store, session)}
+                    "autonomy": grant_overview(home.store, session),
+                    **_continuation(home, session)}
         if scope == "activity":
             from .telemetry import recent_activity
             # key="raw" returns the full ledger records; the default is a bounded summary.

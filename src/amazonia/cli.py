@@ -101,6 +101,10 @@ def parse():
     run.add_argument("--session", required=True, help="Home conversation ID (see amazonia sessions)")
     run.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     run.add_argument("--events", choices=("jsonl",), default="jsonl")
+    run.add_argument("--continue", dest="continue_slices", type=int, default=None, metavar="N",
+                     help="Let a spent turn budget go on by itself for up to N slices (default: the limits "
+                          "set with amazonia autonomy continue, else none)")
+    run.add_argument("--hours", type=float, default=None, help="With --continue: most hours of continuation")
     run.add_argument("prompt", nargs="?", help="The user message, or - to read it from stdin")
     acp = sub.add_parser("acp", help="Serve AMAZONIA as an Agent Client Protocol (v1) agent on stdio")
     acp.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -345,7 +349,8 @@ def main():
             home = Home(args.state, vault_path(args.state))
             try:
                 return run_turn(home, model=args.model, session=args.session, prompt=prompt,
-                                out=sys.stdout, err=sys.stderr)
+                                out=sys.stdout, err=sys.stderr, continue_slices=args.continue_slices,
+                                continue_hours=args.hours)
             finally:
                 home.ssh_sessions.close()
         if args.command == "acp":
