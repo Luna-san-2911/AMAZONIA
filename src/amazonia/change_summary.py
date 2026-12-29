@@ -17,25 +17,46 @@ from pathlib import Path
 from .process import GIT_READ, read_git, run
 from .storage import write_json
 
-MAX_FILES, MAX_NAMES, MAX_CHARS, MAX_STAT = 20, 12, 4000, 3000
+MAX_FILES, MAX_NAMES, MAX_CHARS, MAX_STAT, MAX_TESTS = 20, 12, 4000, 3000, 5
+_NAME_CHARS = 200
 _SCANNED, _FILE_BYTES, _START_BYTES = 200, 500_000, 4_000_000
-# Text the runtime appends to the approved objective (action_dispatch); it is not the request.
-_APPENDED = ("\n\nSelected guidance (advisory", "\n\nApproved reusable scientific method")
-_REQUEST = re.compile(
-    r"\b(?:add|write|create|include|append|extend|update)(?:s|ed|ing)?\b[^.;:\n]{0,60}?\btests?(?:\b|_\w)"
-    r"|\btests?\b[^.;\n]{0,30}?\b(?:added|appended|written)\b|\bwith (?:unit )?tests\b|^\s*tests?\s*:"
-    r"|\b(?:agrega|añade|escribe)\b[^.;\n]{0,60}?\b(?:tests?|pruebas?)\b", re.IGNORECASE | re.MULTILINE)
-_NEGATED = re.compile(r"\b(?:not|never|without|no need to|don't|cannot|can't)\b[^.;\n]{0,20}$", re.IGNORECASE)
 _TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*|[^/]*(?:_test|_spec|\.test|\.spec))\.\w+$"
                         r"|(?:^|/)(?:tests?|__tests__)/(?:[^/]+/)*(?!__init__|conftest)[^/]+"
                         r"\.(?:py|js|jsx|ts|tsx|rs|go|java|rb|sh|r|jl|c|cpp)$", re.IGNORECASE)
 
 
-def tests_requested(objective):
-    for marker in _APPENDED:
-        objective = objective.split(marker)[0]
-    return any(not _NEGATED.search(objective[max(0, m.start() - 30):m.start()])
-               for m in _REQUEST.finditer(objective))
+def _command(argv):
+    text = " ".join(str(part) for part in argv) if isinstance(argv, (list, tuple)) else str(argv)
+    return text[:_NAME_CHARS]
+
+
+def approved_tests(tests):
+    """The approved test commands as plain text (bounded), as recorded when the run began."""
+    return [_command(argv) for argv in (tests or [])][:MAX_TESTS]
+
+
+def _test_facts(found, truncated, cursor, scope):
+    """Facts only (no guess at what was asked): test files this run added or changed, approved tests."""
+    new, modified = found["added"], found["modified"]
+    count = len(new) + len(modified)
+    shown = [name[:_NAME_CHARS] for name in (*new, *modified)][:MAX_NAMES]
+    line = f"test files changed: {count}"
+    line += f" ({', '.join(shown)}{', ...' if count > len(shown) else ''})" if count else ""
+    line += f"; test files deleted: {len(found['deleted'])}" if found["deleted"] else ""
+    line += f" ({scope})" + ("; only the first %d changed files were scanned" % _SCANNED if truncated else "")
+    recorded = cursor.get("approved_tests")
+    if recorded is None:  # a run begun by an earlier release did not record them
+        approved = "approved tests: not recorded"
+    else:
+        listed = approved_tests(recorded)
+        approved = "approved tests: " + ("; ".join(listed) if listed else "none")
+        approved += f"; {len(recorded) - len(listed)} more" if len(recorded) > len(listed) else ""
+    facts = {"test_files_changed": count, "new": [n[:_NAME_CHARS] for n in new][:MAX_NAMES],
+             "modified": [n[:_NAME_CHARS] for n in modified][:MAX_NAMES],
+             "approved": None if recorded is None else approved_tests(recorded)}
+    facts.update({"deleted": len(found["deleted"])} if found["deleted"] else {})
+    facts.update({"truncated": True} if truncated else {})
+    return facts, [line, approved]
 
 
 def _names(root, *args):
@@ -87,8 +108,8 @@ def _start_path(store, work, cursor):
 
 
 def begin(store, work, cursor, objective, tests):
-    """A new run's first record: whether tests were asked for, and what already differs from HEAD."""
-    cursor["asked_tests"] = bool(tests) or tests_requested(objective)
+    """A new run's first record: the approved tests, and what already differs from HEAD."""
+    cursor["approved_tests"] = [list(argv) for argv in tests or []]
     try:
         root, states, size = Path(work["path"]), {}, 0
         for name in _changed(root):
@@ -197,7 +218,7 @@ def _report(store, work, cursor):
         scope = "this run"
     except (OSError, ValueError):  # e.g. a run begun by an earlier release
         start, scope = {}, "since the worktree base"
-    rows, total, test_changed = [], 0, False
+    rows, total, found = [], 0, {"added": [], "modified": [], "deleted": []}
     names = sorted({*_changed(root), *start})
     for name in names[:_SCANNED]:
         before = start[name] if name in start else _at_head(root, name)
@@ -206,7 +227,8 @@ def _report(store, work, cursor):
             continue
         total += 1
         row = _row(name, before, after)
-        test_changed = test_changed or bool(_TEST_FILE.search(name) and after is not None and row.get("added", 1))
+        if _TEST_FILE.search(name):
+            found[{"added": "added", "modified": "modified"}.get(row["status"], "deleted")].append(name)
         if len(rows) < MAX_FILES:
             rows.append(row)
     changes = {"scope": scope, **_bounded(rows, total)}
@@ -215,10 +237,8 @@ def _report(store, work, cursor):
         changes["truncated"] = True
     elif not total:
         notes.append(f"No file changed ({scope}). Do not report any edit or fix as made.")
-    if cursor.get("asked_tests") and not test_changed and len(names) <= _SCANNED:
-        notes.append(f"Tests were asked for, but no test file changed ({scope}). "
-                     "Do not report tests as added or updated; say they are missing.")
-    return {"diff_stat": _diff_stat(root), "changes": changes, "notes": notes}
+    facts, lines = _test_facts(found, len(names) > _SCANNED, cursor, scope)
+    return {"diff_stat": _diff_stat(root), "changes": changes, "tests": facts, "notes": [*lines, *notes]}
 
 
 def report(store, work, cursor):

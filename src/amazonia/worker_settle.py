@@ -1,9 +1,13 @@
 """Terminal-only `amazonia code-task accept|abandon <proposal ID>`: the owner settles a stuck worker run.
 
+`amazonia code-task restore` (worker_restore) shares this parser and its terminal-only rules.
+
 A code_task whose worker did not finish keeps its proposal `executing` or `needs_reconciliation`,
 and its task ID cannot continue. Only the owner decides what that uncertain work is worth:
 `accept` takes the worktree as it is (run completed, explicitly unverified, so the task ID
-continues); `abandon` marks the run failed and keeps the worktree. No worker or test runs and no
+continues); `abandon` marks the run failed and keeps the worktree. A stuck proposal whose worker
+never wrote a record (it died first, or was only a probe) has nothing to accept and can only be
+abandoned: its proposal ends failed and no worker record is invented. No worker or test runs and no
 file in the worktree changes. Only the CLI imports this module: no tool, action or chat command
 reaches it.
 """
@@ -24,9 +28,12 @@ QUESTIONS = {
 
 def add_parsers(sub) -> None:
     parser = sub.add_parser("code-task", help="Settle a stuck coding run from the terminal")
-    parser.add_argument("operation", choices=DECISIONS)
-    parser.add_argument("proposal", help="The code_task proposal ID (see amazonia sessions)")
+    parser.add_argument("operation", choices=(*DECISIONS, "restore"))
+    parser.add_argument("proposal", help="The code_task proposal ID (see amazonia sessions); "
+                                         "restore also takes a worktree ID")
     parser.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    parser.add_argument("--run", type=int, help="restore: the snapshot run number")
+    parser.add_argument("--path", help="restore: the worktree file to put back")
 
 
 def _stuck(store, key, decision):
@@ -44,11 +51,15 @@ def _stuck(store, key, decision):
                       f"{rec.get('status')}")
     work = code_work_id(rec["parameters"])
     record = store.get("worker_runs", work)
-    owner = (record or {}).get("proposal")
+    if not record:
+        if decision == "accept":
+            raise Blocked(f"Proposal {key} left no worker record on {work}; there is nothing to accept. "
+                          "Only abandon applies")
+        return rec, work, None  # abandon: the proposal alone is stuck
+    owner = record.get("proposal")
     # A record that names its proposal is decisive: a /resume refused with "contract differs" (model
     # or autonomy changed since) must still be settleable. The text only rules out ownerless R38 rows.
-    if not record or (owner != key if owner else
-                      record.get("run") or "contract differs" in str(rec.get("error") or "")):
+    if owner != key if owner else record.get("run") or "contract differs" in str(rec.get("error") or ""):
         raise Blocked(f"Proposal {key} has no worker run of its own on {work}; nothing to settle")
     earlier = (record.get("settlement") or {}).get("decision")
     if earlier and earlier != decision:  # an interrupted settle finishes only as it began
@@ -85,7 +96,7 @@ def _write(store, rec, work, record, decision):
     from .outcomes import assess
     from .worker_continuation import carried
     settlement = {"decision": decision, "at": time.time(), "proposal": rec["id"]}
-    task = record.get("task")
+    task = (record or {}).get("task")
     if decision == "accept":
         result = _accepted(store, work, record)
         _close(task, "unverified", "owner_accepted")
@@ -96,10 +107,14 @@ def _write(store, rec, work, record, decision):
         rec["verification"] = assess(rec, result)
         _close(rec.get("task"), "unverified", "owner_accepted")
     else:
-        _close(task, "blocked", "owner_abandoned")
-        store.put("worker_runs", work, {**record, "status": "failed", "settlement": settlement})
         path = (store.get("worktrees", work) or {}).get("path", "unknown")
-        error = Blocked(f"Abandoned by the owner in the terminal; worktree kept at {path}")
+        if record:
+            _close(task, "blocked", "owner_abandoned")
+            store.put("worker_runs", work, {**record, "status": "failed", "settlement": settlement})
+            error = Blocked(f"Abandoned by the owner in the terminal; worktree kept at {path}")
+        else:
+            error = Blocked("Abandoned by the owner in the terminal; no worker run was recorded for it "
+                            f"(worktree {path} kept)")
         rec.update(status="failed", error=str(error), failed_at=time.time(), settlement=settlement)
         rec["verification"] = assess(rec, error=error)
         _close(rec.get("task"), "blocked", "owner_abandoned")
@@ -128,7 +143,8 @@ def _show(store, rec, work, record):
     from .git_worktrees import git
     path = (store.get("worktrees", work) or {}).get("path", "")
     print(f"code_task {rec['id']} (chat {clean(rec.get('session'), 60)}): {rec['status']}")
-    print(f"Run {record.get('run', 0)}, worker state {clean(record.get('status'), 30)}")
+    print(f"Run {record.get('run', 0)}, worker state {clean(record.get('status'), 30)}" if record
+          else "No worker record: the run never started or died before it wrote one")
     print("Objective: " + clean(rec["parameters"].get("objective"), 200))
     print("Worktree: " + (path or "unavailable"))
     if path and Path(path).is_dir():
@@ -138,6 +154,9 @@ def _show(store, rec, work, record):
 
 def cli(args) -> int:
     """Refuse without a terminal; show the run; settle only after a typed y."""
+    if args.operation == "restore":  # a file from a run snapshot (worker_restore)
+        from .worker_restore import cli as restore_cli
+        return restore_cli(args)
     store = Store(args.state)
     if not (sys.stdin and sys.stdin.isatty()):
         raise Blocked("amazonia code-task needs an interactive terminal")

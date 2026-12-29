@@ -83,6 +83,8 @@ def _proposal(store, rec):
             return None, "changed since approval"
         if rules.code_interrupted(rec):
             checkpoint = rules.code_checkpoint(store, rec)
+            if checkpoint and (seconds := rules.walltime_exhausted(store, rec)) is not None:
+                return None, f"used all of its approved walltime ({seconds} s)"
             if checkpoint:
                 return "code", f"{rec['status']}, checkpoint {checkpoint}"
             return None, "no safe coding checkpoint"

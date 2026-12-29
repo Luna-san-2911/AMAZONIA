@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Union, get_args, get_origin, get_type_hints
 from .deferred_calls import DeferredCalls, log_traceback
 from .storage import Blocked, digest, ident
-from .task_runtime import observe_tool
+from .task_runtime import observe_tool, repeated_read
 from .tool_arguments import check_arguments, ignored_arguments
 from .tool_errors import ToolError, hint, public_error
 
@@ -21,6 +21,9 @@ MAX_REQUEST = 1_100_000
 MAX_REPLY = 2_000_000
 # Egin's MCP client gives a call 120 s in total; see deferred_calls.
 REPLY_DEADLINE = 100.0
+READ_NUDGE = ("This range was already returned and the file has not changed since, so reading it again "
+              "gives the same text. Use the text you already have: make the change with edit_code using an "
+              "exact excerpt copied from it, or reply with a summary of what you found.")
 
 def replay_safe_read(callback):
     """Mark a trusted callback whose every invocation is safe to read again."""
@@ -196,6 +199,13 @@ class Capabilities:
                 raise
             if self.task is not None:
                 observe_tool(self.task, name, args, result=result)
+                if repeated_read(self.task):
+                    # The read ran and changed nothing; the model gets a nudge, not the same text.
+                    if ticket:
+                        ticket("failed", "NO_PROGRESS")
+                    notify_progress(self.progress, "tool_failed", name)
+                    raise ToolError("NO_PROGRESS", READ_NUDGE, suggested_tools=tuple(
+                        n for n in ("edit_code", "search_code") if n in self.functions))
             if ticket:
                 # The receipt digests the tool's own result, the same as for a call with {}.
                 ticket("returned", digest(result))

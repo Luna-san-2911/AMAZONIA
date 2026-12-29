@@ -9,7 +9,6 @@ AMAZONIA_EGIN_TEST_STATE names an installed Egin state directory.
 """
 import inspect
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from amazonia.task_runtime import task_state
 from amazonia.tool_arguments import check_arguments
 from amazonia.tool_errors import ArgumentError, ToolError
 from amazonia.trace import build, render
+from .native_state import verified_native_binary
 
 SECRET = "sk-noarg-fixture-secret"
 HOME_FILE = str(Path.home() / "private-noarg-root" / "solution.py")
@@ -137,10 +137,10 @@ def test_tools_with_parameters_still_reject_unknown_keys_with_the_same_message()
     caps = Capabilities([with_params(calls), defaults_only(calls)])
     failed, error = call(caps, "ping", {"value": 1, "foo": "bar"})
     assert failed and error["field"] == "foo" and error["allowed"] == ["value", "label"]
-    assert error["message"] == "Unknown parameter for ping; use only the allowed parameter names."
+    assert error["message"] == "Unknown parameter foo for ping; allowed: value, label."
     failed, error = call(caps, "history", {"filename": ""})
     assert failed and error["field"] == "filename" and error["allowed"] == ["limit"]
-    assert error["message"] == "Unknown parameter for history; use only the allowed parameter names."
+    assert error["message"] == "Unknown parameter filename for history; allowed: limit."
     assert calls == [] and caps.ignored_arguments == []
 
 
@@ -378,12 +378,7 @@ def test_no_home_capability_takes_no_parameters_so_their_checks_are_unchanged():
 
 @pytest.fixture
 def provider(mock_provider, monkeypatch):
-    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source:
-        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = runtime.verified_binary(Store(Path(source)))
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    verified_native_binary(monkeypatch)
     settings, env = runtime.model_settings("ollama-local:fixture")
     settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))

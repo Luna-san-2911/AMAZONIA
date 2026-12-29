@@ -4,24 +4,18 @@ Skipped unless AMAZONIA_EGIN_TEST_STATE names an installed Egin state directory.
 No model or network calls are made.
 """
 import json
-import os
-from pathlib import Path
 
 import pytest
 
 from amazonia import egin_runtime as runtime
 from amazonia.egin_bridge import replay_safe_read
 from amazonia.storage import Blocked, Store
+from .native_state import verified_native_binary
 
 
 @pytest.fixture
 def provider(mock_provider, monkeypatch):
-    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source:
-        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = runtime.verified_binary(Store(Path(source)))
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    verified_native_binary(monkeypatch)
     settings, env = runtime.model_settings("ollama-local:fixture")
     settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))

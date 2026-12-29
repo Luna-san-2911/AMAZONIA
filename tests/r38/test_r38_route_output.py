@@ -27,6 +27,7 @@ from amazonia.skill_assets import AGENT
 from amazonia.storage import Blocked, Store, digest
 
 from .test_r38_route_context import NAVIGATOR, NEMOTRON, OTHERS, PINNED, SPECS, _binding, _record, ping
+from .native_state import verified_native_binary
 
 SHIPPED = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
 CUT = "Note: the reply was cut off at the model's output limit"
@@ -84,7 +85,7 @@ def test_a_new_navigator_session_pins_8192_whatever_the_record(tmp_path, keys, b
         _record(store, NAVIGATOR, record)
     seen = []
     _, state = _turn(store, NAVIGATOR, seen)
-    ceiling = 131072 if record == 262144 else 32768
+    ceiling = 262144 if record == 262144 else 32768  # R39: a new checkpoint pins the reported 262144
     assert state["output_limit"] == 8192 and state["context_ceiling"] == ceiling
     assert seen[-1]["max_tokens"] == 8192 and "reasoning_effort" not in seen[-1]
     settings = route_context.with_ceiling(model_settings(NAVIGATOR)[0], ceiling)
@@ -116,7 +117,7 @@ def test_a_p31_checkpoint_without_an_output_pin_keeps_its_binding(tmp_path, keys
     seen = []
     monkeypatch.setattr(route_context, "OUTPUT_LIMITS", {})
     _, state = _turn(store, NAVIGATOR, seen)
-    assert state["context_ceiling"] == 131072 and "output_limit" not in state
+    assert state["context_ceiling"] == 262144 and "output_limit" not in state
     binding = state["binding"]
     monkeypatch.setattr(route_context, "OUTPUT_LIMITS", {NAVIGATOR: 8192})
     reply, after = _turn(store, NAVIGATOR, seen, "again", completion=9000)
@@ -261,12 +262,7 @@ def test_agent_toml_keeps_every_other_lookup_path_off():
 
 
 def _native(monkeypatch, mock_provider):
-    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source:
-        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = egin_runtime.verified_binary(Store(Path(source)))
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    verified_native_binary(monkeypatch)
     selection = providers.byok_selection("chat-completions", mock_provider.url + "/v1", NEMOTRON)
     monkeypatch.setenv(providers.credential_name(selection), "loopback-secret")
     monkeypatch.setitem(route_context.OUTPUT_LIMITS, selection, 8192)

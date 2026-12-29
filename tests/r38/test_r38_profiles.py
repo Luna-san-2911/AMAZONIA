@@ -26,6 +26,7 @@ from amazonia.providers import NAVIGATOR_URL, byok_selection
 from amazonia.skill_assets import AGENT
 from amazonia.storage import Blocked, Store, digest
 from amazonia.task_runtime import REPORTING_GUIDANCE, finish_turn, observe_tool, task_state
+from .native_state import verified_native_binary
 
 NAVIGATOR = "byok:chat-completions:" + NAVIGATOR_URL + "|nemotron-3-super-120b-a12b"
 OTHER_ROUTE = byok_selection("chat-completions", "https://gw.example.org/v1", "nemotron-3-super-120b-a12b")
@@ -355,12 +356,7 @@ def test_home_chat_shows_a_one_line_notice_and_keeps_the_reply(home, flagged):
 
 
 def test_native_turn_flags_success_after_a_failed_last_run(tmp_path, mock_provider, monkeypatch):
-    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source:
-        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = runtime.verified_binary(Store(Path(source)))
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    verified_native_binary(monkeypatch)
     settings, env = runtime.model_settings(GENERIC)
     settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))

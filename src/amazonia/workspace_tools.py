@@ -6,10 +6,12 @@ from typing import Literal
 import warnings
 
 from .egin_bridge import model_text, replay_safe_read
-from .line_endings import keep_endings, lf, replace_excerpt
+from .line_endings import keep_endings, lf, mixed_endings, replace_excerpt
 from .process import clean_environment, run
 from .storage import Blocked, atomic_bytes, canonical, checksum
-from .tool_errors import ToolError
+from .tool_arguments import check_int
+from .tool_errors import ArgumentError, ToolError
+from .workspace_text import git_text, search_text
 from .workspace_paths import entries, workspace_path
 
 MAX_FILE = 1_000_000
@@ -82,9 +84,9 @@ def _scope_paths(root, scope):
     return list(entries(base)) if base.is_dir() else [base]
 
 
-def _page_args(offset, limit, maximum):
-    if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= maximum:
-        raise ValueError("Invalid workspace page offset or limit")
+def _page_args(tool, offset, limit, maximum, offset_field="offset", offset_minimum=0):
+    check_int(tool, offset_field, offset, offset_minimum)
+    check_int(tool, "limit", limit, 1, maximum)
 
 
 def worker_tools(root, writable, *, protected=None, journal=None):
@@ -106,7 +108,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
     @replay_safe_read
     def list_code_page(scope: str = ".", offset: int = 0, limit: int = 100) -> dict:
         """List scoped source paths recursively. Use next_offset for the next page."""
-        _page_args(offset, limit, 100)
+        _page_args("list_code_page", offset, limit, 100)
         paths = _scope_paths(root, scope)
         page = []
         size = 0
@@ -123,9 +125,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
     @model_text(_range_text)
     def read_code_range(path: str, start_line: int = 1, limit: int = 100) -> dict:
         """Read up to 200 numbered UTF-8 lines. Returns a continuation and source digest."""
-        if type(start_line) is not int:
-            raise ValueError("Line number must be an integer")
-        _page_args(start_line - 1, limit, 200)
+        _page_args("read_code_range", start_line, limit, 200, "start_line", 1)
         text = _read_source(workspace_path(root, path), MAX_INSPECT_FILE)
         lines = lf(text).splitlines(keepends=True)
         page = []
@@ -144,12 +144,17 @@ def worker_tools(root, writable, *, protected=None, journal=None):
                 "sha256": sha256(text.encode("utf-8")).hexdigest()}
 
     @replay_safe_read
+    @model_text(search_text)
     def search_code(query: str, scope: str = ".", file_offset: int = 0,
                     after_line: int = 0, limit: int = 30) -> dict:
         """Find literal text or symbols in source. Continue with next_file and next_after_line."""
-        _page_args(file_offset, limit, 30)
-        if not 1 <= len(query) <= 250 or "\0" in query or "\n" in query or after_line < 0:
-            raise ValueError("Search requires one short literal and a nonnegative cursor")
+        _page_args("search_code", file_offset, limit, 30, "file_offset")
+        check_int("search_code", "after_line", after_line, 0)
+        if not 1 <= len(query) <= 250:
+            raise ArgumentError("query", f"Parameter query of search_code must be 1 to 250 characters (got {len(query)}).")
+        if "\0" in query or "\n" in query:
+            raise ArgumentError("query", "Parameter query of search_code must be one literal line "
+                                         "without line breaks or NUL characters.")
         paths = _scope_paths(root, scope)
         hits, scanned, skipped, output = [], 0, 0, 0
         for index in range(file_offset, len(paths)):
@@ -182,10 +187,11 @@ def worker_tools(root, writable, *, protected=None, journal=None):
         return {"matches": hits, "next_file": None, "next_after_line": None, "skipped": skipped}
 
     @replay_safe_read
+    @model_text(git_text)
     def inspect_git(operation: Literal["status", "diff", "history"], path: str = "",
                     offset: int = 0) -> dict:
         """Read worktree status, file-scoped diff, or recent commits. No staging or Git writes."""
-        _page_args(offset, 1, 1)
+        check_int("inspect_git", "offset", offset, 0)
         if path:
             workspace_path(root, path, create=True)
         command = ["git", "-C", str(root), "--no-pager", "--literal-pathspecs", "--no-optional-locks",
@@ -202,7 +208,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
         elif operation == "history":
             argv = ["log", "--no-show-signature", "--no-notes", "-20", "--format=%h %s"]
         else:
-            raise ValueError("Use a relative file path for diff")
+            raise ArgumentError("path", "Parameter path of inspect_git must name one relative file for operation diff.")
         if path:
             argv += ["--", path]
         result = run([*command, *argv], timeout=15, env=env)
@@ -235,15 +241,31 @@ def _edit_tools(root, config, protected, journal):
         if protected and protected(path):
             raise ToolError("PROTECTED_INPUT", "This file is a protected verification input for the approved tests")
 
+    from .edit_guard import EditGuard, kind
+    guard = EditGuard()
+
     edits = None
     if journal is not None:
         from .edit_journal import EditJournal
         edits = EditJournal(root, journal, allow_edit)
         edits.recover()
 
+    def _before(path):
+        target = workspace_path(root, path, create=True)
+        if not target.is_file():
+            return (True, None)
+        try:
+            text = _read_source(target, MAX_FILE)
+            return (True, text)
+        except (Blocked, UnicodeDecodeError):
+            return (False, None)
+
     def write_code(path: str, content: str) -> str:
         """Atomically save UTF-8 code within the approved worktree."""
         allow_edit(path)
+        checked, before = _before(path)
+        if checked and isinstance(content, str):
+            guard.check(path, before, content, whole_file=True)
         return _save(path, content)
 
     def _save(path, content, expected=None):
@@ -261,9 +283,15 @@ def _edit_tools(root, config, protected, journal):
         text = _read_source(workspace_path(root, path), MAX_FILE)
         matches, edited = replace_excerpt(text, old, new)
         if matches != 1:
-            raise ToolError("EDIT_TARGET_AMBIGUOUS" if matches else "EDIT_TARGET_MISSING",
-                            "Edit target must match exactly once; read the relevant range again",
+            if matches:
+                mixed = " This file mixes CRLF and LF line endings; they are compared as one." if mixed_endings(text) else ""
+                message = (f"Edit target matches {matches} places; widen `old` with surrounding lines "
+                           f"so that it matches exactly once.{mixed}")
+            else:
+                message = "Edit target must match exactly once; read the relevant range again"
+            raise ToolError("EDIT_TARGET_AMBIGUOUS" if matches else "EDIT_TARGET_MISSING", message,
                             retryable=True, matches=matches, suggested_tools=("search_code", "read_code_range"))
+        guard.check(path, text, edited)
         from hashlib import sha256
         return _save(path, edited, sha256(text.encode("utf8")).hexdigest())
 
@@ -275,6 +303,13 @@ def _edit_tools(root, config, protected, journal):
         target = workspace_path(root, destination, create=True)
         if not source.is_file() or target.exists():
             raise Blocked("Move requires one source file and a new destination")
+        if kind(destination) is not None:
+            try:
+                text = _read_source(source, MAX_FILE)
+            except (Blocked, UnicodeDecodeError):
+                text = None
+            if text is not None:
+                guard.check(destination, text, text, before_name=path)
         if edits:
             expected = checksum(source)
             change = edits.apply([{"path": destination, "sha256": "", "content": _read_source(source, MAX_FILE)},

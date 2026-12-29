@@ -87,25 +87,26 @@ def _new_session_settings(store, selection):
 
 
 def test_only_navigator_nemotron_has_a_raised_ceiling():
-    assert route_context.CEILINGS == {NAVIGATOR: 131072}
+    assert route_context.CEILINGS == {NAVIGATOR: 262144}
     assert route_context.NAVIGATOR_NEMOTRON == NAVIGATOR
     assert SHIPPED["context_limit"] == SHIPPED["context_focus"] == 32768
 
 
-def test_the_real_navigator_row_gives_131072(tmp_path, loopback):
+def test_the_real_navigator_row_gives_262144(tmp_path, loopback, monkeypatch):
     selection, mock = loopback
+    monkeypatch.setitem(route_context.CEILINGS, selection, 262144)
     store = Store(tmp_path)
     mock.models = {"object": "list", "data": [dict(NAVIGATOR_ROW)]}
     outcome = route_context.refresh(store, selection)
     assert mock.model_requests == [("/v1/models", "Bearer loopback-secret")]
-    assert outcome["status"] == "reported" and outcome["new_session_ceiling"] == 131072
+    assert outcome["status"] == "reported" and outcome["new_session_ceiling"] == 262144
     row = store.get("model_contexts", digest(selection))
     assert (row["reported_context"], row["reported_field"]) == (262144, "max_input_tokens")
     assert "loopback-secret" not in json.dumps(row)
-    # 262,144 reported; the ceiling stays 131,072.
+    # 262,144 reported; the ceiling is now 262,144.
     settings = _new_session_settings(store, selection)
-    assert settings["context_limit"] == settings["context_focus"] == 131072
-    assert "max_input_tokens = 262,144" in outcome["message"] and "raised to 131,072" in outcome["message"]
+    assert settings["context_limit"] == settings["context_focus"] == 262144
+    assert "max_input_tokens = 262,144" in outcome["message"] and "raised to 262,144" in outcome["message"]
 
 
 @pytest.mark.parametrize("fields, expected", [
@@ -120,7 +121,7 @@ def test_the_smaller_reported_field_counts(tmp_path, loopback, fields, expected)
     assert route_context.observe(store, selection)["status"] == "reported"
     row = store.get("model_contexts", digest(selection))
     assert (row["reported_context"], row["reported_field"]) == expected
-    assert route_context.new_session_ceiling(store, selection) == (131072 if expected[0] >= 131072 else 32768)
+    assert route_context.new_session_ceiling(store, selection) == (min(262144, expected[0]) if expected[0] >= 131072 else 32768)
 
 
 BLOCKED, NONE = "blocked", "not_reported"
@@ -180,7 +181,7 @@ def test_the_navigator_selection_reads_exactly_its_own_models_url(tmp_path, keys
 
     monkeypatch.setattr(route_context, "_request", request)
     store = Store(tmp_path)
-    assert route_context.refresh(store, NAVIGATOR)["new_session_ceiling"] == 131072
+    assert route_context.refresh(store, NAVIGATOR)["new_session_ceiling"] == 262144
     assert seen == [("https://api.navigator.ai.ufl.edu/v1/models", "Bearer test-key", True)]
 
 
@@ -337,14 +338,14 @@ def test_a_session_keeps_its_pinned_ceiling_when_the_record_changes(tmp_path, ke
     _record(store, NAVIGATOR, 262144)
     seen = []
     state = _turn(store, NAVIGATOR, seen)
-    assert state["context_ceiling"] == 131072 and seen[-1]["context_limit"] == seen[-1]["context_focus"] == 131072
+    assert state["context_ceiling"] == 262144 and seen[-1]["context_limit"] == seen[-1]["context_focus"] == 262144
     binding = state["binding"]
     _record(store, NAVIGATOR, 32768)
     assert _turn(store, NAVIGATOR, seen, "again")["binding"] == binding
     store.path("model_contexts", digest(NAVIGATOR)).unlink()
     assert _turn(store, NAVIGATOR, seen, "third")["binding"] == binding
-    assert [s["context_limit"] for s in seen] == [131072] * 3
-    assert store.get("egin_sessions", "pinned")["context_usage"]["limit_tokens"] == 131072
+    assert [s["context_limit"] for s in seen] == [262144] * 3
+    assert store.get("egin_sessions", "pinned")["context_usage"]["limit_tokens"] == 262144
 
 
 def test_a_checkpoint_without_a_pin_keeps_its_binding(tmp_path, keys, binary, monkeypatch):
@@ -370,7 +371,7 @@ def test_a_checkpoint_without_a_pin_keeps_its_binding(tmp_path, keys, binary, mo
     # A new session after the record exists gets 131,072.
     fresh = EginSession(store, "fresh", NAVIGATOR, "Be helpful", [ping], runner=_runner(seen))
     fresh.turn("hello", max_steps=2)
-    assert store.get("egin_sessions", "fresh")["context_ceiling"] == 131072 and seen[-1]["context_limit"] == 131072
+    assert store.get("egin_sessions", "fresh")["context_ceiling"] == 262144 and seen[-1]["context_limit"] == 262144
 
 
 @pytest.mark.parametrize("selection", OTHERS[:5])
@@ -424,7 +425,7 @@ def test_banner_shows_the_session_or_new_session_limit(tmp_path, keys):
     store = Store(tmp_path)
     assert chat_banner.context(store, model=NAVIGATOR, session="s-new") == ["32,768-token limit  |  new session"]
     _record(store, NAVIGATOR, 262144)
-    assert chat_banner.context(store, model=NAVIGATOR, session="s-new") == ["131,072-token limit  |  new session"]
+    assert chat_banner.context(store, model=NAVIGATOR, session="s-new") == ["262,144-token limit  |  new session"]
     for pin, shown in ((None, "32,768"), (131072, "131,072")):
         state = {"messages": [{"role": "user", "content": "x"}]}
         if pin:
@@ -528,7 +529,7 @@ def test_previous_release_navigator_home_checkpoint_keeps_32k(home, keys, binary
     if record:
         monkeypatch.setattr(route_context, "_request",
                             lambda url, headers, **kwargs: {"object": "list", "data": [dict(NAVIGATOR_ROW)]})
-        assert route_context.refresh(home.store, NAVIGATOR)["new_session_ceiling"] == 131072
+        assert route_context.refresh(home.store, NAVIGATOR)["new_session_ceiling"] == 262144
     seen = []
     agent = EginSession(home.store, session, NAVIGATOR, "", create_tools(home, Actions(home), "s-fixture"),
                         local_session=True, runner=_runner(seen))

@@ -13,6 +13,7 @@ from .task_runtime import advance, task_state
 from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
+from .project_tests import tests_note, with_default_tests
 from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
 from .models import Campaign, Resources
@@ -20,7 +21,7 @@ from .remote_transport import Host
 from .worker_continuation import run_parameters, with_continuation
 from .action_dispatch import ACTIONS, dispatch_action
 from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
-                           investigation_settled)
+                           investigation_settled, walltime_exhausted, walltime_message)
 
 
 class Actions:
@@ -85,6 +86,7 @@ class Actions:
         parameters = {**parameters, "guidance_snapshot": code_guidance(
             self.store, parameters.get("skills", []), ident(parameters["project"]),
             parameters["objective"])}
+        parameters = with_default_tests(self.store, parameters)
         from .acceptance import requirements
         requirements(parameters.get("write"), parameters.get("preflight_tests"),
                      parameters.get("regression_paths"), parameters.get("output_checks"))
@@ -209,7 +211,7 @@ class Actions:
         key = "p-" + uuid.uuid4().hex
         body = {"action": action, "parameters": parameters, "session": session}
         rec = {"id": key, **body, "fingerprint": digest(body),
-               "status": "pending", "created_at": time.time()}
+               "status": "pending", "created_at": time.time(), **tests_note(self.store, action, parameters)}
         with self.store.transaction("approvals"):
             self.store.put("proposals", key, rec)
         return rec
@@ -307,6 +309,8 @@ class Actions:
             raise Blocked("Only an interrupted approved coding task can be resumed")
         if code_checkpoint(self.store, rec) is None:
             raise Blocked("No safe coding checkpoint; reconcile the interrupted effect")
+        if (seconds := walltime_exhausted(self.store, rec)) is not None:
+            raise ToolError("TERMINAL_REQUIRED", walltime_message(rec, seconds))  # nothing runs and no limit is raised
         if rec.get("task"):
             advance(rec["task"], "recovering")
         return self._finish(rec)

@@ -28,7 +28,7 @@ from .acceptance import requirements, scoped_protection
 from .worker_recovery import confirmed_check, worker_turn
 from .worker_sandbox import refuse_exploration, sandbox_note
 from .budgets import coding_budget
-from . import change_summary
+from . import change_summary, worktree_snapshots
 from .coding_checks import independent_check, matches_failure, require_current, snapshot, test_round
 from .entire_capture import capture_turn
 from .task_runtime import advance, next_step, task_state
@@ -177,12 +177,14 @@ def _reproduce(store, work, evidence, budget, cursor, deadline, prompt):
 
 def _complete(store, work, cursor, receipt, started):
     root = Path(work["path"])
+    worktree_snapshots.take_quietly(root, work["id"], cursor.get("run", 0))
     # What changed comes ahead of the model-written summary it may contradict.
     result = {"worktree": work, **change_summary.report(store, work, cursor), "summary": cursor["summary"],
               "trace": cursor["trace"], "status": git(root, "status", "--short"),
               "preflight": receipt,
               "verification_status": "checks_passed" if receipt else "checks_not_configured",
               "scientifically_validated": False,
+              "snapshot_runs": worktree_snapshots.runs(root, work["id"]),
               "development_capture": cursor["capture"]}
     if cursor.get("reproduction"):
         result["reproduction"] = cursor["reproduction"]
@@ -243,7 +245,8 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
                                        checkpoint_key=session_key(work, cursor), renew=resume)
             finally:
                 agent.diagnostic.close()
-            cursor.update(capture_turn(store, work.get("project", cursor["project"]), work, evidence, response))
+            cursor.update(capture_turn(store, work.get("project", cursor["project"]), work, evidence, response,
+                                       session_key(work, cursor)))
             if not budget.tests:
                 return _complete(store, work, cursor, None, started)
             advance(cursor["task"], "verifying")
@@ -384,6 +387,7 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                     if cursor.get("reproduction"):
                         record["reproduction_evidence"] = cursor["reproduction"]["evidence"]
                     store.put("worker_runs", work["id"], record)
+                worktree_snapshots.take_quietly(root, work["id"], record.get("run", 0))
                 report_event(store, "code_task", work["id"], status="failed",
                              metrics={"elapsed_seconds": round(time.monotonic() - started, 4)})
                 raise

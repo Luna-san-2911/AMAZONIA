@@ -63,7 +63,12 @@ def scripted(monkeypatch):
             name = prompt.split()[0].lower() + ".txt"
             self.tools["write_code"](name, prompt.split("\n")[0] + "\n")
             for path, text in control.pop("extra", {}).items():
-                self.tools["write_code"](path, text)
+                try:
+                    self.tools["write_code"](path, text)
+                except ToolError as refused:  # the edit guard asks to confirm removed definitions
+                    if refused.details["code"] != "OPERATION_BLOCKED":
+                        raise
+                    self.tools["write_code"](path, text)
             return {"text": "wrote " + name, "turn_events": [], "stats": {}}
 
     monkeypatch.setattr(worker, "EginSession", Session)

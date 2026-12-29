@@ -114,6 +114,7 @@ def _stopped(owner, state, caps, reason, read_only_dispatches, log, **record):
     """Record a stopped step that dispatched no unsafe capability as a recovery, then log it."""
     try:
         advance(caps.task, "recovering")
+        caps.task.pop("last_read", None)  # the model never saw this step's reads
         state.update(inflight=False, remaining=state["remaining"] - 1,
                      last_recovery={"reason": reason, "read_only_dispatches": read_only_dispatches})
         state.pop("local_inflight_step", None)

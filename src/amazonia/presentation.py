@@ -187,6 +187,8 @@ def describe(record: dict, *, brief: bool = False) -> str:
                  "Approved preflight tests: " + json.dumps(payload.get("preflight_tests", []))[:1500],
                  "Max automatic sandbox repairs: {}".format(payload.get("max_preflight_repairs", 1)),
                  "Egin traces stay local; no automatic transcript export."]
+        if record.get("tests_note"):
+            rows.append(record["tests_note"])
         if payload.get("regression_paths"):
             rows.append("New regression files authorized for creation " + json.dumps(payload["regression_paths"]))
         if payload.get("output_checks"):

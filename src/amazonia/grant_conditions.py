@@ -5,6 +5,8 @@ Each check fails closed: any doubt, missing value or error means "ask the owner"
 - code_task, investigate_code: every model route the run could use is free and local
   (the covered_routes.free_route rule: loopback Ollama, no cloud tag) or the NaviGator BYOK route,
   the owner's authorized free route. Any other provider might be paid, so it asks.
+- code_task with preflight_tests or a reproduction_test (R39 deep fix 6):
+  also the test_worktree sandbox rule below.
 - test_worktree: on Home it runs only in the managed Docker `--network=none` sandbox; a custom
   AMAZONIA_TEST_SANDBOX wrapper (or its pin alone) asks, because its isolation is unknown.
 - browser_check: needs no condition. It runs an offline Chromium context
@@ -55,6 +57,16 @@ def free_model_route(home, store, parameters) -> bool:
     visual_review); nothing is re-resolved here, so no stored model asks."""
     chosen = parameters.get("model") if isinstance(parameters, dict) else None
     return _free(chosen)
+
+
+def code_task_route_and_sandbox(home, store, parameters):
+    """code_task: a free model route;
+with approved tests, also the managed offline sandbox that test_worktree requires."""
+    if not free_model_route(home, store, parameters):
+        return False
+    tests = isinstance(parameters, dict) and \
+        (parameters.get("preflight_tests") or parameters.get("reproduction_test"))
+    return not tests or offline_test_sandbox(home, store, parameters)
 
 
 def loopback_model_route(home, store, parameters) -> bool:
@@ -189,7 +201,7 @@ def public_egress(home, store, parameters) -> bool:
 CONDITIONS = {
     "search_literature": public_egress,
     "search_repositories": public_egress,
-    "code_task": free_model_route,
+    "code_task": code_task_route_and_sandbox,
     "investigate_code": free_model_route,
     "test_worktree": offline_test_sandbox,
     "visual_review": loopback_model_route,  # F3.4: the artifact stays on this machine

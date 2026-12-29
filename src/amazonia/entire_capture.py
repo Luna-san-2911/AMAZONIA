@@ -76,13 +76,18 @@ def emit_turn(store: Store, project: str, work: dict, session: str,
     return {"status": "captured_locally", "checkpoint_sha256": receipt["native_checkpoint_sha256"]}
 
 
-def capture_turn(store, project, work, evidence, response):
-    """Save one worker turn's trace, then offer the run to Entire; returns the cursor fields."""
+def capture_turn(store, project, work, evidence, response, session=None):
+    """Save one worker turn's trace, then offer the run to Entire; returns the cursor fields.
+
+    `session` is the run's own Egin checkpoint (worker_continuation.session_key: the worktree ID
+    for run 0, `<ID>-r<N>` for a continued run); without it the worktree ID, run 0's, is used.
+    """
+    session = session or work["id"]
     trace = evidence / ("turn-" + uuid4().hex + ".json")
     write_json(trace, {"events": response["turn_events"], "stats": response["stats"]})
     capture = "disabled"
     try:
-        receipt = emit_turn(store, project, work, work["id"])
+        receipt = emit_turn(store, project, work, session)
         capture = ("disabled" if receipt["status"] == "off" else receipt["status"])
     except (Blocked, OSError):
         # Entire is optional evidence, never reason to replay work.
