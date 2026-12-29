@@ -1,0 +1,6 @@
+{"resultList": {"result": [
+ {"id": "111", "source": "MED", "pmid": "111", "doi": "10.1234/alpha", "title": "Alpha forest carbon flux", "authorString": "Silva A, Chen B.",
+  "journalTitle": "Journal of Forests", "pubYear": "2020", "abstractText": "<h4>Background</h4>Forest carbon flux.", "citedByCount": 40,
+  "fullTextUrlList": {"fullTextUrl": [{"availability": "Free", "url": "https://europepmc.org/articles/PMC999"}]}},
+ {"id": "PPR1", "source": "PPR", "doi": "10.1101/2022.01.01.123456", "title": "Delta preprint on rivers", "authorString": "Lee C.",
+  "bookOrReportDetails": {"publisher": "bioRxiv"}, "pubYear": "2022"}]}}

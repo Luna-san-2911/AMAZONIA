@@ -1,0 +1,4 @@
+{"message": {"items": [
+ {"DOI": "10.1234/ALPHA", "title": ["Alpha forest carbon flux"], "author": [{"given": "Ana", "family": "Silva"}],
+  "issued": {"date-parts": [[2020, 3]]}, "container-title": ["Journal of Forests"], "is-referenced-by-count": 44, "type": "journal-article"},
+ {"DOI": "10.9999/eps", "title": ["Epsilon wetlands"], "issued": {"date-parts": [[2018]]}, "abstract": "<jats:p>Wetlands.</jats:p>", "type": "posted-content"}]}}

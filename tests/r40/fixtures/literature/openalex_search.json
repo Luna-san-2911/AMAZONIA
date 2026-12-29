@@ -1,0 +1,13 @@
+{"results": [
+ {"id": "https://openalex.org/W100", "doi": "https://doi.org/10.1234/Alpha", "title": "Alpha forest carbon flux",
+  "publication_year": 2020, "cited_by_count": 42, "type": "article",
+  "authorships": [{"author": {"display_name": "Ana Silva"}}, {"author": {"display_name": "Bo Chen"}}],
+  "primary_location": {"source": {"display_name": "Journal of Forests"}},
+  "ids": {"pmid": "https://pubmed.ncbi.nlm.nih.gov/111", "pmcid": "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC999"},
+  "open_access": {"oa_url": "https://example.org/alpha.pdf"},
+  "abstract_inverted_index": {"Forest": [0], "carbon": [1], "flux": [2]}},
+ {"id": "https://openalex.org/W200", "doi": null, "title": "Beta soil respiration (preprint)", "publication_year": 2021,
+  "cited_by_count": 3, "type": "preprint", "authorships": [],
+  "best_oa_location": {"landing_page_url": "https://arxiv.org/abs/2101.00001v2", "pdf_url": null},
+  "open_access": {}}
+]}
