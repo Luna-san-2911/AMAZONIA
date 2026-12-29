@@ -13,8 +13,9 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
-from .storage import Blocked, Store, atomic_bytes, canonical, digest
+from .storage import Blocked, Store, atomic_bytes, canonical, digest, write_json
 
 
 def emit_turn(store: Store, project: str, work: dict, session: str,
@@ -73,6 +74,22 @@ def emit_turn(store: Store, project: str, work: dict, session: str,
                "capture": "local_only", "output": str(destination)}
     store.put("entire_capture_receipts", session, receipt)
     return {"status": "captured_locally", "checkpoint_sha256": receipt["native_checkpoint_sha256"]}
+
+
+def capture_turn(store, project, work, evidence, response):
+    """Save one worker turn's trace, then offer the run to Entire; returns the cursor fields."""
+    trace = evidence / ("turn-" + uuid4().hex + ".json")
+    write_json(trace, {"events": response["turn_events"], "stats": response["stats"]})
+    capture = "disabled"
+    try:
+        receipt = emit_turn(store, project, work, work["id"])
+        capture = ("disabled" if receipt["status"] == "off" else receipt["status"])
+    except (Blocked, OSError):
+        # Entire is optional evidence, never reason to replay work.
+        capture = "needs_reconciliation"
+        store.put("entire_capture_warnings", work["id"],
+                  {"status": capture})
+    return {"summary": response["text"][-12000:], "trace": str(trace), "capture": capture}
 
 
 def search_history(store: Store, project: str, query: str, *, runner=None):

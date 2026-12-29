@@ -30,6 +30,7 @@ from .worker_sandbox import refuse_exploration, sandbox_note
 from .budgets import coding_budget
 from . import change_summary
 from .coding_checks import independent_check, matches_failure, require_current, snapshot, test_round
+from .entire_capture import capture_turn
 from .task_runtime import advance, next_step, task_state
 
 
@@ -174,22 +175,6 @@ def _reproduce(store, work, evidence, budget, cursor, deadline, prompt):
     return prompt
 
 
-def _capture(store, project, work, evidence, response):
-    trace = evidence / ("turn-" + uuid4().hex + ".json")
-    write_json(trace, {"events": response["turn_events"], "stats": response["stats"]})
-    from .entire_capture import emit_turn
-    capture = "disabled"
-    try:
-        receipt = emit_turn(store, project, work, work["id"])
-        capture = ("disabled" if receipt["status"] == "off" else receipt["status"])
-    except (Blocked, OSError):
-        # Entire is optional evidence, never reason to replay work.
-        capture = "needs_reconciliation"
-        store.put("entire_capture_warnings", work["id"],
-                  {"status": capture})
-    return {"summary": response["text"][-12000:], "trace": str(trace), "capture": capture}
-
-
 def _complete(store, work, cursor, receipt, started):
     root = Path(work["path"])
     # What changed comes ahead of the model-written summary it may contradict.
@@ -257,7 +242,7 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
                                        checkpoint_key=session_key(work, cursor), renew=resume)
             finally:
                 agent.diagnostic.close()
-            cursor.update(_capture(store, work.get("project", cursor["project"]), work, evidence, response))
+            cursor.update(capture_turn(store, work.get("project", cursor["project"]), work, evidence, response))
             if not budget.tests:
                 return _complete(store, work, cursor, None, started)
             advance(cursor["task"], "verifying")
