@@ -5,10 +5,12 @@ import hmac
 import inspect
 import json
 import secrets
+import sys
 import threading
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Union, get_args, get_origin, get_type_hints
+from .deferred_calls import DeferredCalls, log_traceback
 from .storage import Blocked, digest, ident
 from .task_runtime import observe_tool
 from .tool_arguments import check_arguments, ignored_arguments
@@ -17,6 +19,8 @@ from .tool_errors import ToolError, hint, public_error
 MAX_TOOLS = 20
 MAX_REQUEST = 1_100_000
 MAX_REPLY = 2_000_000
+# Egin's MCP client gives a call 120 s in total; see deferred_calls.
+REPLY_DEADLINE = 100.0
 
 def replay_safe_read(callback):
     """Mark a trusted callback whose every invocation is safe to read again."""
@@ -96,6 +100,9 @@ class Capabilities:
         self.before_unsafe = before_unsafe
         self.allowed_calls = allowed_calls
         self.receipt = None
+        self.deferred = DeferredCalls()
+        # Where the bridge writes tracebacks; None drops them.
+        self.log_path = None
         # One entry per call whose stray arguments a tool without parameters ignored.
         self.ignored_arguments = []
         for fn in functions:
@@ -234,8 +241,12 @@ def rpc(capabilities, req):
 
 
 @contextlib.contextmanager
-def bridge(capabilities):
-    """An ephemeral, authenticated loopback-only MCP connection per turn."""
+def bridge(capabilities, *, defer=False):
+    """An ephemeral, authenticated loopback-only MCP connection per turn.
+
+    With `defer`, a long tools/call is answered early and the caller must pass the step
+    result to `capabilities.deferred.apply` before the next model call.
+    """
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
@@ -269,7 +280,12 @@ def bridge(capabilities):
                     raise ValueError("Request exceeds limit")
                 self.connection.settimeout(15)
                 req = json.loads(self.rfile.read(length))
-                answer = rpc(capabilities, req)
+                if defer and isinstance(req, dict) and req.get("method") == "tools/call":
+                    answer = capabilities.deferred.answer(
+                        lambda: rpc(capabilities, req), {"jsonrpc": "2.0", "id": req.get("id")},
+                        REPLY_DEADLINE, capabilities.log_path)
+                else:
+                    answer = rpc(capabilities, req)
                 body = b"" if answer is None else json.dumps(answer, ensure_ascii=False).encode("utf-8")
             except (ValueError, OSError, TypeError):
                 self.send_error(400)
@@ -284,6 +300,10 @@ def bridge(capabilities):
         daemon_threads = False
         block_on_close = True
 
+        def handle_error(self, request, client_address):
+            # A dropped client or a failed handler: keep the traceback out of the chat.
+            log_traceback(capabilities.log_path, sys.exc_info()[1])
+
     with Server(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -292,5 +312,6 @@ def bridge(capabilities):
         finally:
             server.shutdown()
             thread.join()
+            capabilities.deferred.wait()
 
 

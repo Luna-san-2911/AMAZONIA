@@ -193,6 +193,7 @@ class EginSession:
                                            if getattr(fn, "replay_safe_read", False)}
                             if resume_slice else None)
         caps.receipt = self._tool_receipt
+        caps.log_path = self.store.root / "egin_bridge.log"
         with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
             # The context ceiling and output cap are pinned per checkpoint; see route_context.
@@ -233,7 +234,7 @@ class EginSession:
                                     observe=log.context)
             caps.task = state["task"]
             with ExitStack() as connection, tempfile.TemporaryDirectory(prefix="amazonia-egin-") as tmp:
-                url, token = connection.enter_context(bridge(caps))
+                url, token = connection.enter_context(bridge(caps, defer=True))
                 directory = Path(tmp)
                 _agent_folder(directory, settings, self.instructions)
                 reply = run_steps(self, state, caps, connection=connection, directory=directory,

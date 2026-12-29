@@ -15,6 +15,7 @@ from .chat_commands import _command  # noqa: F401  (tests/test_r5.py imports it 
 
 def chat(home, *, model, session, plain=False):
     """Public interface: one process owns this conversation until exit."""
+    _tolerant_output()
     if not model:
         print("Set AMAZONIA_MODEL to a configured provider:model, or use --model.", file=sys.stderr)
         return 2
@@ -22,6 +23,13 @@ def chat(home, *, model, session, plain=False):
     with open_interactive(home.store, session, model) as egin_session:
         return _chat_owned(home, model=model, session=session,
                            egin_session=egin_session, terminal=ChatTerminal(plain=plain))
+
+
+def _tolerant_output():
+    """A piped Windows stream (cp1252) must not end the chat on a character it cannot encode."""
+    for stream in (sys.stdout, sys.stderr):
+        if getattr(stream, "errors", None) == "strict" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
 
 def _prepare_prompt(home, agent, session, user):

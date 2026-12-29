@@ -217,13 +217,17 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
                 raise Blocked("Egin stopped without an uncertain effect; safe checkpoint preserved" + suffix) from exc
             retried = True
             time.sleep(0.2)
-            url, token = connection.enter_context(bridge(caps))
+            url, token = connection.enter_context(bridge(caps, defer=True))
             env.update(AMAZONIA_EGIN_BRIDGE_TOKEN=token, AMAZONIA_EGIN_BRIDGE_URL=url)
             continue
         except Exception as exc:
             # The in-flight checkpoint stays as written; only the log learns how the step ended.
             log.finish("failed", response=response, reason=type(exc).__name__)
             raise
+        waited = caps.deferred.apply(result)
+        if owner.home_chat:
+            # The model still gets to report an action that outlasted the turn's clock.
+            state["expires"] += waited
         answer = _commit(owner, state, result, log, frozenset(caps.functions),
                          caps.dispatch_counts[1] - unsafe_before)
         if state["status"] == "running" and owner.local_session and owner.home_chat and owner.review_steering:
