@@ -243,7 +243,8 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
                                        checkpoint_key=session_key(work, cursor), renew=resume)
             finally:
                 agent.diagnostic.close()
-            cursor.update(capture_turn(store, work.get("project", cursor["project"]), work, evidence, response))
+            cursor.update(capture_turn(store, work.get("project", cursor["project"]), work, evidence, response,
+                                       session_key(work, cursor)))
             if not budget.tests:
                 return _complete(store, work, cursor, None, started)
             advance(cursor["task"], "verifying")
