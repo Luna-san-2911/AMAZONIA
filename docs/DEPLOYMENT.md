@@ -439,7 +439,7 @@ amazonia approve --list        # pending proposals of every session
 amazonia approve <id>          # show the record and fingerprint, then y/N
 ```
 
-`amazonia approve` uses the same record display, fingerprint check and execution as the chat prompt and records `approved_via: terminal-cli`. It never runs the model; the owning chat or ACP process reads the receipt on its next turn. Grants stay as before: `amazonia autonomy grant --class <classes>` in a terminal only.
+`amazonia approve` uses the same record display, fingerprint check and execution as the chat prompt and records `approved_via: terminal-cli`. It never runs the model. The process that owns the session runs the model's follow-up turn exactly once (a claim marker on the proposal prevents a second one): an ACP prompt that shows "Waiting for terminal approval" stays open and polls every 2 s for up to `AMAZONIA_ACP_APPROVAL_WAIT` seconds (default 1800, at most 86400; `session/cancel` stops the wait), then streams the follow-up in the same prompt; when the wait ends first, the proposal stays pending and the next prompt picks up the approval. A chat picks it up before reading the next input. If the owning process exits between claiming and running the follow-up, the receipt stays in `action_history`; ask the model to read it. Grants stay as before: `amazonia autonomy grant --class <classes>` in a terminal only.
 
 ### Automatic continuation
 
@@ -469,7 +469,7 @@ amazonia run --session <id> --events jsonl [--model M] [--continue N] [--hours H
 echo "prompt" | amazonia run --session <id> --events jsonl -
 ```
 
-One user turn, events as one JSON object per line on stdout (types: `turn_started`, `model_waiting`, `assistant_text`, `tool_started`, `tool_finished`, `step_committed`, `context`, `compacted`, `proposal`, `approval_result`, `slice_ended`, `turn_finished`, `error`). It never approves anything. `--continue N` allows up to N slices for this run, within a route the limits allow. Exit codes: 0 done, 1 error, 3 slice budget spent (checkpoint kept; run again or continue), 4 waiting for approval (use `amazonia approve`).
+One user turn, events as one JSON object per line on stdout (types: `turn_started`, `model_waiting`, `assistant_text`, `tool_started`, `tool_finished`, `step_committed`, `context`, `compacted`, `proposal`, `approval_result`, `slice_ended`, `turn_finished`, `error`). It never approves anything. `--continue N` allows up to N slices for this run, within a route the limits allow; each spent slice is a `slice_ended` event and the user turn ends with exactly one `turn_finished`. Exit codes: 0 done, 1 error, 3 slice budget spent (checkpoint kept; run again or continue), 4 waiting for approval (use `amazonia approve`).
 
 ### Literature search
 
