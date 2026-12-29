@@ -182,6 +182,8 @@ def survey(store, session, egin_session=None):
             found.append({"kind": kind, "id": rec["id"], "state": detail, "status": rec["status"],
                           "at": rec.get("started_at")})
         elif text := _unresolved(rec, detail):
+            if rec.get("action") == "code_task":
+                text += f"; settle it with amazonia code-task accept|abandon {rec.get('id')}"
             attention.append({"kind": rec.get("action"), "id": rec.get("id"),
                               "command": f"/work {rec.get('id')}", "state": text})
     found.sort(key=lambda row: ORDER.index(row["kind"]))  # stable: newest first within a kind
@@ -281,8 +283,14 @@ def _resume_turn(home, session, terminal, actions, agent):
 
 
 def _resume_code(key, session, terminal, actions):
-    with terminal.activity("Recovering approved code verification"):
-        result = actions.resume_code(key, session)
+    from .egin_runtime import TurnBudgetExhausted
+    try:
+        with terminal.activity("Recovering approved code verification"):
+            result = actions.resume_code(key, session)
+    except TurnBudgetExhausted:
+        terminal.line(f"/resume {clean(key, 60)} grants one more bounded slice. To stop instead, run "
+                      f"amazonia code-task accept|abandon {clean(key, 60)} in a terminal.", style="dim")
+        raise
     terminal.json(render(result))
 
 

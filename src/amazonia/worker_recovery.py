@@ -6,8 +6,11 @@ from .coding_checks import require_current, snapshot
 from .storage import Blocked, read_json
 
 
-def worker_turn(store, run_key, cursor, agent, prompt, timeout, *, checkpoint_key=None):
-    """run_key names the worker_runs record; checkpoint_key the run's Egin checkpoint (default run_key)."""
+def worker_turn(store, run_key, cursor, agent, prompt, timeout, *, checkpoint_key=None, renew=False):
+    """run_key names the worker_runs record; checkpoint_key the run's Egin checkpoint (default run_key).
+
+    renew (the owner's terminal /resume only) gives a saved turn with a spent budget one new bounded slice.
+    """
     if cursor["status"] != "model_turn":
         cursor.update(status="model_turn", turn_id=uuid4().hex)
         store.put("worker_runs", run_key, cursor)
@@ -23,10 +26,12 @@ def worker_turn(store, run_key, cursor, agent, prompt, timeout, *, checkpoint_ke
             return {"text": done[-1]["text"], "stats": state["stats"], "turn_events": events}
         prompt = None
     agent.worker_turn_id = cursor["turn_id"]
-    steps = getattr(agent, "autonomous_steps", None)
-    if steps:
-        return agent.turn(prompt, timeout=timeout, max_steps=steps)
-    return agent.turn(prompt, timeout=timeout)
+    options = {"timeout": timeout}
+    if getattr(agent, "autonomous_steps", None):
+        options["max_steps"] = agent.autonomous_steps
+    if renew and prompt is None:
+        options["renew_exhausted"] = True
+    return agent.turn(prompt, **options)
 
 
 def confirmed_check(store, work, cursor, budget, git):

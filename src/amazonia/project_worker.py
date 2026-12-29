@@ -226,7 +226,7 @@ def _repair_prompt(store, work, cursor, budget, receipt, index):
 
 
 def _execute(store, work, evidence, selection, write, budget, protected, cursor, endpoint, prompt, started,
-             recovered=None):
+             recovered=None, resume=False):
     root = Path(work["path"])
     deadline = started + min(budget.timeout, cursor["expires"] - time.time())
     baseline = cursor["baseline"]
@@ -252,7 +252,7 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
             cursor["coding_deadline"] = time.monotonic() + turn_timeout
             try:
                 response = worker_turn(store, work["id"], cursor, agent, prompt, turn_timeout,
-                                       checkpoint_key=session_key(work, cursor))
+                                       checkpoint_key=session_key(work, cursor), renew=resume)
             finally:
                 agent.diagnostic.close()
             cursor.update(_capture(store, work.get("project", cursor["project"]), work, evidence, response))
@@ -370,10 +370,12 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                 cursor["expires"] = min(cursor["expires"], _candidate.deadline)
                 if not prior and git(root, "status", "--porcelain"):
                     raise Blocked("Unexpected changes before candidate execution")
+            if _resume and cursor["status"] == "model_turn":  # owner /resume: one bounded slice
+                cursor["expires"] = time.time() + timeout
             store.put("worker_runs", work["id"], cursor)
             try:
                 return _execute(store, work, evidence, selection, write, budget, protected,
-                                cursor, endpoint, objective, started, recovered)
+                                cursor, endpoint, objective, started, recovered, _resume)
             except (Blocked, OSError, ValueError, TypeError):
                 record = store.get("worker_runs", work["id"])
                 if record["status"] == "model_turn":

@@ -6,7 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from . import __version__, action_effects, inspect_roots_cli, remote_login
+from . import __version__, action_effects, inspect_roots_cli, remote_login, worker_settle
 from .cli_internal import internal_command as _internal_command
 from .storage import Blocked, Store
 
@@ -130,6 +130,7 @@ def parse():
     remote_login.add_parsers(sub)
     inspect_roots_cli.add_parsers(sub)
     action_effects.add_parsers(sub)
+    worker_settle.add_parsers(sub)
     sub.add_parser("_evolve", help=argparse.SUPPRESS).add_argument("--work", type=Path, required=True)
     for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolution_tick"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)

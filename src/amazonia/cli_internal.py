@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import __version__, PROTOCOL, action_effects, inspect_roots_cli, remote_login
+from . import __version__, PROTOCOL, action_effects, inspect_roots_cli, remote_login, worker_settle
 from .storage import Blocked, Store
 
 
@@ -20,6 +20,8 @@ def internal_command(args):
         return remote_login.cli(args)
     if args.command == "inspect":  # terminal-only extra inspect_local roots (R39 F1.3)
         return inspect_roots_cli.cli(args)
+    if args.command == "code-task":  # terminal-only: the owner settles a stuck worker run
+        return worker_settle.cli(args)
     if args.command == "actions":  # read-only effect-class table (R39 F2.1)
         return action_effects.cli(args)
     if args.command == "_evolve":  # no Home store in the worker (R38 P5.7)
