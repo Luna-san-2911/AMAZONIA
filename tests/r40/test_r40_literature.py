@@ -118,7 +118,7 @@ def test_arxiv_refuses_doctype_and_entities():
         lit.parse_arxiv(b"<feed")
     out = lit.search(plan(sources=["arxiv"]), Net(extra={"arxiv.org": fx("arxiv_doctype.xml")}),
                      clock=lambda: 0.0, sleep=lambda s: None)
-    assert out["records"] == [] and out["errors"] == [{"source": "arxiv", "error": "ValueError"}]
+    assert out["records"] == [] and out["errors"] == [{"source": "arxiv", "error": "ArgumentError"}]
 
 
 def test_crossref_parsing():

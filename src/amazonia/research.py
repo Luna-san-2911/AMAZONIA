@@ -6,9 +6,13 @@ methods, competing hypotheses, baselines, and information gaps.
 """
 from __future__ import annotations
 
+import json
+import os
 import time
 from pathlib import Path
+from . import literature
 from .scout import search_literature
+from .tool_errors import ArgumentError, ToolError
 from .storage import Blocked, Store, ident, digest, atomic_bytes, contained, canonical
 
 def dossier_request(*, project: str, question: str, queries: list[str], scope: str = "",
@@ -103,6 +107,132 @@ def dossier(store: Store, vault_root: Path, *, project: str, question: str,
                           "errors": len(errors)})
     return {"id": key, "existing": False, "records": len(accepted),
             "errors": errors, "status": status, "note": str(note)}
+
+
+TOP_RECORDS = 50  # records written into the vault note; the stored dossier keeps them all
+_MAX_ABSTRACT = 1500
+
+
+def literature_dossier_request(*, project: str, question: str, plan: dict) -> dict:
+    """Validate an approved literature plan without any effect or network (also run in preflight).
+
+    The plan is stored with its defaults filled in, so two spellings of one plan share a dossier.
+    `queries` and an empty `scope` are kept at the top of the request because the existing
+    dossier readers (review_material, method_memory) look for them there.
+    """
+    ident(project)
+    if not isinstance(question, str) or not question.strip() or len(question) > 4000:
+        raise ArgumentError("question", "A bounded research question of at most 4000 characters is required")
+    checked = literature.validate_plan(plan)
+    return {"project": project, "question": question, "scope": "", "queries": checked["queries"],
+            "depth": "literature_plan", "plan": checked}
+
+
+def literature_config(environ=None) -> literature.LiteratureConfig:
+    """The operator's settings from the environment only; no parameter or model input reaches it."""
+    env = os.environ if environ is None else environ
+    return literature.LiteratureConfig(
+        contact_email=env.get("AMAZONIA_LITERATURE_EMAIL", "").strip(),
+        s2_api_key=env.get("AMAZONIA_S2_API_KEY", "").strip(),
+        ncbi_api_key=env.get("AMAZONIA_NCBI_API_KEY", "").strip())
+
+
+def _stored(row: dict) -> dict:
+    """A literature record in the shape the dossier readers expect, plus its own fields."""
+    link = ((row["doi"] and "https://doi.org/" + row["doi"])
+            or (row["pmid"] and "https://pubmed.ncbi.nlm.nih.gov/" + row["pmid"])
+            or (row["arxiv"] and "https://arxiv.org/abs/" + row["arxiv"]) or row["oa_url"])
+    return {**row, "abstract": row["abstract"][:_MAX_ABSTRACT], "url": str(link or ""),
+            "source": row["sources"][0] if row["sources"] else "",
+            "found_in_queries": sorted({f["query"] for f in row["found_by"]
+                                        if f["round"] == 0 and f["query"]})}
+
+
+def _cell(value) -> str:
+    """One markdown table cell: untrusted text on a single line, pipes escaped."""
+    return " ".join(str(value).split()).replace("|", "\\|")[:200]
+
+
+def _literature_note(key: str, request: dict, rec: dict) -> str:
+    counts, plan = rec["counts"], request["plan"]
+    shown = rec["records"][:TOP_RECORDS]
+    lines = [f"# Literature dossier: {key}", "", f"**Question:** {_cell(request['question'])}",
+             "**Novelty:** undetermined", f"**Collection status:** {rec['status']}", "",
+             "## Plan", "", "```json", json.dumps(plan, sort_keys=True, ensure_ascii=False), "```", "",
+             "## Counts (PRISMA-style)", "", "| Stage | Records |", "|---|---|"]
+    for source in plan["sources"]:
+        lines.append(f"| Identified in {source} | {counts['identified_per_source'].get(source, 0)} |")
+    lines += [f"| Identified, all sources | {sum(counts['identified_per_source'].values())} |",
+              f"| After de-duplication | {counts['after_dedup']} |",
+              f"| Added by snowballing | {counts['snowball_added']} |",
+              f"| Included in this note | {len(shown)} |", "",
+              "Screening (title/abstract, then full text) is not done by this search; record it in the review.",
+              "", "## Search log", "", "| Query or seed | Source | Round | Count | Error |",
+              "|---|---|---|---|---|"]
+    for entry in rec["log"]:
+        label = entry["query"] if "query" in entry else entry.get("seed", "")
+        lines.append(f"| {_cell(label)} | {_cell(entry['source'])} | {entry['round']} | "
+                     f"{entry['count']} | {_cell(entry['error'])} |")
+    lines += ["", f"## Top {len(shown)} records", ""]
+    for n, row in enumerate(shown, 1):
+        ids = [f"DOI: {row['doi']}" if row["doi"] else "", f"PMID: {row['pmid']}" if row["pmid"] else "",
+               f"arXiv: {row['arxiv']}" if row["arxiv"] else ""]
+        lines.append(f"{n}. {_cell(row['title']) or 'Untitled'} ({row['year'] or 'n.d.'}; "
+                     f"{_cell(row['venue']) or 'no venue'}) " + "; ".join(i for i in ids if i)
+                     + f" | open access: {_cell(row['oa_url']) or 'none found'}"
+                     + (" | preprint, not peer reviewed" if row["is_preprint"] else ""))
+    lines += ["", "## Retrieval limitations", "", rec["limitations"], ""]
+    return "\n".join(lines)
+
+
+def literature_dossier(store: Store, vault_root: Path, *, project: str, question: str, plan: dict,
+                       fetch=None, config=None, clock=None, sleep=None) -> dict:
+    """Run an approved literature plan once and keep a dossier and vault note of what it found.
+
+    Idempotent by the digest of the validated request, like dossier(): the same plan returns the
+    stored dossier without a search. `config` defaults to the operator's environment;
+    `clock` and `sleep` are test seams that the approved action never passes.
+    """
+    request = literature_dossier_request(project=project, question=question, plan=plan)
+    key = "rd-" + digest(request)[:40]
+
+    def existing_result(old):
+        if old["request"] != request:
+            raise ToolError("OPERATION_BLOCKED", "Research dossier ID collision")
+        return {"id": key, "existing": True, "records": len(old["records"]),
+                "errors": old["errors"], "status": old["status"], "counts": old.get("counts")}
+
+    old = store.get("research_dossiers", key)
+    if old:
+        return existing_result(old)
+    kwargs = {k: v for k, v in (("fetch", fetch), ("clock", clock), ("sleep", sleep)) if v is not None}
+    result = literature.search(request["plan"], config=config or literature_config(), **kwargs)
+    errors = list(result["errors"])
+    rec = {"id": key, "kind": "literature_plan", "request": request, "observed_at": time.time(),
+           "records": [_stored(r) for r in result["records"]], "errors": errors,
+           "status": "incomplete" if errors or result["incomplete"] else "metadata_collected",
+           "incomplete": result["incomplete"], "counts": result["counts"], "log": result["log"],
+           "novelty": "undetermined", "scientific_validation": "pending",
+           "limitations": result["limitations"]}
+    vault_root = vault_root.expanduser().resolve()
+    vault_root.mkdir(parents=True, exist_ok=True)
+    note = contained(vault_root, Path("Projects") / project / "Research" / (key + ".md"))
+    text = _literature_note(key, request, rec).encode("utf-8")
+    with store.transaction("research"):
+        previous = store.get("research_dossiers", key)
+        if previous:
+            return existing_result(previous)
+        if note.exists():
+            raise ToolError("OPERATION_BLOCKED", "Research note already exists; reconcile before writing")
+        atomic_bytes(note, text)
+        rec["note"] = str(note.relative_to(vault_root))
+        store.put("research_dossiers", key, rec)
+    from .telemetry import report_event
+    report_event(store, "research_search", project, status=rec["status"],
+                 metrics={"queries": len(request["queries"]), "records": len(rec["records"]),
+                          "errors": len(errors)})
+    return {"id": key, "existing": False, "records": len(rec["records"]), "errors": errors,
+            "status": rec["status"], "counts": result["counts"], "note": str(note)}
 
 
 def summary(store: Store, project: str):

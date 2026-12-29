@@ -35,18 +35,27 @@ R37_HOME_PROMPT_SHA256 = "6de103879ed659fd8a8d03642cbb9499f50fbd19f5b898b523ce6f
 # The Home specs of PR #33 (def6b7b), R36 (746ccda) and R37 (61a2ebf): identical, one copy.
 SPECS_FC5AB395 = ("home_specs_fc5ab395.json",
                   "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab")
+# R39 (536bd42): the Home prompt differs per model family (model_profiles), so one sha256 per family.
+# The specs are the R39 ones, frozen before R40 added literature_search_plan to the action enum.
+R39_HOME_PROMPT_SHA256 = (
+    "f1f49e574d2c6c6cb3832e58c2f208d341fd2155ca95a32c945fb0f3bd900f69",  # generic
+    "d2824d797b4cbc24f4298afa22b3ce9e161968efa70624157da22a62d30b4754",  # nemotron
+)
+SPECS_49B2FC4C = ("home_specs_49b2fc4c.json",
+                  "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9")
 MARKER = "\n\n# Environment\n"
 
 
 @dataclass(frozen=True)
 class Definition:
     release: str
-    prompt_sha256: str
+    prompt_sha256: str | tuple  # one sha256, or one per model family
     specs: tuple  # (file in agent/previous, digest of its contents)
     statuses: frozenset  # checkpoint statuses that may migrate
 
 
 DEFINITIONS = (
+    Definition("R39", R39_HOME_PROMPT_SHA256, SPECS_49B2FC4C, frozenset({"done", "running"})),
     Definition("R37", R37_HOME_PROMPT_SHA256, SPECS_FC5AB395, frozenset({"done", "running"})),
     Definition("R36", R36_HOME_PROMPT_SHA256, SPECS_FC5AB395, frozenset({"done", "running"})),
     # PR #33 chats migrated only when settled; that rule is kept.
@@ -94,7 +103,8 @@ def previous_definition(state, identity):
     old = system[0]
     sha = hashlib.sha256(old.encode()).hexdigest()
     for row in DEFINITIONS:
-        if row.prompt_sha256 != sha:
+        shas = (row.prompt_sha256,) if isinstance(row.prompt_sha256, str) else row.prompt_sha256
+        if sha not in shas:
             continue
         specs = frozen_specs(row.specs)
         # Earlier releases bound the prompt with or without its final newline.

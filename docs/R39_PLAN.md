@@ -58,7 +58,7 @@ Status markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[B]` blocked on a pe
     |---|---|---|
     | read | no | inspect_local, visual_review, preview_worktree, browser_check |
     | local-write | no | code_task, investigate_code, test_worktree, set_visualization, remember |
-    | egress-query | no; query check first | search_literature, search_repositories, research_dossier, investigate_dossier |
+    | egress-query | no; query check first | search_literature, search_repositories, research_dossier, investigate_dossier, literature_search_plan |
     | project-setup | no; also needs an F1.4 request | register_project, register_remote_project, register_host, register_input, import_engine_evidence, import_entire_evidence |
     | remote-maintenance | no | sync_memory |
     | local-exec | yes | install_software |

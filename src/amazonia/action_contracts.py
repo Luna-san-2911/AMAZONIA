@@ -111,6 +111,14 @@ def describe_action(action: str = "") -> dict:
                              "queries": ["approved public literature queries"],
                              "scope": "organism/data/ploidy context",
                              "depth": "targeted or deep"},
+        "literature_search_plan": {
+            "project": "registered project ID", "question": "research question, at most 4000 characters",
+            "plan": {"queries": "1-12 search phrases of at most 500 characters",
+                     "sources": "optional, from openalex, semantic_scholar, pubmed, europepmc, arxiv, crossref",
+                     "per_source_limit": "1-50, default 20", "snowball_rounds": "0-2, default 0",
+                     "snowball_seeds": "1-20, default 10", "max_records": "1-400, default 200"},
+            "example": {"project": "demo", "question": "Does X affect Y?", "plan": {
+                "queries": ["X Y"], "sources": ["openalex", "pubmed"], "snowball_rounds": 1}}},
         "record_method": {"project": "id", "method": "id", "title": "concise name",
                           "scope": "exact organism/ploidy/data applicability description",
                           "procedure": "reviewed methodological procedure",

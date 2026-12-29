@@ -91,10 +91,12 @@ def identity(selection, binary):
 
 
 def test_the_table_lists_r37_r36_and_pr33_with_their_real_specs():
+    # R40 added an R39 row (tests/r40/test_r40_binding.py); the three older rows share one copy.
     assert [(d.release, sorted(d.statuses)) for d in home_migration.DEFINITIONS] == [
-        ("R37", ["done", "running"]), ("R36", ["done", "running"]), ("PR33", ["done"])]
+        ("R39", ["done", "running"]), ("R37", ["done", "running"]), ("R36", ["done", "running"]),
+        ("PR33", ["done"])]
     frozen = json.loads((Path(__file__).parent / "fixtures" / "home_specs_r37.json").read_text(encoding="utf-8"))
-    for row in home_migration.DEFINITIONS:
+    for row in home_migration.DEFINITIONS[1:]:
         assert home_migration.frozen_specs(row.specs) == frozen
         assert digest(frozen).startswith("fc5ab395")
     assert egin_runtime.R37_HOME_PROMPT_SHA256 == home_migration.R37_HOME_PROMPT_SHA256
@@ -118,7 +120,8 @@ def test_the_previous_specs_load_as_package_resources():
     assert resource.is_file()
     assert digest(json.loads(resource.read_text(encoding="utf-8"))) == home_migration.SPECS_FC5AB395[1]
     names = {entry.name for entry in files("amazonia").joinpath("agent", "previous").iterdir()}
-    assert names == {row.specs[0] for row in home_migration.DEFINITIONS}
+    assert names == {row.specs[0] for row in home_migration.DEFINITIONS} == {
+        "home_specs_fc5ab395.json", "home_specs_49b2fc4c.json"}
 
 
 def test_a_changed_packaged_file_is_refused(monkeypatch):
@@ -161,7 +164,7 @@ def test_settled_and_paused_checkpoints_migrate(home, binary, keys, release, rou
     # The new binding is the one a new chat on this route gets.
     caps = Capabilities(create_tools(home, Actions(home), "fixture"))
     # The current specs, inspect_local (P4.6) and answer_project (P5.3) included, not the unreleased P3.2 specs.
-    assert digest(caps.specs) == "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9"
+    assert digest(caps.specs) == "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
     assert "inspect_local" in json.dumps(caps.specs)
     settings = definition_settings(selection)
     assert after["binding"] == digest([*identity(selection, binary)[:3], settings, session.instructions, caps.specs])

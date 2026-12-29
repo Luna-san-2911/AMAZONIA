@@ -26,3 +26,5 @@ Check that each excerpt actually supports the claim. Report uncertainty and
 conflicting sources. For stale or unavailable evidence inspect the dossier
 and obtain a new authorized review. For untraceable output discard the
 unsupported conclusions and inspect the reported error. Never infer QC.
+
+For a multi-source literature review with open-access links, snowballing and screening counts, follow the `literature-review` skill.
