@@ -175,6 +175,12 @@ TAINTS = "user_turn_taints"  # F2.3: own collection, so no user_turns read-modif
 UNRESUMED = "taint unavailable; not resumed"
 
 
+def turn_started(store, session):
+    """When the current user turn began (R39 deep fix 5), or None: the only field others read."""
+    at = _row(store, session).get("at")
+    return at if type(at) in (int, float) else None
+
+
 def _turn(store, session):
     turn = _row(store, session).get("turn", 0)
     return turn if type(turn) is int else -1

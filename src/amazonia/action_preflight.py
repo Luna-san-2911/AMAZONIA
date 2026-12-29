@@ -72,8 +72,45 @@ def _code_task(home, store, p):
     _directory(registered["path"], "The registered repository directory is unavailable")
     if not p.get("_resume"):
         _no_open_code_task(store, p)
+        _no_new_objective_after_failure(store, p)
         from .worker_continuation import preflight as continuation_checks
         require(continuation_checks, store, p)  # Blocked, ValueError and ToolError all fail cleanly
+
+
+def _no_new_objective_after_failure(store, p):
+    """In one user turn, after a code_task on this worktree failed, a different objective waits for the user:
+    the model reports the failure instead of trying something else."""
+    own = store.get("proposals", ident(p["_proposal"])) if p.get("_proposal") else None
+    if not isinstance(own, dict):
+        return
+    from .user_turn import turn_started
+    since = turn_started(store, own["session"]) if own.get("session") else None
+    if since is None:
+        return
+    from .resume_rules import code_work_id
+    work = code_work_id(p)
+    for other in store.items("proposals"):
+        if not (isinstance(other, dict) and other.get("action") == "code_task" and
+                other.get("session") == own.get("session") and
+                other.get("id") != own.get("id") and
+                other.get("status") in {"failed", "needs_reconciliation"}):
+            continue
+        failed_at = other.get("failed_at")
+        started_at = other.get("started_at")
+        failed_val = failed_at if isinstance(failed_at, (int, float)) else 0
+        started_val = started_at if isinstance(started_at, (int, float)) else 0
+        latest = max(failed_val, started_val)
+        if latest < since:
+            continue
+        parameters = other.get("parameters") or {}
+        try:
+            same = code_work_id(parameters) == work
+        except (KeyError, TypeError):
+            continue
+        if same and parameters.get("objective") != p.get("objective"):
+            raise PreconditionFailed(f"code_task {other.get('id')} on this task_id failed in this user turn. "
+                                     "Report that failure and what its result shows to the user, and wait "
+                                     "for their reply before trying a different objective.")
 
 
 def _no_open_code_task(store, p):

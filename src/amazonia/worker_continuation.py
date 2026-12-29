@@ -298,6 +298,12 @@ def with_continuation(record, view, store=None):
     if isinstance(work, dict) and isinstance(work.get("path"), str):
         out["worktree_path"] = work["path"]
     out.pop("continue_with", None)
+    # What a run that did not complete left in its worktree, from Git, so a reply cannot contradict it.
+    if store is not None and record.get("status") in {"failed", "needs_reconciliation", "executing"}:
+        from .run_facts import worktree_changes
+        changes = worktree_changes(store, record)
+        if changes:
+            out["worktree_changes"] = changes
     current = (store.get("worktrees", work["id"]) if store is not None and isinstance(work, dict)
                and isinstance(work.get("id"), str) else None) or work or {}
     label = _label(store, record)

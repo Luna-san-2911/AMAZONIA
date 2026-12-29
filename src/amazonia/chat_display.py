@@ -79,4 +79,10 @@ def _display_turn(home, session, reply, memory_receipt, actions, terminal):
         terminal.line("Note: the reply was cut off at the model's output limit; it is incomplete. "
                       "Ask to continue or narrow the request.", style="yellow")
     terminal.reply(reply["text"])
+    from .run_facts import turn_lines
+    try:  # receipts of this user turn's code_tasks, read from records and Git; never model input
+        for text in turn_lines(home.store, session):
+            terminal.line(text, style="dim")
+    except (Blocked, OSError, ValueError, TypeError):
+        terminal.line("AMAZONIA: the receipts of this turn could not be read; check /work.", style="yellow")
     _display_proposals(terminal, actions.pending(session), limit=PENDING_SHOWN_AFTER_TURN)
