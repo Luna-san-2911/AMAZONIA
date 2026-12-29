@@ -126,14 +126,16 @@ def test_capsule_carries_the_ledger_before_the_observations(tmp_path):
     keys = list(summary)
     assert keys.index("ledger") < keys.index("observations")
     ledger = summary["ledger"]
-    assert ledger["objective"][0] == "Earlier request about ABC"
-    assert ledger["pending"] == ["criterion-x"] and ledger["done"] == ["receipt-9"]
+    # Requests, pending items and receipts live once, in the capsule's own fields.
+    assert summary["user_requests_in_order"][0] == "Earlier request about ABC"
+    assert summary["pending"] == ["criterion-x"] and summary["recent_receipts"] == ["receipt-9"]
+    assert not {"objective", "pending", "done"} & set(ledger)
     assert len(canonical(ledger)) <= MAX_BYTES
 
 
 def test_tier3_stubs_oversized_latest_results_instead_of_blocking(tmp_path):
     """Eight parallel results whose cut excerpts alone no longer fit: R39 raised Blocked here."""
-    store, budget = Store(tmp_path), 2_800
+    store, budget = Store(tmp_path), 2_740  # TODO(r40/compaction-fix): tier 3 saves only ~6 B per stub today
     huge = ["HUGE-RESULT-%d " % n + "payload " * 2_000 for n in range(8)]
     state = new_state()
     state["messages"] += [{"role": "assistant", "content": "", "tool_calls": [{
@@ -179,8 +181,8 @@ def test_200_step_session_never_raises_and_keeps_the_objective(tmp_path):
         assert {r["tool_call_id"] for r in rows if r.get("role") == "tool"} <= called
     assert tier1 >= 1 and tier2 >= 1
     capsule = next(r for r in state["messages"] if r.get("content", "").startswith(CAPSULE))
-    ledger = json.loads(capsule["content"][len(CAPSULE):])["ledger"]
-    assert any("OBJECTIVE-MARKER" in item for item in ledger["objective"]) or any(
+    summary = json.loads(capsule["content"][len(CAPSULE):])
+    assert any("OBJECTIVE-MARKER" in item for item in summary["user_requests_in_order"]) or any(
         "OBJECTIVE-MARKER" in a for a in state["anchors"])
     usage = state["context_usage"]
     assert usage["compactions"] == tier2 and usage["tier1_clears"] == tier1
@@ -198,7 +200,7 @@ def test_a_checkpoint_compacted_by_r39_without_a_ledger_compacts_again(tmp_path)
     state["anchors"], state["archives"] = ["Earlier request"], ["a" * 64]
     rows = prepare_step(store, "fixture", state, (32768, budget), "fixture")["messages"]
     summary = json.loads(rows[1]["content"][len(CAPSULE):])
-    assert "ledger" in summary and "Earlier request" in summary["user_requests_in_order"] + summary["ledger"]["objective"]
+    assert "ledger" in summary and "Earlier request" in summary["user_requests_in_order"]
     assert len(canonical(rows)) <= budget and rows[2]["content"] == REQUEST
 
 

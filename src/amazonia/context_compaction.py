@@ -312,10 +312,13 @@ def compact(store, session, state, messages, budget, finished):
     archive = {"session": session, "project": state.get("context_project", ""), "messages": messages}
     key = digest(archive)
     task = state.get("task", {})
+    # The capsule already carries the requests, pending items and receipts in full; the ledger adds
+    # only what it alone derives (failures, last plan, slices, context), so nothing is sent twice.
     full = task_ledger(state, store, session, requests=anchors)
+    extra = {k: v for k, v in full.items() if k not in ("objective", "done", "pending")}
     summary = {"user_requests_in_order": anchors, "pending": task.get("pending", []),
                "recent_receipts": task.get("evidence", [])[-8:], "archive": key,
-               "ledger": full, "observations": []}
+               "ledger": extra, "observations": []}
     dropped = set()
 
     def assemble():
@@ -324,8 +327,6 @@ def compact(store, session, state, messages, budget, finished):
         head = request if rows or not finished else []
         own = head and anchors and anchors[-1] == _text(head[0], state, notes)
         summary["user_requests_in_order"] = anchors[:-1] if own else anchors
-        # The request that stays as a row is not repeated in the ledger either.
-        summary["ledger"] = {**full, "objective": full["objective"][:-1] if own else full["objective"]}
         summary["earlier_steps_omitted"] = len(dropped)
         text = CAPSULE + json.dumps(summary, ensure_ascii=False)
         return system + [{"role": "assistant", "content": text}] + head + rows
