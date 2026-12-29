@@ -154,6 +154,9 @@ def test_accept_completes_the_run_so_the_task_continues(home, repo, steps):
     record = home.store.get("worker_runs", key())
     assert record["status"] == "completed" and record["result"]["verification_status"] == "owner_accepted"
     assert "partial.txt" in record["result"]["status"]
+    # An accepted run reports its changes like a finished one, untracked files included.
+    assert "partial.txt" in record["result"]["diff_stat"]
+    assert [row["path"] for row in record["result"]["changes"]["files"]] == ["partial.txt"]
     saved = home.store.get("proposals", first["id"])
     assert saved["status"] == "completed" and "error" not in saved
     assert saved["verification"]["status"] == "unverified" and saved["settlement"]["decision"] == "accept"

@@ -60,15 +60,16 @@ def _accepted(store, work, record):
     """The completed result of an accepted run: what is in the worktree, marked unverified."""
     if record.get("status") == "completed":
         return record["result"]
+    from . import change_summary
     from .git_worktrees import git
     tree = store.get("worktrees", work)
     if not tree or not Path(tree.get("path", "")).is_dir():
         raise Blocked("The worktree is unavailable; only abandon applies")
     root = Path(tree["path"])
-    return {"worktree": tree,
+    return {"worktree": tree, **change_summary.report(store, tree, record),
             "summary": record.get("summary") or "Accepted as is by the owner; the worker did not finish",
             "trace": record.get("trace", ""), "status": git(root, "status", "--short"),
-            "diff_stat": git(root, "diff", "HEAD", "--stat"), "preflight": None,
+            "preflight": None,
             "verification_status": "owner_accepted", "scientifically_validated": False,
             "development_capture": record.get("capture", "disabled")}
 
