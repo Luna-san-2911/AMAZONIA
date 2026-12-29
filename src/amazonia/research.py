@@ -190,11 +190,29 @@ def literature_dossier(store: Store, vault_root: Path, *, project: str, question
     """Run an approved literature plan once and keep a dossier and vault note of what it found.
 
     Idempotent by the digest of the validated request, like dossier(): the same plan returns the
-    stored dossier without a search. `config` defaults to the operator's environment;
+    stored dossier without a search, except that an `incomplete` dossier is retried. The retry is
+    a new revision: id `<base>-r2`, `-r3`, ... with `supersedes` naming the previous revision (and
+    `superseded_by` added to it); the first revision keeps the base id and every old record and
+    note stays readable. An identical request always resolves to its latest revision. `config` defaults to the operator's environment;
     `clock` and `sleep` are test seams that the approved action never passes.
     """
     request = literature_dossier_request(project=project, question=question, plan=plan)
-    key = "rd-" + digest(request)[:40]
+    base = "rd-" + digest(request)[:40]
+
+    def latest():
+        """The newest stored revision of this request, or (base, None, 1) before the first."""
+        key, old, n = base, store.get("research_dossiers", base), 1
+        while old and store.get("research_dossiers", f"{base}-r{n + 1}"):
+            n += 1
+            key = f"{base}-r{n}"
+            old = store.get("research_dossiers", key)
+        return key, old, n
+
+    key, old, n = latest()
+    superseded = key if old and old["status"] == "incomplete" else ""
+    if superseded:
+        n += 1
+        key = f"{base}-r{n}"
 
     def existing_result(old):
         if old["request"] != request:
@@ -202,8 +220,7 @@ def literature_dossier(store: Store, vault_root: Path, *, project: str, question
         return {"id": key, "existing": True, "records": len(old["records"]),
                 "errors": old["errors"], "status": old["status"], "counts": old.get("counts")}
 
-    old = store.get("research_dossiers", key)
-    if old:
+    if old and not superseded:
         return existing_result(old)
     kwargs = {k: v for k, v in (("fetch", fetch), ("clock", clock), ("sleep", sleep)) if v is not None}
     result = literature.search(request["plan"], config=config or literature_config(), **kwargs)
@@ -214,24 +231,30 @@ def literature_dossier(store: Store, vault_root: Path, *, project: str, question
            "incomplete": result["incomplete"], "counts": result["counts"], "log": result["log"],
            "novelty": "undetermined", "scientific_validation": "pending",
            "limitations": result["limitations"]}
+    if superseded:
+        rec["supersedes"] = superseded
     vault_root = vault_root.expanduser().resolve()
     vault_root.mkdir(parents=True, exist_ok=True)
     note = contained(vault_root, Path("Projects") / project / "Research" / (key + ".md"))
     text = _literature_note(key, request, rec).encode("utf-8")
     with store.transaction("research"):
         previous = store.get("research_dossiers", key)
-        if previous:
+        if previous:  # another process stored this revision while we searched
             return existing_result(previous)
         if note.exists():
             raise ToolError("OPERATION_BLOCKED", "Research note already exists; reconcile before writing")
         atomic_bytes(note, text)
         rec["note"] = str(note.relative_to(vault_root))
         store.put("research_dossiers", key, rec)
+        if superseded:
+            store.put("research_dossiers", superseded,
+                      {**store.get("research_dossiers", superseded), "superseded_by": key})
     from .telemetry import report_event
     report_event(store, "research_search", project, status=rec["status"],
                  metrics={"queries": len(request["queries"]), "records": len(rec["records"]),
                           "errors": len(errors)})
     return {"id": key, "existing": False, "records": len(rec["records"]), "errors": errors,
+            **({"supersedes": superseded} if superseded else {}),
             "status": rec["status"], "counts": result["counts"], "note": str(note)}
 
 

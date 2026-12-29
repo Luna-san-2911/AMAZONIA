@@ -14,4 +14,4 @@ Use for "what is known about X", related work, or evidence for a method. A searc
 
 Verify: screened = included + excluded; every cited identifier appears in the dossier records; each claim has a review_science result or is marked unchecked.
 
-Recover: a source rate-limited or failed is listed in errors; report it as a gap and do not re-run the same plan (the same plan returns the stored dossier). Empty or thin results: broaden terms once (synonyms, fewer filters) in a new plan, then report what was and was not found. Never fill gaps from memory.
+Recover: a source rate-limited or failed is listed in errors; report it as a gap. A complete dossier is never re-run (the same plan returns it); an `incomplete` one can be retried by proposing the identical plan again, which the owner approves again: it stores a new revision (`<id>-r2`, with `supersedes`) and leaves the old one readable. Use the newest id. Empty or thin results: broaden terms once (synonyms, fewer filters) in a new plan, then report what was and was not found. Never fill gaps from memory.
