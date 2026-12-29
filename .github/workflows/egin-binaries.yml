@@ -26,7 +26,7 @@ jobs:
           - os: windows-latest
             container: ""
             triple: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ startsWith(matrix.os, 'ubuntu') && fromJSON('["self-hosted","instabox"]') || matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 90
     permissions:
@@ -92,7 +92,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, instabox]
     permissions:
       contents: write
     steps:

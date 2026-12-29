@@ -23,7 +23,7 @@ permissions:
   contents: read
 jobs:
   python:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, instabox]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -53,7 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ startsWith(matrix.os, 'ubuntu') && fromJSON('["self-hosted","instabox"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -69,7 +69,7 @@ jobs:
           python scripts/check_clean_install.py dist
   integrations:
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, instabox]
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
