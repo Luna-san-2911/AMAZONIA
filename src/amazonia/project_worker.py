@@ -27,6 +27,7 @@ from .worker_continuation import before_worktree, carried, first_run, session_ke
 from .acceptance import requirements, scoped_protection
 from .worker_recovery import confirmed_check, worker_turn
 from .budgets import coding_budget
+from . import change_summary
 from .coding_checks import independent_check, matches_failure, require_current, snapshot, test_round
 from .task_runtime import advance, next_step, task_state
 
@@ -190,9 +191,9 @@ def _capture(store, project, work, evidence, response):
 
 def _complete(store, work, cursor, receipt, started):
     root = Path(work["path"])
-    result = {"worktree": work, "summary": cursor["summary"],
+    # What changed comes ahead of the model-written summary it may contradict.
+    result = {"worktree": work, **change_summary.report(store, work, cursor), "summary": cursor["summary"],
               "trace": cursor["trace"], "status": git(root, "status", "--short"),
-              "diff_stat": git(root, "diff", "HEAD", "--stat"),
               "preflight": receipt,
               "verification_status": "checks_passed" if receipt else "checks_not_configured",
               "scientifically_validated": False,
@@ -372,6 +373,8 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                     raise Blocked("Unexpected changes before candidate execution")
             if _resume and cursor["status"] == "model_turn":  # owner /resume: one bounded slice
                 cursor["expires"] = time.time() + timeout
+            elif not prior:
+                change_summary.begin(store, work, cursor, objective, tests)
             store.put("worker_runs", work["id"], cursor)
             try:
                 return _execute(store, work, evidence, selection, write, budget, protected,
