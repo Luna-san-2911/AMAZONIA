@@ -1,0 +1,261 @@
+"""R40 end to end: the real CLI processes, the pinned Egin binary and the loopback provider.
+
+Skipped unless AMAZONIA_EGIN_TEST_STATE names the installed Egin state directory. The model is the
+scripted loopback provider of tests/conftest.py, so no model or network call leaves the machine.
+`amazonia run` and `amazonia acp` run as subprocesses (tests/r40/e2e/harness.py); the context
+scenario runs the same Egin steps in this process because it needs a tool with a large result.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+
+import pytest
+
+from amazonia import auto_continue as ac, events
+from amazonia import egin_runtime as runtime
+from amazonia.actions import Actions
+from amazonia.core_tools import create_tools
+from amazonia.egin_bridge import Capabilities
+from amazonia.events import EventBus, Observer
+from amazonia.session_registry import open_interactive
+from amazonia.storage import Store
+from r38.conftest import call as rpc, home, remote  # noqa: F401 - Home fixtures and the RPC caller
+from r38.native_state import verified_native_binary
+from r40.e2e.harness import MODEL, AcpProcess, Native, call
+
+
+@pytest.fixture
+def native(tmp_path, mock_provider, monkeypatch):
+    binary, sha = verified_native_binary(monkeypatch)
+    return Native(tmp_path, mock_provider, binary, sha)
+
+
+def kinds(evs):
+    return [e["type"] for e in evs]
+
+
+# -- a. amazonia run --events jsonl ------------------------------------------------------------
+
+def test_run_streams_ordered_valid_events_and_exits_zero(native):
+    native.mock.replies.extend([call("inspect_status", scope="overview"), "The overview is fine."])
+    code, evs, err = native.turn("e2e-run", "How is it going?")
+    assert code == 0 and err == ""
+    for event in evs:
+        events.validate(event)
+    seqs = [e["seq"] for e in evs]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs) and {e["session"] for e in evs} == {"e2e-run"}
+    order = kinds(evs)
+    assert order[0] == "turn_started" and order[-1] == "turn_finished"
+    # model_waiting -> tool_started -> tool_finished -> assistant_text -> turn_finished
+    at = [order.index(k) for k in ("model_waiting", "tool_started", "tool_finished", "assistant_text", "turn_finished")]
+    assert at == sorted(at) and len(set(at)) == 5
+    started = next(e for e in evs if e["type"] == "tool_started")
+    finished = next(e for e in evs if e["type"] == "tool_finished")
+    assert started["name"].endswith("inspect_status") and started["arguments"] == {"scope": "overview"}
+    assert finished["ok"] is True and finished["excerpt"]
+    assert evs[-1]["text"] == "The overview is fine." and evs[-1]["stop"] == "end_turn"
+    assert len(native.mock.requests) == 2
+
+
+def test_run_refuses_an_unknown_tool_without_dispatching_it(native):
+    native.mock.replies.extend([call("no_such_tool", x=1), "recovered"])
+    code, evs, err = native.turn("e2e-bad", "go")
+    assert code == 0
+    assert "tool_started" not in kinds(evs)  # Egin refuses the name itself: no Home capability ran
+    answer = [m["content"] for m in native.mock.requests[-1]["messages"] if m.get("role") == "tool"]
+    assert len(answer) == 1 and "not authorized" in answer[0]
+    assert evs[-1]["text"] == "recovered"
+
+
+# -- b. a spent step budget continues across slices --------------------------------------------
+
+STEPS = 34  # one slice is 30 model steps; the 31st needs a continuation
+
+
+def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
+    native.mock.replies.extend([call("inspect_status", scope="overview")] * STEPS + ["Finished after the budget."])
+    code, evs, err = native.turn("e2e-slices", "Keep checking", "--continue", "3", "--hours", "1")
+    assert code == 0, err
+    for event in evs:
+        events.validate(event)
+    assert [e["reason"] for e in evs if e["type"] == "slice_ended"][-1] == "done"
+    # The spent first slice is reported as slice_ended(budget) or, before R40 wave 4, as a budget stop.
+    assert any(e.get("reason") == "budget" or e.get("stop") == "budget" for e in evs)
+    assert evs[-1]["type"] == "turn_finished" and evs[-1]["text"] == "Finished after the budget."
+    assert evs[-1]["stop"] == "end_turn"
+    assert kinds(evs).count("tool_finished") == STEPS
+    assert ac.slice_usage(native.store, "e2e-slices") == 1
+    # inspect_status overview, called by the model in a next turn, reports the slices in its ledger.
+    native.mock.replies.extend([call("inspect_status", scope="overview"), "Seen."])
+    code, evs, err = native.turn("e2e-slices", "What is the state?")
+    assert code == 0, err
+    results = [m["content"] for m in native.mock.requests[-1]["messages"] if m.get("role") == "tool"]
+    overview = json.loads(results[-1])
+    assert overview["ledger"]["slices"] == 1
+    assert overview["continuation"] is None or overview["continuation"]["route_allows"] is True
+
+
+def test_a_spent_budget_without_limits_exits_three_and_keeps_the_checkpoint(native):
+    native.mock.replies.extend([call("inspect_status", scope="overview")] * 31)
+    code, evs, err = native.turn("e2e-spent", "Keep checking")
+    assert code == 3 and "checkpoint preserved" in err
+    assert evs[-1]["type"] == "turn_finished" and evs[-1]["stop"] == "budget"
+    assert [s["status"] for s in native.store.items("egin_sessions")] == ["running"]
+
+
+def test_autonomy_continue_sets_the_default_limits_the_run_then_uses(native):
+    code, out, err = native.run("autonomy", "continue", "--state", str(native.state), "--slices", "2",
+                                "--hours", "1", "--all-sessions")
+    assert code == 0, err
+    native.mock.replies.extend([call("inspect_status", scope="overview")] * STEPS + ["Done with defaults."])
+    code, evs, err = native.turn("e2e-default", "Keep checking")
+    assert code == 0, err
+    assert evs[-1]["text"] == "Done with defaults." and ac.slice_usage(native.store, "e2e-default") == 1
+
+
+# -- c. amazonia acp ---------------------------------------------------------------------------
+
+@pytest.fixture
+def acp(native):
+    process = AcpProcess(native)
+    yield process
+    process.close()
+
+
+def texts(updates):
+    return [u["content"]["text"] for u in updates if u["sessionUpdate"] == "agent_message_chunk"]
+
+
+def test_acp_prompt_streams_message_and_tool_calls_then_ends_the_turn(native, acp):
+    native.mock.replies.extend([call("inspect_status", scope="overview"), "ACP says all is well."])
+    sid = acp.session()
+    reply = acp.prompt(sid, "How is it going?")
+    assert reply["result"] == {"stopReason": "end_turn"}
+    updates = acp.updates()
+    names = [u["sessionUpdate"] for u in updates]
+    assert names.index("tool_call") < names.index("tool_call_update")
+    start = next(u for u in updates if u["sessionUpdate"] == "tool_call")
+    assert start["status"] == "in_progress" and start["kind"] == "read" and start["rawInput"] == {"scope": "overview"}
+    done = next(u for u in updates if u["sessionUpdate"] == "tool_call_update")
+    assert done["toolCallId"] == start["toolCallId"] and done["status"] == "completed"
+    assert "ACP says all is well." in texts(updates) and not acp.requests()
+
+
+def register_prompt(tmp_path):
+    repo = tmp_path / "repo-cedar"
+    repo.mkdir()
+    for argv in (["init"], ["-c", "user.name=fx", "-c", "user.email=fx@example.invalid",
+                            "commit", "--allow-empty", "-m", "fixture"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    return repo
+
+
+def test_acp_non_floor_proposal_asks_the_client_and_allow_executes_it(native, acp, tmp_path):
+    repo = register_prompt(tmp_path)
+    native.mock.replies.extend([
+        call("propose", action="register_project", parameters={"project": "cedar", "directory": str(repo)}),
+        "I proposed it.", "The project is registered."])
+    sid = acp.session()
+    answers = []
+
+    def allow(message):
+        answers.append(message)
+        option = next(o for o in message["params"]["options"] if o["kind"] == "allow_once")
+        return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
+
+    reply = acp.prompt(sid, "Please register project cedar", answer=allow)
+    assert reply["result"] == {"stopReason": "end_turn"}, acp.errors
+    assert len(answers) == 1 and answers[0]["method"] == "session/request_permission"
+    pending = native.store.items("proposals")
+    record = next(r for r in pending if r["action"] == "register_project")
+    assert record["status"] == "completed" and record["fingerprint"][:12] in json.dumps(answers[0])
+    assert record["approved_via"] == "client"
+    assert "The project is registered." in texts(acp.updates())
+    assert native.store.get("projects", "cedar") or "cedar" in json.dumps(native.store.items("projects"))
+
+
+def test_acp_rejecting_a_client_proposal_leaves_it_unexecuted(native, acp, tmp_path):
+    repo = register_prompt(tmp_path)
+    native.mock.replies.extend([
+        call("propose", action="register_project", parameters={"project": "cedar", "directory": str(repo)}),
+        "I proposed it."])
+    sid = acp.session()
+
+    def reject(message):
+        option = next(o for o in message["params"]["options"] if o["kind"] == "reject_once")
+        return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
+
+    assert acp.prompt(sid, "Please register project cedar", answer=reject)["result"]["stopReason"] == "end_turn"
+    record = next(r for r in native.store.items("proposals") if r["action"] == "register_project")
+    assert record["status"] == "rejected"
+
+
+def test_acp_floor_proposal_waits_for_the_terminal_and_never_asks_the_client(native, acp):
+    instinct = {"operation": "record", "project": "", "role": "all", "name": "prefer-short-answers",
+                "expected_revision": "", "trigger": "A user asks for a status summary",
+                "action": "Answer in at most five lines", "source": "feedback", "evidence": []}
+    native.mock.replies.extend([call("propose", action="learn_instinct", parameters=instinct), "Proposed."])
+    sid = acp.session()
+    reply = acp.prompt(sid, "Remember this as an instinct: keep status summaries short")
+    assert reply["result"] == {"stopReason": "end_turn"}, acp.errors
+    assert not acp.requests()
+    notes = [t for t in texts(acp.updates()) if "terminal approval" in t]
+    record = next(r for r in native.store.items("proposals") if r["action"] == "learn_instinct")
+    assert record["status"] == "pending" and f"amazonia approve {record['id']}" in notes[0]
+    assert record["fingerprint"][:12] in notes[0]
+
+
+# -- d. a small context: tier 1, capsule compaction, recall of an archived result --------------
+
+SESSION = "e2e-context"
+BLOB = 3_000
+
+
+@pytest.fixture
+def context_agent(native, home, monkeypatch):  # noqa: F811
+    """An in-process EginSession on the real binary and the loopback provider, with a tool of big results."""
+    settings, env = runtime.model_settings(MODEL)
+    settings["base_url"] = native.mock.url + "/v1"
+    monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))
+    home.store.put("runtime", "context_limits", {MODEL: {"tokens": 20480}})
+
+    def blob(n: int) -> str:
+        """Return one large fixture log."""
+        return f"BLOB-{n} " + "log line " * (BLOB // 9)
+
+    actions = Actions(home)
+    tools = [*create_tools(home, actions, SESSION), blob]
+    with open_interactive(home.store, SESSION, MODEL) as egin_id:
+        yield home, egin_id, runtime.EginSession(home.store, egin_id, MODEL, "Use the tool.", tools,
+                                                 local_session=True)
+
+
+def test_small_context_clears_compacts_and_recalls_an_archived_result(native, context_agent):
+    home, egin_id, agent = context_agent
+    # Single results first: old ones age out (tier 1). Then wide steps overfill the window (capsule).
+    calls = [call("blob", n=n) for n in range(14)]
+    calls += [[call("blob", n=100 + 4 * n + k) for k in range(4)] for n in range(5)]
+    native.mock.replies.extend([*calls, "Finished reading."])
+    bus_events = []
+    bus = EventBus(SESSION, bus_events.append)
+    reply = agent.turn("Read every blob", timeout=120, max_steps=30, progress=Observer(bus))
+    assert reply["text"] == "Finished reading."
+    for event in bus_events:
+        events.validate(event)
+    state = home.store.get("egin_sessions", egin_id)
+    usage = state["context_usage"]
+    assert usage["tier1_clears"] >= 1 and usage["compactions"] >= 1 and state["archives"]
+    assert "compacted" in kinds(bus_events)
+    # The newest request to the model never exceeded the budget.
+    assert max(len(json.dumps(r["messages"])) for r in native.mock.requests) <= usage["input_budget_bytes"] * 2
+    # Recall through the real capability: the stub of a cleared result names history:<12 hex>.
+    stub = next(m["content"] for r in native.mock.requests[::-1] for m in r["messages"]
+                if m.get("role") == "tool" and m["content"].startswith("[archived "))
+    short = re.fullmatch(r"\[archived ([0-9a-f]{12}); read_context notes history:\1\].*", stub, re.S)[1]
+    native.mock.replies.extend([call("read_context", scope="notes", query="history:" + short), "Recalled."])
+    reply = agent.turn("Recall the archived result", timeout=60, max_steps=4, progress=lambda *a, **k: None)
+    assert reply["text"] == "Recalled."
+    recalled = [m["content"] for m in native.mock.requests[-1]["messages"] if m.get("role") == "tool"][-1]
+    assert "BLOB-" in recalled and "log line" in recalled
