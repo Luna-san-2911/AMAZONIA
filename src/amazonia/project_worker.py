@@ -26,8 +26,11 @@ from .worker_models import approved_default
 from .worker_continuation import before_worktree, carried, first_run, session_key, still_continuing
 from .acceptance import requirements, scoped_protection
 from .worker_recovery import confirmed_check, worker_turn
+from .worker_sandbox import refuse_exploration, sandbox_note
 from .budgets import coding_budget
+from . import change_summary
 from .coding_checks import independent_check, matches_failure, require_current, snapshot, test_round
+from .entire_capture import capture_turn
 from .task_runtime import advance, next_step, task_state
 
 
@@ -172,27 +175,11 @@ def _reproduce(store, work, evidence, budget, cursor, deadline, prompt):
     return prompt
 
 
-def _capture(store, project, work, evidence, response):
-    trace = evidence / ("turn-" + uuid4().hex + ".json")
-    write_json(trace, {"events": response["turn_events"], "stats": response["stats"]})
-    from .entire_capture import emit_turn
-    capture = "disabled"
-    try:
-        receipt = emit_turn(store, project, work, work["id"])
-        capture = ("disabled" if receipt["status"] == "off" else receipt["status"])
-    except (Blocked, OSError):
-        # Entire is optional evidence, never reason to replay work.
-        capture = "needs_reconciliation"
-        store.put("entire_capture_warnings", work["id"],
-                  {"status": capture})
-    return {"summary": response["text"][-12000:], "trace": str(trace), "capture": capture}
-
-
 def _complete(store, work, cursor, receipt, started):
     root = Path(work["path"])
-    result = {"worktree": work, "summary": cursor["summary"],
+    # What changed comes ahead of the model-written summary it may contradict.
+    result = {"worktree": work, **change_summary.report(store, work, cursor), "summary": cursor["summary"],
               "trace": cursor["trace"], "status": git(root, "status", "--short"),
-              "diff_stat": git(root, "diff", "HEAD", "--stat"),
               "preflight": receipt,
               "verification_status": "checks_passed" if receipt else "checks_not_configured",
               "scientifically_validated": False,
@@ -226,7 +213,7 @@ def _repair_prompt(store, work, cursor, budget, receipt, index):
 
 
 def _execute(store, work, evidence, selection, write, budget, protected, cursor, endpoint, prompt, started,
-             recovered=None):
+             recovered=None, resume=False):
     root = Path(work["path"])
     deadline = started + min(budget.timeout, cursor["expires"] - time.time())
     baseline = cursor["baseline"]
@@ -250,12 +237,13 @@ def _execute(store, work, evidence, selection, write, budget, protected, cursor,
             advance(cursor["task"], "acting")
             cursor["index"] = index
             cursor["coding_deadline"] = time.monotonic() + turn_timeout
+            agent.extend_until = time.time() + coding
             try:
                 response = worker_turn(store, work["id"], cursor, agent, prompt, turn_timeout,
-                                       checkpoint_key=session_key(work, cursor))
+                                       checkpoint_key=session_key(work, cursor), renew=resume)
             finally:
                 agent.diagnostic.close()
-            cursor.update(_capture(store, work.get("project", cursor["project"]), work, evidence, response))
+            cursor.update(capture_turn(store, work.get("project", cursor["project"]), work, evidence, response))
             if not budget.tests:
                 return _complete(store, work, cursor, None, started)
             advance(cursor["task"], "verifying")
@@ -303,11 +291,11 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
     regressions, outputs = requirements(write, tests, regression_paths, output_checks)
     selection = approved_default(store.root, model or None)
     verified_binary(store)
-    if tests and not test_runtime_available(store):
-        raise Blocked("Approved tests need an isolated runtime; configure sandbox before execution")
     endpoint = exploration_endpoint(store) if exploration else None
     if exploration and not endpoint:
-        raise Blocked("Exploratory commands need the verified local Docker sandbox; run amazonia setup sandbox")
+        refuse_exploration(_resume)
+    if tests and not test_runtime_available(store):
+        raise Blocked("Approved tests need an isolated runtime; configure sandbox before execution")
     started = time.monotonic()
     fields = [project, task_id, objective, write, selection, timeout, tests, preflight_timeout, repairs]
     if paths:
@@ -370,10 +358,15 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
                 cursor["expires"] = min(cursor["expires"], _candidate.deadline)
                 if not prior and git(root, "status", "--porcelain"):
                     raise Blocked("Unexpected changes before candidate execution")
+            if _resume and cursor["status"] == "model_turn":  # owner /resume: one bounded slice
+                cursor["expires"] = time.time() + timeout
+            elif not prior:
+                change_summary.begin(store, work, cursor, objective, tests)
             store.put("worker_runs", work["id"], cursor)
             try:
                 return _execute(store, work, evidence, selection, write, budget, protected,
-                                cursor, endpoint, objective, started, recovered)
+                                cursor, endpoint, objective + sandbox_note(store, budget, write),
+                                started, recovered, _resume)
             except (Blocked, OSError, ValueError, TypeError):
                 record = store.get("worker_runs", work["id"])
                 if record["status"] == "model_turn":

@@ -33,7 +33,7 @@ def recover_local_step(owner, state, resume_slice):
 
 
 def resume_budget(owner, state, *, timeout, max_steps, renew_exhausted, resume_slice):
-    """Bound a resumed running turn: a slice or an explicit Home renewal."""
+    """Bound a resumed running turn: a slice, or one owner renewal (Home chat or worker /resume)."""
     if state["status"] != "running":
         raise Blocked("No checkpointed Egin turn to resume")
     if resume_slice:
@@ -44,7 +44,7 @@ def resume_budget(owner, state, *, timeout, max_steps, renew_exhausted, resume_s
             remaining, expires = max_steps, now + timeout
         state.update(remaining=min(remaining, max_steps), expires=min(expires, now + timeout))
         owner.store.put("egin_sessions", owner.session, state)
-    elif owner.home_chat and renew_exhausted and (
+    elif renew_exhausted and (owner.home_chat or getattr(owner, "worker_turn_id", None)) and (
             state["remaining"] == 0 or state["expires"] - time.time() < 1):
         state.update(remaining=max_steps, expires=time.time() + timeout)
         owner.store.put("egin_sessions", owner.session, state)

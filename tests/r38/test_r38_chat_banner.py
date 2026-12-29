@@ -98,10 +98,14 @@ def test_supervised_banner_explains_workspace_autonomy(home, capsys, monkeypatch
 
 
 def test_autonomy_banner_shows_limits_approval_and_paid_route_cost(home, capsys, monkeypatch):
+    from amazonia import chat_banner
     _docker(monkeypatch)
+    # F3.4: with a recorded image the engine is probed; mocked, this fixture forbids processes.
+    monkeypatch.setattr(chat_banner, "engine_state", lambda: "engine reachable")
     autonomy.set_workspace(home.store, True)
     home.store.put("runtime", "test_image", {"id": "sha256:" + "a" * 64, "smoke_passed": True})
     shown = _show(home, capsys)
+    assert "engine reachable" in _block(shown, "Sandbox")
     mode = _block(shown, "Mode")
     assert "Workspace autonomy ON" in mode and "amazonia autonomy revoke" in mode
     assert "Offline Docker sandbox: 32 experiments x 120 s and 6 repairs per approved coding task" in mode

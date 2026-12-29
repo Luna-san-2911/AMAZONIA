@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Literal
+import warnings
 
-from .egin_bridge import replay_safe_read
+from .egin_bridge import model_text, replay_safe_read
+from .line_endings import keep_endings, lf, replace_excerpt
 from .process import clean_environment, run
 from .storage import Blocked, atomic_bytes, canonical, checksum
 from .tool_errors import ToolError
@@ -23,12 +25,14 @@ def tool_call(config, tool, args):
         return "\n".join(str(p.relative_to(root).as_posix()) for p in entries(root))[:40000]
     if tool == "read_code":
         path = workspace_path(root, args["path"])
-        return _read_source(path, MAX_FILE).replace("\r\n", "\n").replace("\r", "\n")
+        return lf(_read_source(path, MAX_FILE))
     if tool == "write_code":
         if config["write"] is not True:
             raise Blocked("This task is read-only")
         path = workspace_path(root, args["path"], create=True)
         content = args["content"]
+        if isinstance(content, str) and path.is_file() and path.stat().st_size <= MAX_FILE:
+            content = keep_endings(content, path.read_bytes().decode("utf-8", errors="replace"))
         if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_FILE or "\0" in content:
             raise Blocked("Write requires bounded UTF-8 text")
         if path.is_dir():
@@ -46,6 +50,31 @@ def _read_source(path, maximum):
     if len(content) > maximum or b"\0" in content:
         raise Blocked("Expected bounded UTF-8 source text")
     return content.decode("utf-8")
+
+
+def _file_text(text):
+    return text or "(empty file)"
+
+
+def _range_text(result):
+    """One JSON line of metadata, then the selected source with LF line endings."""
+    meta = {key: value for key, value in result.items() if key != "text"}
+    return canonical(meta).decode("utf-8") + "\n" + result["text"]
+
+
+def _syntax_note(path, content):
+    """Name the syntax error of a saved Python file. Compiles only; the code never runs."""
+    if not path.endswith(".py"):
+        return ""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(content.removeprefix("\ufeff"), path, "exec", dont_inherit=True)
+    except SyntaxError as exc:
+        return f"\nSaved, but Python cannot parse it. SyntaxError at line {exc.lineno}: {exc.msg}. Fix it."
+    except (ValueError, RecursionError, MemoryError) as exc:
+        return f"\nSaved, but Python could not check its syntax ({type(exc).__name__})."
+    return ""
 
 
 def _scope_paths(root, scope):
@@ -69,6 +98,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
         return tool_call(config, "list_code", {})
 
     @replay_safe_read
+    @model_text(_file_text)
     def read_code(path: str) -> str:
         """Read a bounded UTF-8 file at a relative worktree path."""
         return tool_call(config, "read_code", {"path": path})
@@ -90,13 +120,14 @@ def worker_tools(root, writable, *, protected=None, journal=None):
         return {"paths": page, "next_offset": end if end < len(paths) else None}
 
     @replay_safe_read
+    @model_text(_range_text)
     def read_code_range(path: str, start_line: int = 1, limit: int = 100) -> dict:
         """Read up to 200 numbered UTF-8 lines. Returns a continuation and source digest."""
         if type(start_line) is not int:
             raise ValueError("Line number must be an integer")
         _page_args(start_line - 1, limit, 200)
         text = _read_source(workspace_path(root, path), MAX_INSPECT_FILE)
-        lines = text.splitlines(keepends=True)
+        lines = lf(text).splitlines(keepends=True)
         page = []
         size = 0
         for line in lines[start_line - 1:start_line - 1 + limit]:
@@ -213,26 +244,28 @@ def _edit_tools(root, config, protected, journal):
     def write_code(path: str, content: str) -> str:
         """Atomically save UTF-8 code within the approved worktree."""
         allow_edit(path)
+        return _save(path, content)
+
+    def _save(path, content, expected=None):
         if edits:
             if not isinstance(content, str):
                 raise Blocked("Write requires bounded UTF-8 text")
-            return "Saved " + path + " " + edits.save(path, content)
-        return tool_call(config, "write_code", {"path": path, "content": content})
+            saved = "Saved " + path + " " + edits.save(path, content, expected)
+        else:
+            saved = tool_call(config, "write_code", {"path": path, "content": content})
+        return saved + _syntax_note(path, content)
 
     def edit_code(path: str, old: str, new: str) -> str:
         """Atomically replace one exact, unique text excerpt in an existing file."""
         allow_edit(path)
         text = _read_source(workspace_path(root, path), MAX_FILE)
-        matches = text.count(old) if old else 0
+        matches, edited = replace_excerpt(text, old, new)
         if matches != 1:
             raise ToolError("EDIT_TARGET_AMBIGUOUS" if matches else "EDIT_TARGET_MISSING",
                             "Edit target must match exactly once; read the relevant range again",
                             retryable=True, matches=matches, suggested_tools=("search_code", "read_code_range"))
-        if edits:
-            from hashlib import sha256
-            expected = sha256(text.encode("utf8")).hexdigest()
-            return "Saved " + path + " " + edits.save(path, text.replace(old, new, 1), expected)
-        return write_code(path, text.replace(old, new, 1))
+        from hashlib import sha256
+        return _save(path, edited, sha256(text.encode("utf8")).hexdigest())
 
     def move_code(path: str, destination: str) -> str:
         """Move one allowed file to a new relative path without overwriting another file."""

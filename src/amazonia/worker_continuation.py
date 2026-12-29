@@ -49,7 +49,8 @@ EXCERPT = 200
 _SCOPED = re.compile(r"chat-(.+)-[0-9a-f]{24}")
 RECONCILE = ("Reconcile it in the terminal: /resume <proposal ID> in chat continues it if it is resumable "
              "(`amazonia sessions` lists the chats and their proposals); otherwise it cannot be resumed, so "
-             "inspect the worktree and use a new task_id")
+             "inspect the worktree and use a new task_id. `amazonia code-task accept|abandon <proposal ID>` "
+             "settles a stuck run")
 TESTS_CHANGED = "test inputs changed since base"
 
 
@@ -61,6 +62,13 @@ def _refused(message, **details):
     (outcomes.assess copies it into the receipt and resume_rules.code_checkpoint reads it)."""
     return ToolError("OPERATION_BLOCKED", message, retryable=False,
                      suggested_tools=("action_history", "inspect_status"), refusal=REFUSAL, **details)
+
+
+def _refuse_abandoned(prior, key):
+    """The owner abandoned this run (worker_settle): nothing continues or repeats it."""
+    if isinstance(prior, dict) and (prior.get("settlement") or {}).get("decision") == "abandon":
+        raise _refused(f"The owner abandoned run {prior.get('run', 0)} on worktree {key}; the worktree is "
+                       "kept. Use a new task_id", run=prior.get("run", 0), worktree=key, run_status="abandoned")
 
 
 def run_parameters(rec, fresh):
@@ -92,6 +100,7 @@ def before_worktree(store, project, task_id, contract, objective, candidate, res
         with reads():
             key = worktree_key(project, task_id)
             prior = store.get("worker_runs", key)
+            _refuse_abandoned(prior, key)
             if not prior or prior.get("contract") == contract:
                 return fields
             work = store.get("worktrees", key)
@@ -190,6 +199,7 @@ def preflight(store, p):
         return
     key = worktree_key(p["project"], p["task_id"])
     prior = store.get("worker_runs", key)
+    _refuse_abandoned(prior, key)
     if not isinstance(prior, dict) or not prior.get("intent_sha256"):
         return
     if prior["intent_sha256"] == intent:

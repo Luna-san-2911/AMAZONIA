@@ -2,9 +2,10 @@
 
 Terminal output only. Nothing here reaches the model, its prompt, tool specs or Egin
 settings. The banner reads the local store and the shipped agent settings, with the
-context ceiling a checkpoint pinned (route_context): it never contacts a Remote, a
-provider or Docker, and reads no credential. A section whose source fails shows as
-unavailable, so the banner never stops chat from starting.
+context ceiling a checkpoint pinned (route_context): it never contacts a Remote or a
+provider, and reads no credential. At chat start, once a test image is recorded, it asks the
+local Docker engine for its version (worker_sandbox.engine_state, short timeout).
+A section whose source fails shows as unavailable, so the banner never stops chat from starting.
 Values read from the store are reduced to one printable line before display, and
 every row fits in 100 characters.
 """
@@ -25,10 +26,12 @@ from .covered_routes import cloud_offload, endpoint_host, free_route
 from .project_authorization import ACTIVE
 from .providers import CLOUD_URL, NAVIGATOR_URL, parse_model
 from .readable_outputs import when
+from .remote_config import is_remote
 from .resume_rules import checkpoint_turn, ssh_unfinished as _unfinished_ssh
 from .route_context import session_ceiling, with_ceiling
 from .skill_assets import AGENT
 from .storage import Blocked, ident
+from .worker_sandbox import engine_state
 
 NAMES = {"ollama-local": "Ollama (local)", "ollama-cloud": "Ollama Cloud",
          "openai": "OpenAI", "anthropic": "Anthropic"}
@@ -75,13 +78,18 @@ def mode(store, model) -> list[str]:
             + ("; model calls on a paid route still cost" if paid else "")]
 
 
-def sandbox(store) -> list[str]:
-    """Recorded sandbox readiness only; Docker itself is never probed here."""
+def sandbox(store, probe=False) -> list[str]:
+    """Recorded sandbox readiness. probe (chat start) also asks whether the engine answers."""
     image = store.get("runtime", "test_image", {})
-    parts = (["test image verified at setup"] if isinstance(image, dict) and image.get("smoke_passed")
+    verified = isinstance(image, dict) and bool(image.get("smoke_passed"))
+    parts = (["test image verified at setup"] if verified
              else ["no verified test image: amazonia setup sandbox" + _state(store)])
-    parts.append("Docker on PATH (engine not probed)" if shutil.which("docker")
-                 else "Docker not found on PATH")
+    if not shutil.which("docker"):
+        parts.append("Docker not found on PATH")
+    elif probe and verified and not is_remote(store):  # never Docker on a cluster Remote
+        parts.append(engine_state())
+    else:
+        parts.append("Docker on PATH (engine not probed)")
     if os.environ.get("AMAZONIA_TEST_SANDBOX"):
         parts.append("operator test wrapper configured")
     return ["  |  ".join(parts)]
@@ -262,7 +270,7 @@ def lines(store, *, model, session, egin_session=None):
     for label, texts in (
             ("Model", _section(route, model) if model else None),
             ("Mode", _section(mode, store, model)),
-            ("Sandbox", _section(sandbox, store)),
+            ("Sandbox", _section(sandbox, store, probe=True)),
             ("Context", _section(context, store, model=model, session=session, egin_session=egin_session)),
             ("Turn", _section(turn, store, session=session, egin_session=egin_session,
                               ssh_unfinished=bool(ssh_alias))),

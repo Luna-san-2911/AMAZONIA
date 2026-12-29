@@ -97,8 +97,9 @@ def _no_open_code_task(store, p):
         if same:
             raise PreconditionFailed(f"code_task proposal {other.get('id')} on worktree {work} is "
                                      f"{other['status']}. Finish it in the terminal first: /resume {other.get('id')} "
-                                     "in chat (`amazonia sessions` lists the chats and their proposals), or use a "
-                                     "new task_id")
+                                     "in chat (`amazonia sessions` lists the chats and their proposals), settle it with "
+                                     f"`amazonia code-task accept|abandon {other.get('id')}`, "
+                                     "or use a new task_id")
 
 
 WORKTREE_UNAVAILABLE = "The recorded worktree directory is unavailable; inspect the worktree record"

@@ -70,6 +70,13 @@ about each optional step and skips it when you press Enter. It never starts Dock
 cluster without your yes, and grants autonomy only when you type the word `autonomy`. It ends with
 a summary table of every step and the next command to run. Run it again at any time.
 
+**Stuck coding runs.** A coding worker that spends its turn budget keeps its worktree. In chat,
+`/resume <proposal ID>` gives it one more bounded slice (up to the step budget and the approved
+timeout). Or settle it from a terminal: `amazonia code-task accept <proposal ID>` takes the
+worktree as it is (recorded as unverified; the same task ID continues from it), and
+`amazonia code-task abandon <proposal ID>` marks the run failed and keeps the worktree. Both ask
+y/N; chat and the model cannot do either.
+
 **Modes.** Chats start *supervised*: side effects are proposals you approve. *Workspace autonomy*
 lets an approved coding task experiment in the free offline Docker sandbox without asking (paid
 model calls still cost). `/mode inspect` lets read-only local inspection of registered project
