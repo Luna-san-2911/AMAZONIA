@@ -6,6 +6,7 @@ from typing import Literal
 import warnings
 
 from .egin_bridge import model_text, replay_safe_read
+from .line_endings import keep_endings, lf, replace_excerpt
 from .process import clean_environment, run
 from .storage import Blocked, atomic_bytes, canonical, checksum
 from .tool_errors import ToolError
@@ -24,7 +25,7 @@ def tool_call(config, tool, args):
         return "\n".join(str(p.relative_to(root).as_posix()) for p in entries(root))[:40000]
     if tool == "read_code":
         path = workspace_path(root, args["path"])
-        return _read_source(path, MAX_FILE).replace("\r\n", "\n").replace("\r", "\n")
+        return lf(_read_source(path, MAX_FILE))
     if tool == "write_code":
         if config["write"] is not True:
             raise Blocked("This task is read-only")
@@ -34,6 +35,10 @@ def tool_call(config, tool, args):
             raise Blocked("Write requires bounded UTF-8 text")
         if path.is_dir():
             raise Blocked("Cannot replace a directory")
+        if path.is_file() and path.stat().st_size <= MAX_FILE:
+            content = keep_endings(content, path.read_bytes().decode("utf-8", errors="replace"))
+            if len(content.encode("utf-8")) > MAX_FILE:
+                raise Blocked("Write requires bounded UTF-8 text")
         # Do not mutate a hard-linked file; atomically replace only an ordinary path.
         atomic_bytes(path, content.encode("utf-8"))
         return "Saved " + args["path"]
@@ -54,7 +59,7 @@ def _file_text(text):
 
 
 def _range_text(result):
-    """One JSON line of metadata, then the selected source exactly as in the file."""
+    """One JSON line of metadata, then the selected source with LF line endings."""
     meta = {key: value for key, value in result.items() if key != "text"}
     return canonical(meta).decode("utf-8") + "\n" + result["text"]
 
@@ -124,7 +129,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
             raise ValueError("Line number must be an integer")
         _page_args(start_line - 1, limit, 200)
         text = _read_source(workspace_path(root, path), MAX_INSPECT_FILE)
-        lines = text.splitlines(keepends=True)
+        lines = lf(text).splitlines(keepends=True)
         page = []
         size = 0
         for line in lines[start_line - 1:start_line - 1 + limit]:
@@ -256,13 +261,13 @@ def _edit_tools(root, config, protected, journal):
         """Atomically replace one exact, unique text excerpt in an existing file."""
         allow_edit(path)
         text = _read_source(workspace_path(root, path), MAX_FILE)
-        matches = text.count(old) if old else 0
+        matches, edited = replace_excerpt(text, old, new)
         if matches != 1:
             raise ToolError("EDIT_TARGET_AMBIGUOUS" if matches else "EDIT_TARGET_MISSING",
                             "Edit target must match exactly once; read the relevant range again",
                             retryable=True, matches=matches, suggested_tools=("search_code", "read_code_range"))
         from hashlib import sha256
-        return _save(path, text.replace(old, new, 1), sha256(text.encode("utf8")).hexdigest())
+        return _save(path, edited, sha256(text.encode("utf8")).hexdigest())
 
     def move_code(path: str, destination: str) -> str:
         """Move one allowed file to a new relative path without overwriting another file."""

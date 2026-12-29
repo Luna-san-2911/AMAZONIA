@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+from .line_endings import keep_endings
 from .storage import Blocked, atomic_bytes, fsync_dir, ident, read_json, write_json
 from .workspace_paths import workspace_path
 from .tool_errors import ToolError
@@ -35,7 +36,7 @@ def _write(path, text, mode):
             path.chmod(mode)
 
 
-def _format(name, text, pretty):
+def _format(name, text, pretty, before):
     if text is None:
         return None
     if not isinstance(text, str) or "\0" in text or len(text.encode("utf8")) > 1_000_000:
@@ -46,6 +47,7 @@ def _format(name, text, pretty):
         value = json.loads(text)
         if pretty:
             text = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+    text = keep_endings(text, before)
     if len(text.encode("utf8")) > 1_000_000:
         raise Blocked("Formatted content exceeds the edit limit")
     return text
@@ -94,7 +96,7 @@ class EditJournal:
         self._restore(file, record)
         return {"status": "rolled_back", "change": change}
 
-    def apply(self, changes, *, pretty=False, syntax=True):
+    def apply(self, changes, *, pretty=False, syntax=True, keep=True):
         if not isinstance(changes, list) or not 1 <= len(changes) <= 32:
             raise ValueError("Provide 1 to 32 file changes")
         self.recover()
@@ -109,7 +111,7 @@ class EditJournal:
                 raise Blocked("Duplicate path or file changed. Inspect " + name + " again")
             seen.add(name.casefold())
             try:
-                text = _format(name if syntax else "", item["content"], pretty)
+                text = _format(name if syntax else "", item["content"], pretty, before if keep else None)
             except (SyntaxError, json.JSONDecodeError, RecursionError) as exc:
                 raise ToolError("INVALID_PATCH_SYNTAX", "Correct the source syntax before applying this batch.",
                                 retryable=True, suggested_tools=("read_code_range", "apply_patch"),
@@ -139,6 +141,8 @@ class EditJournal:
         return {"change": change, "files": {r["path"]: r["after"] for r in rows}}
 
     def save(self, path, content, expected=None):
+        """Whole-file content keeps the file's endings; with `expected`, the caller already did."""
+        keep = expected is None
         if expected is None:
             expected = _hash(_read(self._resolve(path)))
-        return self.apply([{"path": path, "sha256": expected, "content": content}], syntax=False)["change"]
+        return self.apply([{"path": path, "sha256": expected, "content": content}], syntax=False, keep=keep)["change"]

@@ -27,7 +27,7 @@ def test_ranges_search_and_guarded_edits(tmp_path):
                                                "after_line": found["next_after_line"]})
     assert [entry["path"] for entry in next_page["matches"]] == ["src/other.py"]
     lines = tools.invoke("read_code_range", {"path": "src/analysis.py", "start_line": 38_000, "limit": 1})
-    assert lines["text"] == "# synthetic fixture padding\r\n" and lines["next_line"] == 38_001
+    assert lines["text"] == "# synthetic fixture padding\n" and lines["next_line"] == 38_001
     small = src / "other.py"
     tools.invoke("edit_code", {"path": "src/other.py", "old": "threshold", "new": "revised_threshold"})
     assert small.read_text() == "revised_threshold\n"
