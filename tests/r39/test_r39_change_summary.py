@@ -142,3 +142,26 @@ def test_large_committed_file_does_not_lose_the_summary(home, repo, scripted):
     changes = change_summary.report(home.store, work, {"run": 9})["changes"]
     row = next(row for row in changes["files"] if row["path"] == "big.txt")
     assert row["status"] == "modified" and "not counted" in row["lines"]
+
+
+def test_large_files_are_sized_without_being_read(home, repo, scripted, monkeypatch):
+    first = run(home, "Alpha first step")
+    work = first["worktree"]
+    big = worker.Path(work["path"]) / "output.dat"
+    big.write_bytes(b"x" * (change_summary._FILE_BYTES + 1))
+    real = worker.Path.read_bytes
+
+    def guarded(path):
+        assert path.name != "output.dat", "a file over the cap was loaded"
+        return real(path)
+
+    monkeypatch.setattr(worker.Path, "read_bytes", guarded)
+    cursor = {"run": 1}
+    change_summary.begin(home.store, work, cursor, "Tidy up", [])
+    unchanged = change_summary.report(home.store, work, cursor)
+    assert [row["path"] for row in unchanged["changes"]["files"]] == []
+    assert "output.dat | binary, link or large" in unchanged["diff_stat"]
+    with big.open("ab") as handle:
+        handle.write(b"more")
+    [row] = change_summary.report(home.store, work, cursor)["changes"]["files"]
+    assert row["path"] == "output.dat" and "not counted" in row["lines"]

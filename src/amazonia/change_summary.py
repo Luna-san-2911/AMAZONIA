@@ -51,7 +51,7 @@ def _changed(root):
 
 
 def _state(data):
-    """None: absent. str: text with LF endings. dict: binary or too large, known by digest."""
+    """None: absent. str: text with LF endings. dict: binary (digest) or too large to load."""
     if data is None:
         return None
     if len(data) <= _FILE_BYTES and b"\0" not in data:
@@ -65,6 +65,9 @@ def _current(root, name):
         return {"link": os.readlink(path)}
     if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
         return None
+    info = path.stat()
+    if info.st_size > _FILE_BYTES:  # a research output can be gigabytes: never load it
+        return {"large": [info.st_size, info.st_mtime_ns]}
     return _state(path.read_bytes())
 
 
