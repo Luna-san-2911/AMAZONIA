@@ -1,0 +1,4 @@
+{"result": {"uids": ["111", "222"],
+ "111": {"uid": "111", "title": "Alpha forest carbon flux.", "pubdate": "2020 Mar", "fulljournalname": "Journal of Forests",
+   "authors": [{"name": "Silva A"}], "articleids": [{"idtype": "pubmed", "value": "111"}, {"idtype": "doi", "value": "10.1234/alpha"}, {"idtype": "pmc", "value": "PMC999"}]},
+ "222": {"uid": "222", "title": "Gamma methane emissions", "pubdate": "2019", "source": "Nature", "authors": [], "articleids": []}}}
