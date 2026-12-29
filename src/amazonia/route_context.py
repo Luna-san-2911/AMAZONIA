@@ -1,8 +1,8 @@
 """Per-route context ceilings, raised only from a context length the provider reported.
 
 The shipped `agent.toml` keeps 32,768 tokens for every route. A route listed in CEILINGS may
-use its larger ceiling once its own `/v1/models` reported a context length at least that
-large: `max_input_tokens` (LiteLLM gateways such as NaviGator) or `max_model_len` (vLLM); when
+use the reported context length, up to its CEILINGS entry, once its own `/v1/models` reported
+at least MIN_RAISE tokens: `max_input_tokens` (LiteLLM gateways such as NaviGator) or `max_model_len` (vLLM); when
 a row has both, the smaller counts. The model list is read only at setup or `amazonia
 model-check` (`refresh`), never during a turn: urllib's timeout applies to each socket
 operation, redirects are refused, and the credential goes only to the route's own base URL,
@@ -33,7 +33,8 @@ NAVIGATOR_NEMOTRON = "byok:chat-completions:" + NAVIGATOR_URL + "|nemotron-3-sup
 DEFAULT = 32768
 # Selection -> the context_limit and context_focus a new session may use once the reported
 # context length allows it.
-CEILINGS = {NAVIGATOR_NEMOTRON: 131072}
+CEILINGS = {NAVIGATOR_NEMOTRON: 262144}
+MIN_RAISE = 131072  # reported context length must be at least this to trigger a ceiling raise
 # A reported length outside this range is treated as no report.
 SANE = range(2048, (1 << 24) + 1)
 FIELDS = ("max_input_tokens", "max_model_len")
@@ -76,9 +77,10 @@ def observed(store, selection):
 def new_session_ceiling(store, selection):
     """The ceiling a checkpoint created now pins: raised only on a sufficient report."""
     ceiling = CEILINGS.get(selection)
-    if ceiling is None or (observed(store, selection) or 0) < ceiling:
+    observed_val = observed(store, selection) or 0
+    if ceiling is None or observed_val < MIN_RAISE:
         return DEFAULT
-    return ceiling
+    return min(ceiling, observed_val)
 
 
 def session_ceiling(store, selection, state):

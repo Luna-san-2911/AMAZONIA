@@ -2,11 +2,14 @@
 import json
 
 from .context_compaction import TRIGGER, compact, last_request, strip_reasoning
-from .route_context import cut_note
+from .route_context import DEFAULT, PIN, cut_note
 from .storage import Blocked, canonical, digest, ident
 
 _DEFAULT = 32768
 _FIELDS = ("user_inputs", "capsule_digest", "messages", "anchors", "observations", "archives", "context_usage")
+RATE_FLOOR = 1.75
+RATE_CAP = 4.0
+RATE_MARGIN = 0.9  # bytes per prompt token measured on this checkpoint, clamped; a raised ceiling budgets 1.75 (limits)
 
 
 def limits(store, selection, settings, specs):
@@ -28,6 +31,43 @@ def limits(store, selection, settings, specs):
     # budget without exceeding the limit minus the reply reserve. The budget is not in the binding.
     numerator, denominator = (7, 4) if ceiling > _DEFAULT else (3, 1)
     return limit, (limit - reserve) * numerator // denominator - len(canonical(specs)) - 1024
+
+
+def measured_rate(state):
+    """Return bytes per prompt token from the first assistant event after the probe, if available."""
+    probe = state.get('rate_probe')
+    if not isinstance(probe, dict):
+        return None
+    bytes_ = probe.get('bytes')
+    events = probe.get('events')
+    if not (isinstance(bytes_, int) and bytes_ > 0 and isinstance(events, int) and events >= 0):
+        return None
+    evts = state.get('events')
+    if not isinstance(evts, list):
+        return None
+    start_idx = events
+    for i in range(start_idx, len(evts)):
+        ev = evts[i]
+        if isinstance(ev, dict) and ev.get('type') == 'assistant':
+            usage = ev.get('usage')
+            if isinstance(usage, dict):
+                prompt = usage.get('prompt')
+                if isinstance(prompt, int) and prompt > 0:
+                    return bytes_ / prompt
+    return None
+
+
+def scaled_budget(state, budget):
+    """Return a raised-ceiling checkpoint budget rescaled by measured rate; budget not part of binding."""
+    pin_val = state.get(PIN, DEFAULT)
+    if not (isinstance(pin_val, int) and pin_val > DEFAULT):
+        return (budget, None)
+    rate = measured_rate(state)
+    if rate is None:
+        return (budget, None)
+    effective = min(max(rate * RATE_MARGIN, RATE_FLOOR), RATE_CAP)
+    new_budget = int(budget * effective / RATE_FLOOR)
+    return (new_budget, round(rate, 2))
 
 
 def switch_scope(store, session, state, project):
@@ -55,6 +95,7 @@ def prepare_step(store, session, state, window, instructions, observe=None):
     returns the messages it was given. The text stays in the `assistant` events.
     """
     limit, budget = window
+    budget, rate = scaled_budget(state, budget)
     pending = state.get("pending_message") or ""
     original = state["messages"]
     used, before = len(canonical(original)), len(original)
@@ -95,6 +136,9 @@ def prepare_step(store, session, state, window, instructions, observe=None):
                               # Pressure: near the budget, or exchanges of the last turn were dropped.
                               # Omitted observations are routine at the capsule's fill and do not count.
                               "pressure": size > budget * .85 or bool(removed)}
+    if rate is not None:
+        state['context_usage']['bytes_per_token'] = rate
+    state['rate_probe'] = {'bytes': size, 'events': len(state['events'])}
     payload = {k: state[k] for k in ("id", "messages", "stats")}
     # Full events remain in the durable transcript, including interrupted tool receipts.
     events = state["events"][state.get("scope_event_start", 0):][-32:]

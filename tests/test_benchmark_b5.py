@@ -888,8 +888,10 @@ def test_session_guard_binds_store_and_selection_by_name():
     assert seen == [("S", "route")]
 
 
-def test_context_check_uses_the_real_route_context(tmp_path):
+def test_context_check_uses_the_real_route_context(tmp_path, monkeypatch):
     from amazonia import route_context, storage
+    # B5 plans measure the phase-3 source, whose table capped NaviGator at 131072 (R39 raised it).
+    monkeypatch.setitem(route_context.CEILINGS, ROUTE, 131072)
     ctx = b3["ctx"]
     assert ctx.ROUTE == route_context.NAVIGATOR_NEMOTRON and ctx.applies(route_context)
     assert (route_context.PIN, route_context.OUTPUT_PIN) == tuple(ctx.EXPECTED)

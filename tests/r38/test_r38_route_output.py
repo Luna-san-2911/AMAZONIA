@@ -85,7 +85,7 @@ def test_a_new_navigator_session_pins_8192_whatever_the_record(tmp_path, keys, b
         _record(store, NAVIGATOR, record)
     seen = []
     _, state = _turn(store, NAVIGATOR, seen)
-    ceiling = 131072 if record == 262144 else 32768
+    ceiling = 262144 if record == 262144 else 32768  # R39: a new checkpoint pins the reported 262144
     assert state["output_limit"] == 8192 and state["context_ceiling"] == ceiling
     assert seen[-1]["max_tokens"] == 8192 and "reasoning_effort" not in seen[-1]
     settings = route_context.with_ceiling(model_settings(NAVIGATOR)[0], ceiling)
@@ -117,7 +117,7 @@ def test_a_p31_checkpoint_without_an_output_pin_keeps_its_binding(tmp_path, keys
     seen = []
     monkeypatch.setattr(route_context, "OUTPUT_LIMITS", {})
     _, state = _turn(store, NAVIGATOR, seen)
-    assert state["context_ceiling"] == 131072 and "output_limit" not in state
+    assert state["context_ceiling"] == 262144 and "output_limit" not in state
     binding = state["binding"]
     monkeypatch.setattr(route_context, "OUTPUT_LIMITS", {NAVIGATOR: 8192})
     reply, after = _turn(store, NAVIGATOR, seen, "again", completion=9000)
