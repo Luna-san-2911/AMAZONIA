@@ -5,6 +5,60 @@ from .chat_display import _banner, render
 from .chat_resume import _check_ssh, command as _resume
 from .verification import verification_status
 
+# `/continue N [HOURS]` limits for this chat process only: typed at the terminal, never stored.
+PROCESS_LIMITS = {}
+DEFAULT_HOURS = 1.0
+
+
+def active_limits(home, session):
+    """This process's /continue limits for the session, else the terminal-set default, else None."""
+    from .auto_continue import default_limits
+    return PROCESS_LIMITS.get(session) or default_limits(home.store, session)
+
+
+def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps_per_slice=None):
+    """Continue the exhausted turn slice by slice within `limits`; show one dim line per slice.
+
+    Returns the reply (also displayed) or None with the reason and the terminal command printed.
+    """
+    from . import auto_continue
+    from .chat_display import _display_turn
+    from .events import EventBus, TerminalSink
+    steps = steps_per_slice or auto_continue.STEPS_PER_SLICE
+    model = getattr(agent, "selection", None) or getattr(home, "active_model", None)
+    with terminal.activity("Continuing the turn") as progress:
+        bus = EventBus(session, TerminalSink(progress))
+        reply, reason, _ = auto_continue.continue_turn(
+            agent, limits, store=home.store, session=session, model=model, bus=bus,
+            steps_per_slice=steps,
+            announce=lambda k, n: terminal.line(f"Continuing (slice {k} of {n})...", style="dim"))
+    if reply is not None:
+        _display_turn(home, session, reply, None, actions, terminal)
+        return reply
+    note = auto_continue.stop_text(reason, home.store, model, limits, steps)
+    terminal.line(f"Continuation stopped ({reason}). {note}".strip(), style="yellow")
+    return None
+
+
+def _continue_command(user, home, session, agent, actions, terminal):
+    """`/continue N [HOURS]`: typed here, so trusted; the limits last for this process only."""
+    from .auto_continue import ContinuationLimits
+    from .tool_errors import ArgumentError
+    parts = user.split()[1:]
+    try:
+        if not 1 <= len(parts) <= 2:
+            raise ValueError
+        limits = ContinuationLimits(int(parts[0]), float(parts[1]) if len(parts) == 2 else DEFAULT_HOURS)
+    except ArgumentError as exc:
+        terminal.line(f"Refused: {exc}", style="yellow")
+        return
+    except ValueError:
+        terminal.line("Use /continue N [HOURS], for example /continue 5 2 (N slices, at most HOURS hours).",
+                      style="yellow")
+        return
+    PROCESS_LIMITS[session] = limits
+    continue_exhausted(home, session, agent, actions, terminal, limits)
+
 
 def _command(user, home, session, egin_session, terminal, actions, agent):
     """Handle trusted local commands before considering model input."""
@@ -14,6 +68,8 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("/resume-turn                  Alias: resume the model turn directly")
         terminal.line("/resume-code <id>             Alias: /resume <id> for an approved coding task")
         terminal.line("/resume-investigation <id>    Alias: /resume <id> for an approved investigation")
+        terminal.line("/continue N [HOURS]           Continue the unfinished turn now for up to N slices "
+                      "(this chat only)")
         terminal.line("/status                       Show model route, mode, context, approvals and cluster owners")
         terminal.line("/mode                         Show supervised mode or workspace autonomy")
         terminal.line("/mode autonomy                Turn on workspace autonomy (type autonomy to confirm)")
@@ -32,6 +88,9 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("approve <id> / reject <id>    Review or reject a proposal")
         terminal.line("yes                           Review the only pending proposal")
         terminal.line("exit                          Close chat")
+        return True
+    if user == "/continue" or user.startswith("/continue "):
+        _continue_command(user, home, session, agent, actions, terminal)
         return True
     if user == "/status":
         _banner(home, terminal, model=getattr(agent, "selection", None) or getattr(home, "active_model", None),

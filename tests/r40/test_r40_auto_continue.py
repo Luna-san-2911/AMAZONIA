@@ -118,7 +118,7 @@ def test_the_route_is_rechecked_every_slice():
 def test_a_free_local_route_is_allowed_and_a_paid_one_without_a_declaration_names_the_command(tmp_path):
     store, limits = Store(tmp_path), ContinuationLimits(4, 2.5)
     assert allowed(store, FREE, limits)[0] is True
-    ok, reason = allowed(store, PAID, limits)
+    ok, reason = allowed(store, PAID, limits, steps_per_slice=1)
     assert not ok
     assert f"amazonia covered-route declare {PAID} --max-steps 4 --max-hours 3" in reason
 
@@ -126,12 +126,12 @@ def test_a_free_local_route_is_allowed_and_a_paid_one_without_a_declaration_name
 def test_a_paid_route_needs_a_declaration_whose_caps_cover_the_limits(tmp_path):
     store, limits = Store(tmp_path), ContinuationLimits(4, 2)
     covered_routes.declare(store, PAID, max_steps=3, max_hours=2)
-    ok, reason = allowed(store, PAID, limits)
+    ok, reason = allowed(store, PAID, limits, steps_per_slice=1)
     assert not ok and "below these continuation limits" in reason and "--max-steps 4" in reason
     covered_routes.declare(store, PAID, max_steps=4, max_hours=2)
-    assert allowed(store, PAID, limits)[0] is True
+    assert allowed(store, PAID, limits, steps_per_slice=1)[0] is True
     covered_routes.revoke(store, PAID)
-    assert allowed(store, PAID, limits)[0] is False
+    assert allowed(store, PAID, limits, steps_per_slice=1)[0] is False
 
 
 def test_a_cloud_tag_on_the_local_daemon_is_not_free(tmp_path):

@@ -25,13 +25,15 @@ import json
 import queue
 import sys
 import threading
+import time
 import uuid
 from collections import deque
 from contextlib import ExitStack
 
 from . import __version__
+from .auto_continue import status as continuation_status
 from .chat_engine import ChatEngine, needs_terminal
-from .events import WARNING_TEXT, EventBus
+from .events import WARNING_TEXT, EventBus, turn_warnings
 from .storage import Blocked
 
 PROTOCOL_VERSION = 1
@@ -229,6 +231,7 @@ class AcpServer:
             raise RpcError(INTERNAL, str(exc)) from None
         actions = Actions(self.home)
         self.home.active_model = self.model
+        self.home.continuation_status = continuation_status
         agent = self.make_agent(self.home, egin_session, self.model, sid, actions)
         self.sessions[sid] = AcpSession(sid, stack, ChatEngine(self.home, agent, actions, sid), actions, agent)
         return {"sessionId": sid}
@@ -253,11 +256,17 @@ class AcpServer:
         from .headless import _settle
         sess.streamed, sess.open_calls = set(), {}
         bus = EventBus(sess.id, lambda event: self._render(sess, event))
-        stop = "end_turn"
+        stop, started = "end_turn", time.time()
         try:
-            outcome = sess.engine.run_turn(text, bus)
-            _settle(self.home, sess.id, outcome, sys.stderr)
-            stop = self._approvals(sess, bus, outcome.proposals)
+            try:
+                outcome = sess.engine.run_turn(text, bus)
+            except TurnBudgetExhausted as exc:
+                outcome = self._continue(sess, bus, exc, started)
+            if outcome is None:
+                stop = "max_turn_requests"
+            else:
+                _settle(self.home, sess.id, outcome, sys.stderr)
+                stop = self._approvals(sess, bus, outcome.proposals)
         except TurnBudgetExhausted as exc:
             self.message(sess, f"AMAZONIA: {exc}")
             stop = "max_turn_requests"
@@ -266,6 +275,49 @@ class AcpServer:
         if sess.cancel.is_set():
             return "cancelled"
         return stop
+
+    def _continue(self, sess, bus, exc, started):
+        """Continue a spent turn within the terminal-set default limits; None when it stays unfinished.
+
+        Session ids here are random, so the owner sets the limits with `amazonia autonomy continue
+        --all-sessions`. `session/cancel` stops the loop between slices.
+        """
+        from . import auto_continue as ac
+        from .chat_engine import TurnOutcome
+        limits = ac.default_limits(self.home.store, sess.id)
+        if limits is None:
+            self.message(sess, f"AMAZONIA: {exc}. " + self._commands(None))
+            return None
+        ok, why = ac.allowed(self.home.store, self.model, limits)
+        if not ok:
+            self.message(sess, f"AMAZONIA: {exc}. {why}")
+            return None
+        reply, reason, _ = ac.continue_turn(sess.agent, limits, store=self.home.store, session=sess.id,
+                                            model=self.model, bus=bus, should_stop=sess.cancel.is_set)
+        if reply is None:
+            if reason == "pending_proposal":
+                outcome = TurnOutcome({"text": "", "turn_events": []})
+                outcome.proposals = sess.engine.new_proposals(started)
+                return outcome
+            if reason != "cancelled":
+                self.message(sess, f"AMAZONIA: continuation stopped ({reason}). "
+                             + ac.stop_text(reason, self.home.store, self.model, limits)
+                             + " " + self._commands(limits))
+            return None
+        outcome = TurnOutcome(reply)
+        outcome.proposals = sess.engine.new_proposals(started)
+        bus.emit("turn_finished", text=reply.get("text", ""), stop=outcome.stop, warnings=turn_warnings(reply))
+        return outcome
+
+    def _commands(self, limits):
+        """The exact terminal commands that let this route continue by itself."""
+        from . import auto_continue as ac
+        limits = limits or ac.ContinuationLimits(5, 2)
+        text = (f"To continue automatically, run in a terminal: amazonia autonomy continue --slices "
+                f"{limits.slices} --hours {limits.hours:g} --all-sessions")
+        if not ac.covered_routes.free_route(self.model):
+            text += ". This route is paid, so also run: " + ac.declare_command(self.model, limits)
+        return text
 
     def message(self, sess, text):
         self.update(sess, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})

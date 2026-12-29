@@ -8,7 +8,10 @@ Exit codes: 0 done, 3 turn budget spent (checkpoint kept), 4 waiting for approva
 """
 from __future__ import annotations
 
+import time
+
 from .actions import Actions
+from .auto_continue import status as continuation_status
 from .chat_engine import ChatEngine
 from .core_tools import create_tools
 from .events import WARNING_TEXT, EventBus, JsonlSink, turn_warnings
@@ -41,8 +44,12 @@ def _settle(home, session, outcome, err):
             print(f"AMAZONIA: {name} receipt pending reconciliation.", file=err)
 
 
-def run_turn(home, *, model, session, prompt, out, err):
-    """Run one user turn and return the process exit code."""
+def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, continue_hours=None):
+    """Run one user turn and return the process exit code.
+
+    `continue_slices` (with `continue_hours`) lets a spent budget go on by itself; the default is
+    the terminal-set limits of `amazonia autonomy continue`, else none. Exit codes are unchanged.
+    """
     from .egin_runtime import EginSession, TurnBudgetExhausted, model_settings, verified_binary
     from .session_registry import open_interactive
     ident(session)
@@ -54,21 +61,25 @@ def run_turn(home, *, model, session, prompt, out, err):
     with open_interactive(home.store, session, model) as egin_session:
         actions = Actions(home)
         home.active_model = model
+        home.continuation_status = continuation_status
         agent = EginSession(home.store, egin_session, model, "",
                             create_tools(home, actions, session), local_session=True)
         engine = ChatEngine(home, agent, actions, session)
         bus = EventBus(session, JsonlSink(out))
+        started = time.time()
         try:
             outcome = engine.run_turn(prompt, bus)
         except TurnBudgetExhausted as exc:
-            print(f"AMAZONIA: {exc}", file=err)
-            return BUDGET
+            outcome = _continued(engine, home, agent, session, model, bus, exc, err,
+                                 continue_slices, continue_hours, started)
         except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
             print(f"AMAZONIA: {exc}", file=err)
             return FAILED
         except Exception as exc:  # noqa: BLE001 - keep the checkpoint; never retry an effect
             print(f"AMAZONIA: {type(exc).__name__}: {str(exc)[:1000]}", file=err)
             return FAILED
+        if isinstance(outcome, int):
+            return outcome
         _settle(home, session, outcome, err)
         for code in turn_warnings(outcome.reply):
             print(f"AMAZONIA: note: {WARNING_TEXT[code]}", file=err)
@@ -77,3 +88,31 @@ def run_turn(home, *, model, session, prompt, out, err):
                   "terminal (amazonia chat --session " + session + ").", file=err)
             return WAITING
         return DONE
+
+
+def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours, started):
+    """Continue a spent turn: a TurnOutcome when it finished, else the exit code to return."""
+    from .auto_continue import ContinuationLimits, allowed, continue_turn, default_limits, stop_text
+    from .chat_engine import TurnOutcome
+    limits = default_limits(home.store, session)
+    if slices is not None:
+        limits = ContinuationLimits(slices, hours if hours is not None else (limits.hours if limits else 1.0))
+    if limits is None:
+        print(f"AMAZONIA: {exc}", file=err)
+        return BUDGET
+    ok, why = allowed(home.store, model, limits)
+    if not ok:
+        print(f"AMAZONIA: {exc}. {why}", file=err)
+        return BUDGET
+    reply, reason, _ = continue_turn(agent, limits, store=home.store, session=session, model=model, bus=bus)
+    if reply is None:
+        print(f"AMAZONIA: continuation stopped ({reason}). " + stop_text(reason, home.store, model, limits),
+              file=err)
+        return {"blocked": FAILED, "pending_proposal": WAITING}.get(reason, BUDGET)
+    outcome = TurnOutcome(reply)
+    try:
+        outcome.proposals = engine.new_proposals(started)
+    except (Blocked, OSError, ValueError, TypeError):
+        pass
+    bus.emit("turn_finished", text=reply.get("text", ""), stop=outcome.stop, warnings=turn_warnings(reply))
+    return outcome

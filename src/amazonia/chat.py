@@ -2,17 +2,19 @@
 from __future__ import annotations
 import sys
 from .actions import Actions
+from .auto_continue import status as continuation_status
 from .chat_approvals import _review_input
 from .chat_display import _acknowledge_behavior, _banner, _display_turn
 from .chat_engine import ChatEngine, prepare_prompt
 from .chat_steering import _hub_inbox, _steering_review
 from .chat_terminal import ChatTerminal
 from .core_tools import create_tools
+from .egin_runtime import TurnBudgetExhausted
 from .events import EventBus, TerminalSink
 from .storage import Blocked, ident
 from .verification import verification_status
 # Re-exported: these moved by responsibility; existing imports keep working.
-from .chat_commands import _command  # noqa: F401  (tests/test_r5.py imports it here)
+from .chat_commands import _command, active_limits, continue_exhausted  # noqa: F401  (tests/test_r5.py imports it here)
 
 
 def chat(home, *, model, session, plain=False):
@@ -39,6 +41,21 @@ def _prepare_prompt(home, agent, session, user):
     return prepare_prompt(home, agent, session, user, verification=verification_status)
 
 
+def _budget_spent(home, session, agent, actions, terminal, exc):
+    """A turn spent its budget: continue by itself within the terminal-set limits, else say how."""
+    from .auto_continue import allowed
+    limits = active_limits(home, session)
+    note = ""
+    if limits is not None:
+        model = getattr(agent, "selection", None) or home.active_model
+        ok, why = allowed(home.store, model, limits)
+        if ok:
+            continue_exhausted(home, session, agent, actions, terminal, limits)
+            return
+        note = " " + why
+    terminal.line(f"AMAZONIA: {exc}; or type /continue N [HOURS] to let it go on by itself.{note}", style="yellow")
+
+
 def _chat_owned(home, *, model, session, egin_session, terminal):
     ident(session)
     if not model:
@@ -51,6 +68,7 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     verified_binary(home.store)
     actions = Actions(home)
     home.active_model = model
+    home.continuation_status = continuation_status
     agent = EginSession(home.store, egin_session, model, "",
                         create_tools(home, actions, session), local_session=True,
                         review_steering=_steering_review(home.store, session, terminal))
@@ -83,6 +101,8 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
             reply, memory_receipt, learning_receipt = outcome.reply, outcome.memory_receipt, outcome.learning_receipt
             _acknowledge_behavior(home, session, learning_receipt)
             _display_turn(home, session, reply, memory_receipt, actions, terminal)
+        except TurnBudgetExhausted as exc:
+            _budget_spent(home, session, agent, actions, terminal, exc)
         except (EOFError, KeyboardInterrupt):
             terminal.line("Chat interrupted.")
             return 130
