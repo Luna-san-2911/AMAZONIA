@@ -326,6 +326,20 @@ class Actions:
             self.store.put("proposals", key, rec)
         return self._finish(rec, fresh=True)
 
+    def claim_follow_up(self, key, session, surface):
+        """Mark that `surface` runs the model's follow-up turn for this executed proposal.
+
+        True for the one caller that sets the marker (under the approvals transaction, before its
+        turn runs); False when another process or surface already did. Not a body field, so the
+        fingerprint is unchanged."""
+        with self.store.transaction("approvals", wait=10):
+            rec = self.get(key, session)
+            if rec.get("followed_up_by"):
+                return False
+            rec["followed_up_by"], rec["followed_up_at"] = surface, time.time()
+            self.store.put("proposals", key, rec)
+        return True
+
     def resume_code(self, key, session):
         """Resume only a committed pre-test boundary or recover a lost result."""
         rec = self.get(key, session)

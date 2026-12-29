@@ -366,7 +366,9 @@ def test_cancelled_permission_leaves_it_pending_and_the_turn_cancelled(make_clie
 
 
 def test_floor_and_never_auto_proposals_never_ask_and_cannot_be_approved(make_client, agents, home, tmp_path, monkeypatch):
+    monkeypatch.setenv("AMAZONIA_ACP_APPROVAL_WAIT", "0.3")
     client = make_client()
+    client.server.approval_poll = 0.05
     sid = client.new_session()
     actions = Actions(home)
     # remember is NEVER_AUTO; register_project is made a floor action for the second case.

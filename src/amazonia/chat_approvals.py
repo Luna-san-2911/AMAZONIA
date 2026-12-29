@@ -131,7 +131,24 @@ def _execute(rec, selection, session, actions, terminal, via="terminal"):
 
 
 def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal):
+    if not actions.claim_follow_up(rec["id"], session, "terminal"):
+        return  # another process already runs this proposal's follow-up
     with terminal.activity("Preparing the action follow-up") as progress:
         outcome, learning_receipt = ChatEngine(home, agent, actions, session).follow_up_turn(rec, follow_up, progress)
     _acknowledge_behavior(home, session, learning_receipt)
     _display_turn(home, session, outcome, None, actions, terminal)
+
+
+def _pick_up(engine, home, session, actions, terminal):
+    """Run the follow-up of approvals made with `amazonia approve` since the last look, once each."""
+    from .events import EventBus, TerminalSink
+    if not engine.pickable():
+        return
+    with terminal.activity("Picking up an approval from the terminal") as progress:
+        outcomes = engine.pick_up(EventBus(session, TerminalSink(progress)), surface="terminal")
+    for outcome in outcomes:
+        terminal.line(f"Picked up approval {outcome.id} from the terminal", style="dim")
+        if outcome.error:
+            terminal.line("AMAZONIA: " + outcome.error, style="yellow")
+        elif outcome.reply is not None:
+            _display_turn(home, session, outcome.reply, None, actions, terminal)
