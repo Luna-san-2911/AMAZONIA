@@ -4,11 +4,12 @@ Synthetic checkpoints only; no model or Egin process. Message shapes follow test
 """
 import copy
 import json
+import re
 
 import pytest
 
 from amazonia.actions import Actions
-from amazonia.context_compaction import CAPSULE, STUB
+from amazonia.context_compaction import CAPSULE, OLD_STUB, SHORT, STUB, TIER3_WIDTHS, _stub
 from amazonia.context_window import prepare_step, recall
 from amazonia.core_tools import create_tools
 from amazonia.egin_bridge import Capabilities
@@ -50,6 +51,13 @@ def tool_texts(rows):
     return [r["content"] for r in rows if r.get("role") == "tool"]
 
 
+def short_key(row):
+    match = re.fullmatch(r"\[archived ([0-9a-f]{12}); read_context notes history:([0-9a-f]{12})\](?:\n.*)?",
+                         row["content"], re.S)
+    assert match and match[1] == match[2]
+    return match[1]
+
+
 def stubbed(rows):
     return [r for r in rows if r.get("role") == "tool" and r["content"].startswith(STUB)]
 
@@ -68,10 +76,11 @@ def test_tier1_clears_only_old_results_and_recall_returns_the_original(tmp_path)
     assert rows[-8:] == before[-8:]
     cleared = stubbed(rows)
     assert len(cleared) == seen["tier1_clears"] and len(rows) == len(before)
-    assert all(r["content"].startswith(STUB) and r["content"].endswith(" to recall]") for r in cleared)
-    # Recall pages the archive that holds the full results.
-    key = cleared[0]["content"][len(STUB):-len(" to recall]")]
-    assert key in state["archives"]
+    assert all(r["content"].startswith(STUB) and r["content"].endswith("]") and len(r["content"]) < 80
+               for r in cleared)
+    # Recall pages the archive that holds the full results, by the short reference in the stub.
+    key = short_key(cleared[0])
+    assert len(key) == SHORT and any(k.startswith(key) for k in state["archives"])
     original = before[3]["content"]
     store.put("egin_sessions", "fixture", state)
     pages, token = "", key
@@ -133,23 +142,86 @@ def test_capsule_carries_the_ledger_before_the_observations(tmp_path):
     assert len(canonical(ledger)) <= MAX_BYTES
 
 
-def test_tier3_stubs_oversized_latest_results_instead_of_blocking(tmp_path):
-    """Eight parallel results whose cut excerpts alone no longer fit: R39 raised Blocked here."""
-    store, budget = Store(tmp_path), 2_740  # TODO(r40/compaction-fix): tier 3 saves only ~6 B per stub today
+TIER3_BUDGET = 2_500  # 8 parallel huge results: R40-before-this-fix raised Blocked below 2_800 bytes
+
+
+def tier3_state():
     huge = ["HUGE-RESULT-%d " % n + "payload " * 2_000 for n in range(8)]
     state = new_state()
     state["messages"] += [{"role": "assistant", "content": "", "tool_calls": [{
         "id": f"big{n}", "type": "function", "function": {"name": "amazonia__inspect_status", "arguments": "{}"}}
         for n in range(8)]}] + [{"role": "tool", "tool_call_id": f"big{n}", "content": huge[n]} for n in range(8)]
-    rows = prepare_step(store, "fixture", state, (32768, budget), "fixture")["messages"]
-    assert len(canonical(rows)) <= budget
+    return state, huge
+
+
+def test_tier3_stubs_every_result_of_the_latest_exchange_instead_of_blocking(tmp_path):
+    """At 2_500 bytes the cut excerpts of eight results alone do not fit; the pre-fix tier 3 still blocked."""
+    store, (state, huge) = Store(tmp_path), tier3_state()
+    rows = prepare_step(store, "fixture", state, (32768, TIER3_BUDGET), "fixture")["messages"]
+    assert len(canonical(rows)) <= TIER3_BUDGET
     results = [r for r in rows if r.get("role") == "tool"]
     assert len(results) == 8 and all(r["content"].startswith(STUB) for r in results)
-    key = results[0]["content"][len(STUB):].split(" ", 1)[0]
-    assert key in state["archives"]
+    # The last step leaves the bare stub: no excerpt after the reference.
+    assert all("\n" not in r["content"] for r in results)
+    assert [r["tool_call_id"] for r in results] == [f"big{n}" for n in range(8)]
     store.put("egin_sessions", "fixture", state)
-    assert "HUGE-RESULT-0 " in recall(store, "fixture", "", key)["text"]
+    prefix, pages, page = short_key(results[0]), "", 0
+    while page is not None:
+        got = recall(store, "fixture", "", f"{prefix}:{page}")
+        pages, page = pages + got["text"], got["next_page"]
+    assert all(f"HUGE-RESULT-{n} " in pages for n in range(8))
+    assert len({short_key(row) for row in results}) == 1  # one archive holds the whole exchange
     assert any(r.get("content") == REQUEST for r in rows)
+
+
+def test_tier3_widths_strictly_decrease_and_stay_below_the_fit_latest_excerpt():
+    text = "x" * 5_000
+    assert list(TIER3_WIDTHS) == sorted(set(TIER3_WIDTHS), reverse=True) and TIER3_WIDTHS[-1] == 0
+    sizes = [len(_stub("a" * 64, text, width)) for width in TIER3_WIDTHS]
+    assert all(a > b for a, b in zip(sizes, sizes[1:]))
+    assert sizes[-1] == len(_stub("a" * 64)) < 80
+    assert TIER3_WIDTHS[0] < 200  # _fit_latest never gives a result less than 200 characters
+
+
+def test_a_stub_is_far_smaller_than_the_full_key_stub_it_replaces():
+    old = f"{OLD_STUB}{'a' * 64} to recall]"
+    assert len(_stub("a" * 64)) < len(old) - 50
+
+
+def put_archive(store, state, text):
+    row = {"session": "fixture", "project": "", "messages": [SYSTEM, {"role": "user", "content": text}]}
+    key = digest(row)
+    store.put("context_archives", key, row)
+    state.setdefault("archives", []).append(key)
+    return key
+
+
+def test_recall_accepts_a_unique_prefix_pages_and_still_accepts_the_full_key(tmp_path):
+    store, state = Store(tmp_path), new_state()
+    key = put_archive(store, state, "word " * 2_000)
+    other = put_archive(store, state, "other " * 10)
+    store.put("egin_sessions", "fixture", state)
+    first = recall(store, "fixture", "", f"{key[:12]}:0")
+    assert first["archive"] == key and first["next_page"] == 1
+    assert recall(store, "fixture", "", f"{key[:20]}:1")["text"] != first["text"]
+    assert recall(store, "fixture", "", key)["text"] == first["text"]  # an old full-key stub still resolves
+    assert recall(store, "fixture", "", other[:12])["archive"] == other
+
+
+def test_recall_refuses_ambiguous_unknown_and_malformed_prefixes(tmp_path):
+    store, state = Store(tmp_path), new_state()
+    state["archives"] = ["ab" + "0" * 62, "ab" + "1" * 62, "cd" + "2" * 62]
+    store.put("egin_sessions", "fixture", state)
+    with pytest.raises(Blocked):
+        recall(store, "fixture", "", "ab" * 6)  # 12 hex digits matching nothing
+    with pytest.raises(Blocked):
+        recall(store, "fixture", "", "abcdef")  # shorter than 12
+    with pytest.raises(Blocked):
+        recall(store, "fixture", "", "zz" * 6)  # not hex
+    state["archives"] = ["ab" + "0" * 62, "ab" + "0" * 30 + "1" * 32]
+    store.put("egin_sessions", "fixture", state)
+    with pytest.raises(Blocked, match="several"):
+        recall(store, "fixture", "", "ab" + "0" * 10)
 
 
 def test_tier3_still_blocks_when_even_the_request_cannot_fit(tmp_path):

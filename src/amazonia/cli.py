@@ -107,13 +107,16 @@ def parse():
     continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     continuation.add_argument("--steps", required=True, type=int)
     continuation.add_argument("--seconds", required=True, type=int)
-    autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy")
-    autonomy.add_argument("operation", choices=["show", "grant", "revoke"])
+    autonomy = sub.add_parser("autonomy", help="Show, grant or revoke offline workspace autonomy, class grants and continuation limits")
+    autonomy.add_argument("operation", choices=["show", "grant", "revoke", "continue"])
     autonomy.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     autonomy.add_argument("--class", dest="classes", help="Effect classes to grant or revoke, e.g. read,local-write")
     autonomy.add_argument("--session", help="The one AMAZONIA chat session a grant applies to")
     autonomy.add_argument("--all-sessions", action="store_true", help="Grant for every chat session")
     autonomy.add_argument("--days", type=int, default=30, help="Grant lifetime in days (1-90, default 30)")
+    autonomy.add_argument("--slices", type=int, help="continue: most automatic continuation slices (1-50)")
+    autonomy.add_argument("--hours", type=float, help="continue: most hours of automatic continuation (0.1-24)")
+    autonomy.add_argument("--revoke", action="store_true", help="continue: remove the default limits")
     covered = sub.add_parser("covered-route", help="Show, declare or revoke a paid route for unattended queue slices")
     covered.add_argument("operation", choices=["show", "declare", "revoke"])
     covered.add_argument("model", nargs="?", default="", help="Model selection, e.g. ollama-cloud:gemma4:31b, or an ID from show")
@@ -202,6 +205,8 @@ def main():
         if args.command == "autonomy":
             from . import autonomy as workspace, class_grants
             store = Store(args.state)
+            if args.operation == "continue":
+                return workspace.continue_cli(args, store)
             if args.operation != "show" and not args.classes:
                 workspace.set_workspace(store, args.operation == "grant")
             return class_grants.cli(args, store)

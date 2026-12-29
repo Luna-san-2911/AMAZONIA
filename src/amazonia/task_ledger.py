@@ -8,6 +8,7 @@ from .step_log import error_code
 from .storage import canonical, digest
 
 MAX_BYTES = 2048
+USAGE = "continuation_usage"  # written by auto_continue: {"slices": n} per session
 _REQUEST_CHARS, _PLAN_CHARS = 300, 400
 # Progressively tighter shapes: (requests kept, chars each, list items kept, chars each, plan chars).
 _STAGES = ((8, _REQUEST_CHARS, 8, 120, _PLAN_CHARS), (5, 200, 6, 80, 300), (3, 120, 4, 60, 160),
@@ -105,12 +106,18 @@ def _build(parts, stage):
 def ledger(state, store=None, session=None, *, requests=None):
     """Return the task ledger of a checkpoint; `requests` overrides the anchored user requests.
 
-    `store` and `session` are accepted so callers can pass what compaction has; the ledger is a pure
-    function of the checkpoint and reads neither.
+    The ledger is a pure function of the checkpoint, except `slices`: without a count in the
+    checkpoint it is the continuation slices recorded for `session` in `store` (auto_continue).
     """
     state = _dict(state)
     task = _dict(state.get("task"))
     slices = state.get("slices", task.get("slices"))
+    if slices is None and store is not None and session:
+        try:
+            used = (store.get(USAGE, session) or {}).get("slices")
+        except Exception:  # noqa: BLE001 - the ledger never raises
+            used = None
+        slices = used if type(used) is int and used > 0 else None
     usage = {k: v for k, v in _dict(state.get("context_usage")).items()
              if isinstance(v, (int, float, bool)) or v is None}
     parts = {"requests": _requests(state, requests),

@@ -39,7 +39,14 @@ EGIN_NOTES = re.compile("|".join([re.escape(text) for text in _OPENINGS] + [
 # Tier 1 (R40 P3): above TIER1 of the budget, tool results older than the last KEEP exchanges of the
 # current chain become stubs; it runs only when that frees FREE of the budget, so it cannot thrash.
 TIER1, KEEP, FREE = .70, 4, .20
-STUB = "[tool output archived; read_context notes history:"
+# Tier 3 excerpt widths, strictly decreasing and below the 200-character floor of _fit_latest's shares,
+# so every step saves bytes; the last (0) leaves the bare stub of each result of the latest exchange.
+TIER3_WIDTHS = (160, 60, 0)
+# A stub names its archive by the first SHORT hex digits of the key; `recall` resolves the prefix. The
+# stubs of earlier checkpoints carry the full key and an older opening, which still count as stubs.
+SHORT = 12
+STUB = "[archived "
+OLD_STUB = "[tool output archived; read_context notes history:"
 _SIGNAL = re.compile(r"(?i)\b(fail(?:ed|ures?)?|errors?|blocked|passed|verified|sha256|warnings?|exit_code"
                      r"|proposals?|fingerprints?|approvals?)\b")
 
@@ -187,7 +194,7 @@ def _remember(messages, state, notes):
                 anchors.remove(text)
             anchors.append(text)
         elif role in {"assistant", "tool"} and text and digest(text) != state.get("capsule_digest") \
-                and not text.startswith(STUB):
+                and not is_stub(text):
             source = names.get(message.get("tool_call_id"), role)
             item = source + " " + excerpt(text, 650)
             if item in evidence:
@@ -253,9 +260,14 @@ def _fit_latest(assemble, kept, latest, request, raw, budget):
     return size
 
 
-def _stub(key, text=None, width=400):
+def is_stub(text):
+    return isinstance(text, str) and text.startswith((STUB, OLD_STUB))
+
+
+def _stub(key, text=None, width=0):
     """The stand-in for an archived tool result; tier 3 adds a short excerpt of what it held."""
-    stub = f"{STUB}{key} to recall]"
+    short = key[:SHORT]
+    stub = f"{STUB}{short}; read_context notes history:{short}]"
     return stub if not text or not width else stub + "\n" + text[:width]
 
 
@@ -272,7 +284,7 @@ def clear_old_results(store, session, state, messages, available):
     units = _exchanges(chain, frozenset())
     old = [row for unit in units[:-KEEP] for row in unit]
     targets = {id(row) for row in old if row.get("role") == "tool" and isinstance(row.get("content"), str)
-               and len(row["content"]) > 400 and not row["content"].startswith(STUB)}
+               and len(row["content"]) > 400 and not is_stub(row["content"])}
     if not targets:
         return messages, 0
     archive = {"session": session, "project": state.get("context_project", ""), "messages": messages}
@@ -334,8 +346,8 @@ def compact(store, session, state, messages, budget, finished):
     _drop_oldest(assemble, kept, droppable, dropped, budget)
     raw = state.get("user_inputs", {}).get(digest(request[0]["content"])) if request else None
     size = _fit_latest(assemble, kept, latest, request, raw, budget)
-    for width in (400, 120, 0) if size > budget and latest is not None else ():
-        # Tier 3: archive the oversized latest results behind stubs that keep a short excerpt.
+    for width in TIER3_WIDTHS if size > budget and latest is not None else ():
+        # Tier 3: archive the oversized latest results behind short stubs that keep a shrinking excerpt, ending with none.
         kept[latest] = [{**row, "content": _stub(key, row["content"], width)}
                         if row.get("role") == "tool" and isinstance(row.get("content"), str) else row
                         for row in units[latest]]
