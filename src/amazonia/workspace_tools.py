@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Literal
+import warnings
 
-from .egin_bridge import replay_safe_read
+from .egin_bridge import model_text, replay_safe_read
 from .process import clean_environment, run
 from .storage import Blocked, atomic_bytes, canonical, checksum
 from .tool_errors import ToolError
@@ -48,6 +49,31 @@ def _read_source(path, maximum):
     return content.decode("utf-8")
 
 
+def _file_text(text):
+    return text or "(empty file)"
+
+
+def _range_text(result):
+    """One JSON line of metadata, then the selected source exactly as in the file."""
+    meta = {key: value for key, value in result.items() if key != "text"}
+    return canonical(meta).decode("utf-8") + "\n" + result["text"]
+
+
+def _syntax_note(path, content):
+    """Name the syntax error of a saved Python file. Compiles only; the code never runs."""
+    if not path.endswith(".py"):
+        return ""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(content.removeprefix("\ufeff"), path, "exec", dont_inherit=True)
+    except SyntaxError as exc:
+        return f"\nSaved, but Python cannot parse it. SyntaxError at line {exc.lineno}: {exc.msg}. Fix it."
+    except (ValueError, RecursionError, MemoryError) as exc:
+        return f"\nSaved, but Python could not check its syntax ({type(exc).__name__})."
+    return ""
+
+
 def _scope_paths(root, scope):
     base = workspace_path(root, scope)
     return list(entries(base)) if base.is_dir() else [base]
@@ -69,6 +95,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
         return tool_call(config, "list_code", {})
 
     @replay_safe_read
+    @model_text(_file_text)
     def read_code(path: str) -> str:
         """Read a bounded UTF-8 file at a relative worktree path."""
         return tool_call(config, "read_code", {"path": path})
@@ -90,6 +117,7 @@ def worker_tools(root, writable, *, protected=None, journal=None):
         return {"paths": page, "next_offset": end if end < len(paths) else None}
 
     @replay_safe_read
+    @model_text(_range_text)
     def read_code_range(path: str, start_line: int = 1, limit: int = 100) -> dict:
         """Read up to 200 numbered UTF-8 lines. Returns a continuation and source digest."""
         if type(start_line) is not int:
@@ -213,11 +241,16 @@ def _edit_tools(root, config, protected, journal):
     def write_code(path: str, content: str) -> str:
         """Atomically save UTF-8 code within the approved worktree."""
         allow_edit(path)
+        return _save(path, content)
+
+    def _save(path, content, expected=None):
         if edits:
             if not isinstance(content, str):
                 raise Blocked("Write requires bounded UTF-8 text")
-            return "Saved " + path + " " + edits.save(path, content)
-        return tool_call(config, "write_code", {"path": path, "content": content})
+            saved = "Saved " + path + " " + edits.save(path, content, expected)
+        else:
+            saved = tool_call(config, "write_code", {"path": path, "content": content})
+        return saved + _syntax_note(path, content)
 
     def edit_code(path: str, old: str, new: str) -> str:
         """Atomically replace one exact, unique text excerpt in an existing file."""
@@ -228,11 +261,8 @@ def _edit_tools(root, config, protected, journal):
             raise ToolError("EDIT_TARGET_AMBIGUOUS" if matches else "EDIT_TARGET_MISSING",
                             "Edit target must match exactly once; read the relevant range again",
                             retryable=True, matches=matches, suggested_tools=("search_code", "read_code_range"))
-        if edits:
-            from hashlib import sha256
-            expected = sha256(text.encode("utf8")).hexdigest()
-            return "Saved " + path + " " + edits.save(path, text.replace(old, new, 1), expected)
-        return write_code(path, text.replace(old, new, 1))
+        from hashlib import sha256
+        return _save(path, text.replace(old, new, 1), sha256(text.encode("utf8")).hexdigest())
 
     def move_code(path: str, destination: str) -> str:
         """Move one allowed file to a new relative path without overwriting another file."""

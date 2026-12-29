@@ -35,6 +35,17 @@ def invalid_argument(hook):
     return mark
 
 
+def model_text(render):
+    """Send `render(result)` to the model as it is, instead of the JSON encoding of the result.
+
+    For source text: a model copies JSON escapes of newlines and quotes into the files it writes.
+    """
+    def mark(callback):
+        callback.model_text = render
+        return callback
+    return mark
+
+
 def notify_progress(observer, phase, name=""):
     if observer is not None:
         try:
@@ -207,7 +218,9 @@ def rpc(capabilities, req):
             if not isinstance(params, dict):
                 raise ValueError("Invalid parameters")
             value = capabilities.invoke(params.get("name"), params.get("arguments", {}))
-            content = json.dumps(value, ensure_ascii=False, default=str, allow_nan=False)
+            render = getattr(capabilities.functions[params["name"]][0], "model_text", None)
+            content = (render(value) if render else
+                       json.dumps(value, ensure_ascii=False, default=str, allow_nan=False))
             if len(content.encode("utf-8")) > MAX_REPLY:
                 raise Blocked("Capability output too large; request a smaller scope")
             result = {"content": [{"type": "text", "text": content}], "isError": False}
