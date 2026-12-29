@@ -96,6 +96,12 @@ def parse():
     chat.add_argument("--vault", type=Path, default=None)
     chat.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
     chat.add_argument("--plain", action="store_true", help="Disable colors and live cursor updates")
+    run = sub.add_parser("run", help="Run one Home turn headless, events as JSON lines on stdout")
+    run.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
+    run.add_argument("--session", required=True, help="Home conversation ID (see amazonia sessions)")
+    run.add_argument("--model", default=os.environ.get("AMAZONIA_MODEL"))
+    run.add_argument("--events", choices=("jsonl",), default="jsonl")
+    run.add_argument("prompt", nargs="?", help="The user message, or - to read it from stdin")
     continuation = sub.add_parser("resume-turn", help="Continue a saved Home turn for one bounded slice")
     continuation.add_argument("session")
     continuation.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
@@ -266,7 +272,7 @@ def main():
             if args.check is not None:
                 return check_remote(args.state, args.check)
             return setup_remote(args.state, python=args.python)
-        if args.command in {"setup", "chat", "sandbox-check", "models", "use-model"}:
+        if args.command in {"setup", "chat", "run", "sandbox-check", "models", "use-model"}:
             from .onboarding import setup, load_home
             if args.command == "sandbox-check":
                 from .sandbox import inspect
@@ -303,6 +309,19 @@ def main():
                 from .onboarding import switch_model
                 return switch_model(args.state, args.model)
             args.model = load_home(args.state, args.model)
+        if args.command == "run":
+            from .chat import _tolerant_output
+            from .headless import read_prompt, run_turn
+            from .home import Home
+            from .installation import vault_path
+            prompt = read_prompt(args.prompt or "", sys.stdin)
+            _tolerant_output()
+            home = Home(args.state, vault_path(args.state))
+            try:
+                return run_turn(home, model=args.model, session=args.session, prompt=prompt,
+                                out=sys.stdout, err=sys.stderr)
+            finally:
+                home.ssh_sessions.close()
         if args.command == "chat":
             from .home import Home
             from .chat import chat

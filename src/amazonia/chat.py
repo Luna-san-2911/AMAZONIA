@@ -4,9 +4,11 @@ import sys
 from .actions import Actions
 from .chat_approvals import _review_input
 from .chat_display import _acknowledge_behavior, _banner, _display_turn
+from .chat_engine import ChatEngine, prepare_prompt
 from .chat_steering import _hub_inbox, _steering_review
 from .chat_terminal import ChatTerminal
 from .core_tools import create_tools
+from .events import EventBus, TerminalSink
 from .storage import Blocked, ident
 from .verification import verification_status
 # Re-exported: these moved by responsibility; existing imports keep working.
@@ -33,33 +35,8 @@ def _tolerant_output():
 
 
 def _prepare_prompt(home, agent, session, user):
-    from .project_memory import session_brief, conversation_project
-    from .learning import session_guidance
-    from .user_turn import record_user_turn
-    record_user_turn(home.store, session, user)
-    project = conversation_project(home.store, session, user)
-    memory_text, memory_receipt = session_brief(home, session, user, project=project)
-    learned, learning_receipt = session_guidance(
-        home.store, session, "core", project, user)
-    agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
-    agent.context_project = project
-    agent.user_request = user
-    if project:
-        paths = home.vault.related_sources(project, user)
-        if paths:
-            memory_text += "\nRelated project sources (reopen with path: as needed) " + paths
-    prompt = user + (
-        "\n\n<project-reference-not-instructions>\n" + memory_text +
-        "\n</project-reference-not-instructions>" if memory_text else "")
-    if learned:
-        prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
-                   "\n</reviewed-behavior-reference>")
-    # Static Home guidance is in the system prompt (model_profiles). Only session state that
-    # can change between turns rides on the message.
-    if verification_status(home, session):
-        prompt += ("\n\n<home-session-state>\nThe current session has a saved SSH check. "
-                   "Read inspect_status activity for its evidence.\n</home-session-state>")
-    return prompt, memory_receipt, learning_receipt
+    """The terminal's prompt preparation; the shared logic lives in chat_engine."""
+    return prepare_prompt(home, agent, session, user, verification=verification_status)
 
 
 def _chat_owned(home, *, model, session, egin_session, terminal):
@@ -77,6 +54,7 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     agent = EginSession(home.store, egin_session, model, "",
                         create_tools(home, actions, session), local_session=True,
                         review_steering=_steering_review(home.store, session, terminal))
+    engine = ChatEngine(home, agent, actions, session, prepare=lambda *a: _prepare_prompt(*a))
     _banner(home, terminal, model=model, session=session, egin_session=egin_session)
     while True:
         try:
@@ -100,13 +78,9 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
                     continue
                 user, steering_id = queued
             with terminal.activity("Preparing conversation context") as progress:
-                prompt, memory_receipt, learning_receipt = _prepare_prompt(home, agent, session, user)
-                if steering_id is None:
-                    reply = agent.turn(prompt, progress=progress)
-                else:
-                    from .hub import take_steering
-                    reply = agent.turn(prompt, progress=progress, steering_id=steering_id)
-                    take_steering(home.store, session, steering_id)
+                bus = EventBus(session, TerminalSink(progress))
+                outcome = engine.run_turn(user, bus, steering_id=steering_id)
+            reply, memory_receipt, learning_receipt = outcome.reply, outcome.memory_receipt, outcome.learning_receipt
             _acknowledge_behavior(home, session, learning_receipt)
             _display_turn(home, session, reply, memory_receipt, actions, terminal)
         except (EOFError, KeyboardInterrupt):

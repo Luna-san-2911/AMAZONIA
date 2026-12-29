@@ -13,6 +13,7 @@ import uuid
 
 from .context_window import prepare_step
 from .egin_bridge import bridge, notify_progress
+from .events import emit_event
 from .process import ProcessTimeout
 from .route_context import OUTPUT_PIN, cut_dispatches, output_cut
 from .step_log import clean_tool
@@ -81,6 +82,31 @@ def turn_metrics(state, recent, baseline_stats, model_calls):
     usage = state.get("context_usage", {})
     metrics.update({"context_" + k: v for k, v in usage.items() if type(v) in {float, int}})
     return metrics
+
+
+def emit_commit(progress, state, result, sent, previous_stats, compactions):
+    """Tell the event channel what a committed step added; it can never raise into the turn.
+
+    Returns the compaction count seen, so the caller reports a compaction once. Events are
+    display only: the step log stays content-free and is not touched here.
+    """
+    seen = compactions
+    if getattr(progress, "event", None) is None:
+        return seen
+    try:
+        for message in result["messages"][sent:]:
+            text = message.get("content") if isinstance(message, dict) and message.get("role") == "assistant" else None
+            if isinstance(text, str) and text.strip():
+                emit_event(progress, "assistant_text", text=text)
+        emit_event(progress, "step_committed", usage=_usage_deltas(previous_stats, state["stats"]))
+        usage = dict(state.get("context_usage") or {})
+        seen = usage.get("compactions", compactions)
+        if type(seen) is int and seen > compactions:
+            emit_event(progress, "compacted", compactions=seen)
+        emit_event(progress, "context", usage=usage)
+    except Exception:  # noqa: BLE001
+        pass
+    return seen if type(seen) is int else compactions
 
 
 class DispatchMarker:
@@ -172,6 +198,7 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
     """
     retried = False
     model_calls = 0
+    compactions = (state.get("context_usage") or {}).get("compactions", 0)
     while state["remaining"] > 0:
         left = int(state["expires"] - time.time())
         if left < 1:
@@ -230,8 +257,10 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
         # extends only up to `extend_until`, its approved walltime less the test reserve.
         bound = float("inf") if owner.home_chat else getattr(owner, "extend_until", 0)
         state["expires"] = max(state["expires"], min(state["expires"] + waited, bound))
+        previous_stats = state.get("stats", {})
         answer = _commit(owner, state, result, log, frozenset(caps.functions),
                          caps.dispatch_counts[1] - unsafe_before)
+        compactions = emit_commit(progress, state, result, len(payload["messages"]), previous_stats, compactions)
         if state["status"] == "running" and owner.local_session and owner.home_chat and owner.review_steering:
             owner._steer(state)
         if state["status"] == "done":
