@@ -133,7 +133,7 @@ def test_recorded_zero_argument_call_runs(rpc_call, tool, arguments, result):
 
 WORKER = [
     ("unknown-page_start", "read_prerequisite_report", {"page_start": "0", "task": "producer"}, "page_start"),
-    ("string-for-integer", "read_prerequisite_report", {"page": "0", "task": "producer"}, "page"),
+    ("string-for-integer", "read_prerequisite_report", {"page": "zero", "task": "producer"}, "page"),
     ("missing-required-task", "read_prerequisite_report", {}, "task"),
 ]
 
@@ -157,7 +157,7 @@ def test_fabricated_tool_name_is_explained(rpc_call):
 def test_repeated_schema_invalid_call_reaches_no_progress(rpc_call):
     caps = worker_caps()
     caps.task = task_state("fixture", constraints={}, criteria=["reply"])
-    codes = [rpc_call(caps, "read_prerequisite_report", {"page": "0", "task": "producer"})[1]["code"]
+    codes = [rpc_call(caps, "read_prerequisite_report", {"page": "zero", "task": "producer"})[1]["code"]
              for _ in range(3)]
     assert codes[2] == "NO_PROGRESS", codes
 
@@ -165,7 +165,7 @@ def test_repeated_schema_invalid_call_reaches_no_progress(rpc_call):
 def test_schema_invalid_calls_count_toward_the_cap(rpc_call):
     caps = worker_caps()
     for page in range(64):
-        assert rpc_call(caps, "read_prerequisite_report", {"page": str(page), "task": "producer"})[0]
+        assert rpc_call(caps, "read_prerequisite_report", {"page": f"p{page}", "task": "producer"})[0]
     failed, error = rpc_call(caps, "list_code", {})
     assert failed and "budget" in explanation(error).lower(), error
 

@@ -14,6 +14,7 @@ from .deferred_calls import DeferredCalls, log_traceback
 from .events import emit_event, excerpt
 from .storage import Blocked, digest, ident
 from .task_runtime import observe_tool, repeated_read
+from .argument_repair import repair
 from .tool_arguments import check_arguments, ignored_arguments
 from .tool_errors import ToolError, hint, public_error
 
@@ -94,6 +95,13 @@ def _note_ignored(name, result):
     return {**result, "arguments_ignored": f"{name} takes no parameters; the arguments were ignored and it ran with none."}
 
 
+def _note_repaired(result, repairs):
+    """Tell the model which argument shapes were mended: one fixed key holding closed codes only."""
+    if not repairs or not isinstance(result, dict) or "arguments_repaired" in result:
+        return result
+    return {**result, "arguments_repaired": repairs}
+
+
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
     def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
@@ -166,6 +174,10 @@ class Capabilities:
             if ignored is not None:
                 # Downstream (loop detection, receipts, progress) this is the call with {}.
                 args = {}
+            repairs = []
+            if ignored is None:
+                # Before the loop check and validation: downstream this is the repaired call.
+                args, repairs = repair(schema, args)
             failure = (self.task or {}).get("last_failure", {})
             if failure.get("count", 0) >= 2 and failure["key"] == digest([name, args]):
                 advice = "or change the arguments" if schema["properties"] else "before calling it again"
@@ -224,7 +236,7 @@ class Capabilities:
             if ignored is not None:
                 self.ignored_arguments.append(ignored)
                 result = _note_ignored(name, result)
-            return result
+            return _note_repaired(result, repairs)
 
 
 def rpc(capabilities, req):
