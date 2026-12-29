@@ -1,7 +1,7 @@
 """Scope and budget the native step input without altering the tool/approval binding."""
 import json
 
-from .context_compaction import TRIGGER, compact, last_request, strip_reasoning
+from .context_compaction import TIER1, TRIGGER, clear_old_results, compact, last_request, strip_reasoning
 from .route_context import DEFAULT, PIN, cut_note
 from .storage import Blocked, canonical, digest, ident
 
@@ -114,7 +114,11 @@ def prepare_step(store, session, state, window, instructions, observe=None):
     end = len(original) if finished else (last_request(original) or 0)
     messages, stripped, thought = strip_reasoning(original, end)
     plain = len(canonical(messages))
-    compacted = plain > available * TRIGGER and bool(messages)
+    cleared, current = 0, plain
+    if not finished and plain > available * TIER1:
+        messages, cleared = clear_old_results(store, session, state, messages, available)
+        current = len(canonical(messages))
+    compacted = current > available * TRIGGER and bool(messages)
     dropped = removed = 0
     if compacted:
         messages, dropped, removed = compact(store, session, state, messages, available, finished)
@@ -128,13 +132,14 @@ def prepare_step(store, session, state, window, instructions, observe=None):
         observe.update(compacted=compacted, messages_before=before, messages_after=len(messages),
                        bytes_before=used, bytes_after=size - overhead, omitted_observations=dropped,
                        reasoning_stripped=stripped, reasoning_bytes_removed=thought,
-                       bytes_stripped=used - plain, exchanges_dropped=removed)
+                       bytes_stripped=used - plain, exchanges_dropped=removed, tier1_clears=cleared)
     state["context_usage"] = {"limit_tokens": limit, "input_budget_bytes": budget, "bytes": size,
                               "utilization_pct": round(size * 100 / budget, 1),
                               "compactions": previous.get("compactions", 0) + int(compacted),
                               "omitted_observations": dropped if compacted else previous.get("omitted_observations", 0),
                               # Pressure: near the budget, or exchanges of the last turn were dropped.
                               # Omitted observations are routine at the capsule's fill and do not count.
+                              "tier1_clears": previous.get("tier1_clears", 0) + cleared,
                               "pressure": size > budget * .85 or bool(removed)}
     if rate is not None:
         state['context_usage']['bytes_per_token'] = rate
