@@ -26,6 +26,7 @@ from .worker_models import approved_default
 from .worker_continuation import before_worktree, carried, first_run, session_key, still_continuing
 from .acceptance import requirements, scoped_protection
 from .worker_recovery import confirmed_check, worker_turn
+from .worker_sandbox import refuse_exploration, sandbox_note
 from .budgets import coding_budget
 from . import change_summary
 from .coding_checks import independent_check, matches_failure, require_current, snapshot, test_round
@@ -304,11 +305,11 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
     regressions, outputs = requirements(write, tests, regression_paths, output_checks)
     selection = approved_default(store.root, model or None)
     verified_binary(store)
-    if tests and not test_runtime_available(store):
-        raise Blocked("Approved tests need an isolated runtime; configure sandbox before execution")
     endpoint = exploration_endpoint(store) if exploration else None
     if exploration and not endpoint:
-        raise Blocked("Exploratory commands need the verified local Docker sandbox; run amazonia setup sandbox")
+        refuse_exploration(_resume)
+    if tests and not test_runtime_available(store):
+        raise Blocked("Approved tests need an isolated runtime; configure sandbox before execution")
     started = time.monotonic()
     fields = [project, task_id, objective, write, selection, timeout, tests, preflight_timeout, repairs]
     if paths:
@@ -378,7 +379,8 @@ def run_worker(store: Store, *, project: str, task_id: str, objective: str,
             store.put("worker_runs", work["id"], cursor)
             try:
                 return _execute(store, work, evidence, selection, write, budget, protected,
-                                cursor, endpoint, objective, started, recovered, _resume)
+                                cursor, endpoint, objective + sandbox_note(store, budget, write),
+                                started, recovered, _resume)
             except (Blocked, OSError, ValueError, TypeError):
                 record = store.get("worker_runs", work["id"])
                 if record["status"] == "model_turn":
