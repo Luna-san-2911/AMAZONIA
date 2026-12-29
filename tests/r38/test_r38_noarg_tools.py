@@ -9,7 +9,6 @@ AMAZONIA_EGIN_TEST_STATE names an installed Egin state directory.
 """
 import inspect
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from amazonia.task_runtime import task_state
 from amazonia.tool_arguments import check_arguments
 from amazonia.tool_errors import ArgumentError, ToolError
 from amazonia.trace import build, render
+from .native_state import verified_native_binary
 
 SECRET = "sk-noarg-fixture-secret"
 HOME_FILE = str(Path.home() / "private-noarg-root" / "solution.py")
@@ -378,12 +378,7 @@ def test_no_home_capability_takes_no_parameters_so_their_checks_are_unchanged():
 
 @pytest.fixture
 def provider(mock_provider, monkeypatch):
-    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source:
-        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = runtime.verified_binary(Store(Path(source)))
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    verified_native_binary(monkeypatch)
     settings, env = runtime.model_settings("ollama-local:fixture")
     settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, env))

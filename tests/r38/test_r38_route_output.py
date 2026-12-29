@@ -27,6 +27,7 @@ from amazonia.skill_assets import AGENT
 from amazonia.storage import Blocked, Store, digest
 
 from .test_r38_route_context import NAVIGATOR, NEMOTRON, OTHERS, PINNED, SPECS, _binding, _record, ping
+from .native_state import verified_native_binary
 
 SHIPPED = tomllib.loads(AGENT.joinpath("agent.toml").read_text(encoding="utf-8"))
 CUT = "Note: the reply was cut off at the model's output limit"
@@ -261,12 +262,7 @@ def test_agent_toml_keeps_every_other_lookup_path_off():
 
 
 def _native(monkeypatch, mock_provider):
-    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
-    if not source:
-        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = egin_runtime.verified_binary(Store(Path(source)))
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    verified_native_binary(monkeypatch)
     selection = providers.byok_selection("chat-completions", mock_provider.url + "/v1", NEMOTRON)
     monkeypatch.setenv(providers.credential_name(selection), "loopback-secret")
     monkeypatch.setitem(route_context.OUTPUT_LIMITS, selection, 8192)
