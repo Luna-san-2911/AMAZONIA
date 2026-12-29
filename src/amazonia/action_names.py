@@ -26,6 +26,7 @@ ACTION_NAMES = (
     "investigate_code",
     "investigate_dossier",
     "learn_instinct",
+    "literature_search_plan",
     "pause_campaign",
     "pause_project",
     "prepare_learning_update",

@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 from .storage import Blocked
+from .tool_errors import ArgumentError, ToolError
 
 LIMITATIONS = ("Metadata/abstract retrieval across public indexes only; coverage differs by source "
                "and is not exhaustive. Absence of results is not evidence of novelty. Screen titles "
@@ -28,6 +29,7 @@ SNOWBALL_SOURCES = ("openalex", "semantic_scholar")
 MAX_QUERIES, MAX_QUERY_CHARS, MAX_PER_SOURCE = 12, 500, 50
 MAX_ROUNDS, MAX_SEEDS, MAX_RECORDS = 2, 20, 400
 MAX_UNPAYWALL = 100
+DEADLINE_SECONDS, MAX_DEADLINE_SECONDS = 240, 600
 _PLAN_KEYS = {"queries", "sources", "per_source_limit", "snowball_rounds", "snowball_seeds",
               "max_records"}
 _INTERVALS = {"openalex": 0.1, "semantic_scholar": 1.0, "pubmed": 0.34, "europepmc": 0.2,
@@ -52,34 +54,34 @@ def _fetch(url: str, *, accept: str = "application/json", headers: dict | None =
     with opener(req, timeout=25) as response:
         data = response.read(2_000_001)
     if len(data) > 2_000_000:
-        raise Blocked("Literature response exceeds size limit")
+        raise ToolError("OPERATION_BLOCKED", "Literature response exceeds size limit")
     return data
 
 
 def validate_plan(plan: dict) -> dict:
     """Return the plan with defaults filled in, or raise ValueError naming the bound."""
     if not isinstance(plan, dict):
-        raise ValueError("Literature plan must be an object")
+        raise ArgumentError("plan", "Literature plan must be an object")
     extra = sorted(set(plan) - _PLAN_KEYS)
     if extra:
-        raise ValueError(f"Unknown literature plan field: {extra[0]}")
+        raise ArgumentError("plan", f"Unknown literature plan field: {extra[0]}")
 
     def integer(name, default, low, high):
         value = plan.get(name, default)
         if type(value) is not int or not low <= value <= high:
-            raise ValueError(f"{name} must be an integer from {low} to {high}")
+            raise ArgumentError(name, f"{name} must be an integer from {low} to {high}")
         return value
 
     queries = plan.get("queries")
     if (not isinstance(queries, list) or not 1 <= len(queries) <= MAX_QUERIES
             or any(not isinstance(q, str) or not q.strip() or len(q) > MAX_QUERY_CHARS
                    for q in queries)):
-        raise ValueError(f"queries must be 1 to {MAX_QUERIES} non-empty strings of at most "
+        raise ArgumentError("queries", f"queries must be 1 to {MAX_QUERIES} non-empty strings of at most "
                          f"{MAX_QUERY_CHARS} characters")
     sources = plan.get("sources", list(SOURCES))
     if (not isinstance(sources, list) or not 1 <= len(sources) <= len(SOURCES)
             or len(set(map(str, sources))) != len(sources) or any(s not in SOURCES for s in sources)):
-        raise ValueError("sources must be a non-empty list of distinct names from: "
+        raise ArgumentError("sources", "sources must be a non-empty list of distinct names from: "
                          + ", ".join(SOURCES))
     return {"queries": [q.strip() for q in queries], "sources": list(sources),
             "per_source_limit": integer("per_source_limit", 20, 1, MAX_PER_SOURCE),
@@ -221,13 +223,13 @@ _ARXIV_NS = "{http://arxiv.org/schemas/atom}"
 def parse_arxiv(data: bytes) -> list[dict]:
     """Parse an Atom feed; documents declaring a DOCTYPE or entities are refused outright."""
     if not isinstance(data, (bytes, bytearray)):
-        raise ValueError("arXiv feed must be bytes")
+        raise ArgumentError("feed", "arXiv feed must be bytes")
     if re.search(rb"<!\s*(DOCTYPE|ENTITY)", data, re.I):
-        raise ValueError("arXiv feed declares a DOCTYPE or entity")
+        raise ArgumentError("feed", "arXiv feed declares a DOCTYPE or entity")
     try:
         root = ET.fromstring(bytes(data))
     except ET.ParseError as exc:
-        raise ValueError("arXiv feed is not valid XML") from exc
+        raise ArgumentError("feed", "arXiv feed is not valid XML") from exc
     out = []
     for entry in root.findall(_ATOM + "entry"):
         def text(tag, ns=_ATOM, entry=entry):
@@ -479,9 +481,30 @@ def _seed_label(seed: dict) -> str:
 
 
 def search(plan: dict, fetch=_fetch, config: LiteratureConfig | None = None, *,
-           clock=time.monotonic, sleep=time.sleep) -> dict:
-    """Run the queries, then bounded snowball rounds; never raises on provider failure."""
+           clock=time.monotonic, sleep=time.sleep, deadline_seconds: float = DEADLINE_SECONDS) -> dict:
+    """Run the queries, then bounded snowball rounds; never raises on provider failure.
+
+    `deadline_seconds` (at most 600) bounds the whole run on the wall clock, so an action that
+    waits on slow indexes ends: once it passes no further call is issued, the error
+    {"source": "all", "error": "Deadline"} is recorded and the result says `incomplete`.
+    """
     plan = validate_plan(plan)
+    if (isinstance(deadline_seconds, bool) or not isinstance(deadline_seconds, (int, float))
+            or not 0 < deadline_seconds <= MAX_DEADLINE_SECONDS):
+        raise ArgumentError("deadline_seconds", f"deadline_seconds must be above 0 and at most {MAX_DEADLINE_SECONDS}")
+    started = clock()
+    expired: list[bool] = []
+
+    def late() -> bool:
+        if expired:
+            return True
+        if clock() - started <= deadline_seconds:
+            return False
+        expired.append(True)
+        errors.append({"source": "all", "error": "Deadline"})
+        log.append({"seed": "", "source": "all", "round": 0, "count": 0, "error": "Deadline"})
+        return True
+
     client = _Client(fetch, config or LiteratureConfig(), clock, sleep)
     limit, cap = plan["per_source_limit"], plan["max_records"]
     log: list[dict] = []
@@ -491,7 +514,7 @@ def search(plan: dict, fetch=_fetch, config: LiteratureConfig | None = None, *,
     pool: list[dict] = []
 
     def run(source, label, round_, call, key):
-        if source in dead:
+        if source in dead or late():
             return
         try:
             found = _tag(call(), label, source, round_)
@@ -516,6 +539,8 @@ def search(plan: dict, fetch=_fetch, config: LiteratureConfig | None = None, *,
     used: set[str] = set()
     snow_sources = [s for s in plan["sources"] if s in SNOWBALL_SOURCES]
     for round_ in range(1, plan["snowball_rounds"] + 1):
+        if expired:
+            break
         if not snow_sources:
             log.append({"seed": "", "source": "", "round": round_, "count": 0,
                         "error": "no snowball-capable source selected"})
@@ -530,9 +555,10 @@ def search(plan: dict, fetch=_fetch, config: LiteratureConfig | None = None, *,
                 run(source, _seed_label(seed), round_,
                     lambda s=source, x=seed: _SNOWBALL[s](client, x, limit), "seed")
         ranked = rank(merge(pool))[:cap]
-    _unpaywall(client, ranked, errors, log)
+    if not expired:
+        _unpaywall(client, ranked, errors, log)
     added = sum(1 for r in ranked if r["found_by"] and min(f["round"] for f in r["found_by"]) > 0)
     return {"records": ranked,
             "counts": {"identified_per_source": identified, "after_dedup": len(ranked),
                        "snowball_added": added, "first_pass_unique": first_pass},
-            "log": log, "errors": errors, "limitations": LIMITATIONS}
+            "log": log, "errors": errors, "incomplete": bool(expired), "limitations": LIMITATIONS}

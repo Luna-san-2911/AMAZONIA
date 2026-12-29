@@ -301,6 +301,17 @@ def _research_dossier(home, store, p):
     require(lambda: dossier_request(**p))
 
 
+def _literature_search_plan(home, store, p):
+    # No network: bounds, then the registered project. The plan's own validation is shared with
+    # research.literature_dossier_request, which the effect phase repeats.
+    from .research import literature_dossier_request
+    if set(p) != {"project", "question", "plan"}:
+        raise PreconditionFailed("Parameters must be exactly project, question and plan")
+    require(literature_dossier_request, **p)
+    if not store.get("projects", p["project"]):
+        raise PreconditionFailed("Unknown registered project")
+
+
 def _search(kind):
     def check(home, store, p):
         from .scout import check_query
@@ -328,6 +339,7 @@ _CHECKS = {
     "investigate_code": _investigate,
     "investigate_dossier": _investigate,
     "learn_instinct": _learn_instinct,
+    "literature_search_plan": _literature_search_plan,
     "pause_campaign": _host,
     "pause_project": _host,
     "answer_project": _host,

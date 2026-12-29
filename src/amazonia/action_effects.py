@@ -19,7 +19,7 @@ _BY_CLASS = {
     "local-write": ("code_task", "investigate_code", "test_worktree", "set_visualization",
                     "remember"),
     "egress-query": ("search_literature", "search_repositories", "research_dossier",
-                     "investigate_dossier"),
+                     "investigate_dossier", "literature_search_plan"),
     "project-setup": ("register_project", "register_remote_project", "register_host",
                       "register_input", "import_engine_evidence", "import_entire_evidence"),
     "remote-maintenance": ("sync_memory",),
@@ -48,6 +48,9 @@ NEVER_AUTO = {
     # F2.3: of the egress-query class only the two plain searches auto-run.
     "research_dossier": "writes a vault note and project record from fetched abstracts, which "
                         "later turns read; its scope and question are stored unchecked",
+    # R40 D2: a bounded plan runs as one batch only after a terminal y/N.
+    "literature_search_plan": "runs up to N external queries (queries x sources x snowball rounds) "
+                              "and writes a dossier later turns read",
     "investigate_dossier": "starts a model worker on the dossier (route may be paid or cloud) "
                            "and records its findings",
 }
