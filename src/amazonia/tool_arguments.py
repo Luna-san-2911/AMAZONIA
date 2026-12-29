@@ -8,7 +8,7 @@ parameters ignores stray arguments instead (ignored_arguments).
 """
 import re
 
-from .tool_errors import ArgumentError
+from .tool_errors import MAX_ALLOWED, ArgumentError
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 _KINDS = {"string": "a string", "boolean": "true or false", "integer": "an integer",
@@ -84,8 +84,10 @@ def check_arguments(tool, sig, schema, args, *, invalid=None):
     if unknown:
         named = isinstance(unknown[0], str) and _NAME.fullmatch(unknown[0])
         field = unknown[0] if named else "arguments"
+        names = ", ".join(accepted[:MAX_ALLOWED])
         message = (f"{tool} takes no parameters; call it with an empty object." if not accepted else
-                   f"Unknown parameter for {tool}; use only the allowed parameter names.")
+                   f"Unknown parameter {field} for {tool}; allowed: {names}." if named else
+                   f"Unknown parameter for {tool}; allowed: {names}.")
         raise ArgumentError(field, message, allowed=accepted, value=field if named else None)
     missing = [key for key in schema["required"] if key not in args]
     if missing:
@@ -104,3 +106,16 @@ def check_arguments(tool, sig, schema, args, *, invalid=None):
             raise ArgumentError(key, message, allowed=_choices(rule), value=value,
                                 expected=expected(rule))
     return sig.bind(**args)
+
+
+def check_int(tool, field, value, minimum, maximum=None):
+    """`value` when it is an integer within bounds; else an ArgumentError naming the field and bound."""
+    if type(value) is not int:
+        raise ArgumentError(field, f"Parameter {field} of {tool} must be an integer.")
+    shown = value if abs(value) < 10**15 else "an out-of-range number"
+    for bound, wrong, word in ((minimum, value < minimum, "least"),
+                               (maximum, maximum is not None and value > maximum, "most")):
+        if wrong:
+            raise ArgumentError(field, f"Parameter {field} of {tool} must be at {word} {bound} (got {shown}).",
+                                minimum=minimum, maximum=maximum)
+    return value

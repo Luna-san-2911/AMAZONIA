@@ -137,10 +137,10 @@ def test_tools_with_parameters_still_reject_unknown_keys_with_the_same_message()
     caps = Capabilities([with_params(calls), defaults_only(calls)])
     failed, error = call(caps, "ping", {"value": 1, "foo": "bar"})
     assert failed and error["field"] == "foo" and error["allowed"] == ["value", "label"]
-    assert error["message"] == "Unknown parameter for ping; use only the allowed parameter names."
+    assert error["message"] == "Unknown parameter foo for ping; allowed: value, label."
     failed, error = call(caps, "history", {"filename": ""})
     assert failed and error["field"] == "filename" and error["allowed"] == ["limit"]
-    assert error["message"] == "Unknown parameter for history; use only the allowed parameter names."
+    assert error["message"] == "Unknown parameter filename for history; allowed: limit."
     assert calls == [] and caps.ignored_arguments == []
 
 
