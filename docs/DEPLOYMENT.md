@@ -409,6 +409,88 @@ installed automatically. It cannot execute while Home is powered off.
 A failed or interrupted activation remains in `needs_reconciliation` and
 must not be automatically retried. This separation preserves bounded spend.
 
+## T3 Code, ACP and long runs (R40)
+
+### Add AMAZONIA to T3 Code
+
+AMAZONIA speaks the Agent Client Protocol over stdio, so any ACP client can drive a Home chat. In T3 Code open Settings, Providers, Add provider, choose "Local ACP command" and enter:
+
+```text
+<venv>/bin/amazonia acp --env-file <file>
+```
+
+`<venv>` is the virtual environment AMAZONIA was installed into (for example `~/.venvs/amazonia`). Each ACP session is one Home chat session and takes the chat's lock, so close a terminal chat on the same session first. The agent answers `initialize`, `session/new`, `session/prompt` and `session/cancel`; `session/load` is not offered, so a new T3 thread starts a new session (earlier ones stay in `amazonia sessions`).
+
+T3 starts the command without your shell environment, so provider credentials come from the env file:
+
+- One `export NAME=value` line per variable (`NAME=value` also works; blank lines and `#` comments are skipped; matching single or double quotes around the value are removed).
+- Only these names are accepted: `AMAZONIA_MODEL`, `AMAZONIA_LITERATURE_EMAIL`, `AMAZONIA_S2_API_KEY`, `AMAZONIA_NCBI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_API_KEY` and `AMAZONIA_BYOK_<NAME>_API_KEY`. Any other line is dropped and counted, never printed.
+- The file must be a regular file (not a symlink), owned by you, mode 0600 (`chmod 600 <file>`), UTF-8 and under 64 KB. Anything else is refused with the reason.
+- The file is read once at start. Values are never echoed or logged.
+
+Check the set-up without T3: `amazonia acp --env-file <file>` waits for JSON-RPC on stdin; a line `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}` is answered with the agent's capabilities.
+
+### Approvals from T3
+
+A proposal for a non-floor action that no class grant could auto-run asks you in T3 (`session/request_permission`); the answer must carry the shown fingerprint. Floor classes (cluster, cost, self-change, publish-credentials, local-exec) and the actions in `NEVER_AUTO` (including `literature_search_plan`) are never approvable from T3. T3 shows the exact record, and you approve it in a terminal:
+
+```sh
+amazonia approve --list        # pending proposals of every session
+amazonia approve <id>          # show the record and fingerprint, then y/N
+```
+
+`amazonia approve` uses the same record display, fingerprint check and execution as the chat prompt and records `approved_via: terminal-cli`. It never runs the model; the owning chat or ACP process reads the receipt on its next turn. Grants stay as before: `amazonia autonomy grant --class <classes>` in a terminal only.
+
+### Automatic continuation
+
+A turn that spends its slice budget (30 model steps) normally stops and waits for `/resume`. To let it go on by itself, set limits in a terminal:
+
+```sh
+amazonia autonomy continue --slices 6 --hours 4 --all-sessions   # limits (slices 1-50, hours 0.1-24)
+amazonia autonomy continue --revoke                              # remove the default limits
+amazonia autonomy show                                           # shows grants and limits
+```
+
+The default applies to ACP and `amazonia run` sessions; in a chat, `/continue N [hours]` sets a limit for that chat. Neither the model nor chat can raise the terminal default. Continuation stops on: done, a proposal waiting for approval, the slice or hour limit, the declared step cap, a refused tool or an uncertain effect (`Blocked`, reconcile first), your interrupt, or a route that is neither free nor covered.
+
+A free local route (`ollama-local:*`) needs only the limits. A paid route also needs a covered-route declaration you make in the terminal:
+
+```sh
+amazonia covered-route declare <selection> --max-steps <slices x 30> --max-hours <H>
+amazonia covered-route show
+```
+
+For example, 6 slices over 4 hours on `ollama-cloud:gemma4:31b` is `amazonia covered-route declare ollama-cloud:gemma4:31b --max-steps 180 --max-hours 4`. The cap counts model steps, not slices, because a slice is what costs money: one slice can take up to 30 steps, so a slices-only cap would not bound spend, and continuation charges every slice its full 30 steps. If the limits would exceed the declared steps, continuation stops with the exact `declare` command to run. AMAZONIA never makes a declaration for you.
+
+### Headless runs
+
+```sh
+amazonia run --session <id> --events jsonl [--model M] [--continue N] [--hours H] "prompt"
+echo "prompt" | amazonia run --session <id> --events jsonl -
+```
+
+One user turn, events as one JSON object per line on stdout (types: `turn_started`, `model_waiting`, `assistant_text`, `tool_started`, `tool_finished`, `step_committed`, `context`, `compacted`, `proposal`, `approval_result`, `slice_ended`, `turn_finished`, `error`). It never approves anything. `--continue N` allows up to N slices for this run, within a route the limits allow. Exit codes: 0 done, 1 error, 3 slice budget spent (checkpoint kept; run again or continue), 4 waiting for approval (use `amazonia approve`).
+
+### Literature search
+
+`literature_search_plan` runs one bounded, terminal-approved search across OpenAlex, Semantic Scholar, PubMed, Europe PMC, arXiv and Crossref and writes a dossier and a vault note. Optional operator settings, read from the environment or the env file only (the model cannot set them):
+
+| Variable | Effect |
+|---|---|
+| `AMAZONIA_LITERATURE_EMAIL` | Contact address sent to OpenAlex and Crossref (`mailto`) and NCBI (`tool`, `email`), and the condition for Unpaywall open-access lookups. Without it those services still work and Unpaywall is skipped. |
+| `AMAZONIA_S2_API_KEY` | Semantic Scholar key, sent as a header. Without it that source uses the shared anonymous pool and is the one most likely to be rate limited (`incomplete`). |
+| `AMAZONIA_NCBI_API_KEY` | NCBI E-utilities key: PubMed requests are spaced about 0.11 s apart instead of 0.34 s. |
+
+An `incomplete` dossier (a source failed or the deadline passed) is not final: approve the identical plan again and a new revision (`<id>-r2`, linked by `supersedes`) is stored; the old record stays readable. A complete dossier is never searched again.
+
+### Measure tool-call reliability
+
+```sh
+PYTHONPATH=src python scripts/r40_reliability.py [--json]
+```
+
+Replays synthetic malformed calls against the eight Home capability schemas and the worker schemas, with and without argument repair, and prints the invalid-argument rate (no model, network or capability is called).
+
 ## Development and GitHub review
 
 See [R12 release checks](R12.md) for interrupted installations, clean package checks, and the optional hosted restart test.

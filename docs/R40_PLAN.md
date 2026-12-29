@@ -196,3 +196,12 @@ Wave 3
 9. `r40/e2e-docs`: 200-step long-run test, ACP smoke, DEPLOYMENT/README/ARCHITECTURE.
 
 Wave 4: supervisor review of the integrated branch; fix tasks as needed.
+
+## Status
+
+Waves 1 to 3 are merged on `r40/harness`: events and `amazonia run`, the literature core and
+`literature_search_plan`, the task ledger and graded compaction, the R39 freeze, ACP,
+automatic continuation, `amazonia approve`, argument repair and the cache-friendly prompt order.
+Wave 4 adds the operator documentation ([R40.md](R40.md), DEPLOYMENT, ARCHITECTURE, README),
+the retry of an `incomplete` literature dossier as a linked revision, approval pick-up by the
+owning process, and native end-to-end tests. Known limitations are listed in R40.md.

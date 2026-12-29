@@ -327,3 +327,50 @@ def test_the_skill_is_listed_with_a_one_line_description_and_a_small_body():
 def test_scientific_research_points_to_the_skill():
     text = (SKILL.parent / "scientific-research" / "SKILL.md").read_text(encoding="utf-8")
     assert "`literature-review`" in text
+
+
+def _down(monkeypatch, fail=("api.openalex.org",)):
+    down = Net(fail=fail)
+    monkeypatch.setattr(lit, "search", lambda plan, fetch=None, config=None, **kw: REAL_SEARCH(
+        plan, fetch=down, config=config, clock=lambda: 0.0, sleep=lambda s: None, **kw))
+    return down
+
+
+def test_an_incomplete_dossier_is_retried_as_a_new_linked_revision(home, monkeypatch, net):
+    _down(monkeypatch)
+    first = _run(home)
+    assert first["status"] == "incomplete"
+    monkeypatch.setattr(lit, "search", lambda plan, fetch=None, config=None, **kw: REAL_SEARCH(
+        plan, fetch=Net(), config=config, clock=lambda: 0.0, sleep=lambda s: None, **kw))
+    second = _run(home)
+    assert second["existing"] is False and second["id"] == first["id"] + "-r2"
+    assert second["supersedes"] == first["id"] and second["status"] == "metadata_collected"
+    old = home.store.get("research_dossiers", first["id"])
+    new = home.store.get("research_dossiers", second["id"])
+    assert old["status"] == "incomplete" and old["superseded_by"] == second["id"]
+    assert new["supersedes"] == first["id"] and new["request"] == old["request"]
+    assert (home.vault.root / old["note"]).exists() and (home.vault.root / new["note"]).exists()
+    assert old["note"] != new["note"]
+    # The complete revision is now idempotent: no further search, the latest id comes back.
+    calls = []
+    monkeypatch.setattr(lit, "search", lambda *a, **k: calls.append(1))
+    again = _run(home)
+    assert again["existing"] is True and again["id"] == second["id"] and not calls
+
+
+def test_a_second_failed_retry_chains_revisions_and_a_complete_dossier_is_never_rerun(home, monkeypatch, net):
+    _down(monkeypatch)
+    ids = [_run(home)["id"] for _ in range(3)]
+    base = ids[0]
+    assert ids == [base, base + "-r2", base + "-r3"]
+    assert home.store.get("research_dossiers", base + "-r3")["supersedes"] == base + "-r2"
+    assert home.store.get("research_dossiers", base + "-r2")["supersedes"] == base
+
+
+def test_a_complete_dossier_keeps_its_id_and_has_no_supersedes(home, net):
+    fake, _ = net
+    first = _run(home)
+    calls = len(fake.urls)
+    again = _run(home)
+    assert again["id"] == first["id"] and again["existing"] is True and len(fake.urls) == calls
+    assert "supersedes" not in home.store.get("research_dossiers", first["id"])

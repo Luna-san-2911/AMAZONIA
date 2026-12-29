@@ -116,6 +116,20 @@ amazonia chat --session blueberry
 
 In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners from local records), `/mode` (show; `/mode autonomy` grants after you type the word autonomy, `/mode supervised` revokes, `/mode inspect [off]` grants or removes local inspection after you type inspect; interactive terminal only), `/work` (saved state, no model call), `/resume` (continue unfinished work: an SSH check, the model turn, an approved coding task or investigation; with several it lists them and asks which (in a terminal; otherwise it lists them and runs nothing); a coding task or investigation needs `/resume <id>` or a y/N confirmation; `/resume-turn`, `/resume-code <id>` and `/resume-investigation <id>` remain as aliases), `/ssh-connect <alias>`, `/verification`. Approve or reject proposals with `approve <id>` or `reject <id>`.
 
+## New in R40
+
+| Capability | Command |
+|---|---|
+| Use AMAZONIA from T3 Code (Settings, Providers, Local ACP command) | `amazonia acp --env-file <file>` |
+| One headless turn with a JSONL event stream | `amazonia run --session S --events jsonl "prompt"` |
+| Approve a pending proposal (including floor classes from T3) in a terminal | `amazonia approve --list`, `amazonia approve <id>` |
+| Let a spent turn continue by itself within your limits | `amazonia autonomy continue --slices 6 --hours 4 --all-sessions` |
+| Allow that on a paid route (steps, not slices, are capped) | `amazonia covered-route declare <selection> --max-steps 180 --max-hours 4` |
+| Literature review across OpenAlex, Semantic Scholar, PubMed, Europe PMC, arXiv, Crossref | ask for a literature review; approve `literature_search_plan` in the terminal |
+| Measure tool-call argument repair | `python scripts/r40_reliability.py` |
+
+Setup details, the env file format and the optional `AMAZONIA_LITERATURE_EMAIL`, `AMAZONIA_S2_API_KEY` and `AMAZONIA_NCBI_API_KEY` are in the [deployment guide](docs/DEPLOYMENT.md#t3-code-acp-and-long-runs-r40). Changes: [R40 release notes](docs/R40.md).
+
 ## What needs your approval
 
 | Runs on its own | Needs your approval |
@@ -152,6 +166,6 @@ Set `AMAZONIA_EGIN_TEST_STATE` to an installed Egin state directory for native t
 
 ## Learn more
 
-[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Acceptance checklist](docs/AUDIT.md) · [Latest release notes (R38)](docs/R38.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Acceptance checklist](docs/AUDIT.md) · [Latest release notes (R40)](docs/R40.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
 <sub>Logo and figure colors inspired by <a href="https://github.com/Luna-san-2911/Peru_Colors">Peru Colors</a>, led by Gallito de las Rocas.</sub>
