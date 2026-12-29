@@ -1,5 +1,6 @@
 """Scope and budget the native step input without altering the tool/approval binding."""
 import json
+import re
 
 from .context_compaction import TIER1, TRIGGER, clear_old_results, compact, last_request, strip_reasoning
 from .route_context import DEFAULT, PIN, cut_note
@@ -153,6 +154,23 @@ def prepare_step(store, session, state, window, instructions, observe=None):
     return {**payload, "calls": 1}
 
 
+CHOOSE = "Choose a retained archive and a nonnegative page"
+
+
+def _resolve(keys, selected, page):
+    """(key, problem): the retained archive a full key or a 12-64 hex prefix names, or why none."""
+    if not page.isdecimal():
+        return None, CHOOSE
+    if selected in keys:
+        return selected, None
+    if not 12 <= len(selected) <= 64 or re.fullmatch(r"[0-9a-f]+", selected) is None:
+        return None, CHOOSE
+    found = sorted({key for key in keys if key.startswith(selected)})
+    if len(found) > 1:
+        return None, "That archive prefix matches several archives; use more characters"
+    return (found[0], None) if found else (None, CHOOSE)
+
+
 def recall(store, session, project, selector):
     state = store.get("egin_sessions", session, {})
     if project != state.get("context_project", ""):
@@ -161,8 +179,9 @@ def recall(store, session, project, selector):
     if not selector:
         return {"archives": keys, "usage": state.get("context_usage")}
     key, _, page = selector.partition(":")
-    if key not in keys or not (page or "0").isdecimal():
-        raise Blocked("Choose a retained archive and a nonnegative page")
+    key, problem = _resolve(keys, key, page or "0")
+    if problem:
+        raise Blocked(problem)
     row = store.get("context_archives", key)
     if not row or digest(row) != key or row["project"] != project or row["session"] != session:
         raise Blocked("Archive scope or digest changed")

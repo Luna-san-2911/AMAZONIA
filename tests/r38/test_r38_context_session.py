@@ -103,7 +103,7 @@ def units(rows):
 def unstub(rows, before):
     """R40 tier 1 archives old tool results behind a stub; compare them as they were."""
     full = {r.get("tool_call_id"): r for r in before if r.get("role") == "tool"}
-    return [full[r["tool_call_id"]] if r.get("role") == "tool" and r["content"].startswith("[tool output archived")
+    return [full[r["tool_call_id"]] if r.get("role") == "tool" and r["content"].startswith(("[archived ", "[tool output archived"))
             else r for r in rows]
 
 
