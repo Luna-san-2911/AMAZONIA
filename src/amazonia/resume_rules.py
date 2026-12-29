@@ -10,12 +10,16 @@ here writes: a predicate only reads records it is given or reads from the store.
 """
 from __future__ import annotations
 
+import time
+
 from .storage import digest
 
 UNFINISHED_SSH = frozenset({"blocked", "running"})
 CODE_INTERRUPTED = frozenset({"executing", "needs_reconciliation"})
 # Worker states written at a committed pre-test boundary, or after a result was saved.
 CODE_CHECKPOINTS = frozenset({"ready_to_verify", "completed", "checking", "model_turn"})
+WORKER_TIME_STATES = frozenset({"ready_to_verify"})  # continues only inside the approved walltime
+DEFAULT_WALLTIME = 600  # project_worker.run's default `timeout`
 INVESTIGATIONS = frozenset({"investigate_code", "investigate_dossier"})
 INVESTIGATION_STATUSES = frozenset({"executing", "needs_reconciliation", "completed"})
 SETTLED_INVESTIGATION = frozenset({"completed", "partial", "cancelled"})
@@ -92,6 +96,27 @@ def code_checkpoint(store, rec):
         return None
     status = record.get("status")
     return status if status in CODE_CHECKPOINTS else None
+
+
+def walltime_exhausted(store, rec):
+    """The approved walltime in seconds when this run has used it all, else None.
+
+    The worker keeps `expires`, the clock time its approved walltime ends. Only a run that needs
+    a verification checkpoint (`ready_to_verify`) is refused: it has no slice to run in. A
+    `model_turn` keeps the bounded slice the owner's /resume grants (project_worker), and a
+    `checking` or `completed` run only recovers a saved result. A record without a clock is not judged.
+    """
+    record = store.get("worker_runs", code_work_id(rec["parameters"]), {})
+    expires = record.get("expires")
+    if (record.get("status") in WORKER_TIME_STATES and isinstance(expires, (int, float))
+            and not isinstance(expires, bool) and expires - time.time() < 1):
+        return int(rec["parameters"].get("timeout", DEFAULT_WALLTIME))
+    return None
+
+
+def walltime_message(rec, seconds) -> str:
+    return (f"This run used all of its approved walltime ({seconds} s); it cannot continue. "
+            f"Settle it in a terminal: amazonia code-task accept|abandon {rec['id']}")
 
 
 def investigation_accepted(rec) -> bool:

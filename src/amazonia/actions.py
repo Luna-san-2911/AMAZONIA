@@ -20,7 +20,7 @@ from .remote_transport import Host
 from .worker_continuation import run_parameters, with_continuation
 from .action_dispatch import ACTIONS, dispatch_action
 from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
-                           investigation_settled)
+                           investigation_settled, walltime_exhausted, walltime_message)
 
 
 class Actions:
@@ -307,6 +307,8 @@ class Actions:
             raise Blocked("Only an interrupted approved coding task can be resumed")
         if code_checkpoint(self.store, rec) is None:
             raise Blocked("No safe coding checkpoint; reconcile the interrupted effect")
+        if (seconds := walltime_exhausted(self.store, rec)) is not None:
+            raise ToolError("TERMINAL_REQUIRED", walltime_message(rec, seconds))  # nothing runs and no limit is raised
         if rec.get("task"):
             advance(rec["task"], "recovering")
         return self._finish(rec)
