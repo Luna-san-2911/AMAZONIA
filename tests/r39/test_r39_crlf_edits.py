@@ -9,7 +9,7 @@ import pytest
 
 from amazonia.egin_bridge import Capabilities
 from amazonia.workspace_tools import worker_tools
-from r39.test_r39_worker_source_results import reply, worker  # noqa: F401 - fixture
+from r39.test_r39_worker_source_results import refusal, reply, worker  # noqa: F401 - fixture
 
 CRLF = b"def f():\r\n    return 1\r\n\r\n\r\ndef g():\r\n    return 2\r\n"
 
@@ -65,16 +65,16 @@ def test_uniqueness_is_checked_on_the_normalised_text(worker):
 def test_crlf_syntax_check(worker):
     root, capabilities = worker
     (root / "m.py").write_bytes(CRLF)
-    edited = reply(capabilities, "edit_code", path="m.py", old="    return 2", new="return 2")
-    assert "SyntaxError" in edited and "line 6" in edited
-    assert b"\r\nreturn 2\r\n" in (root / "m.py").read_bytes()
+    error = refusal(capabilities, "edit_code", path="m.py", old="    return 2", new="return 2")
+    assert error["code"] == "INVALID_PATCH_SYNTAX" and error["line"] == 6
+    assert (root / "m.py").read_bytes() == CRLF
 
 
 def test_write_code_keeps_an_existing_files_crlf(worker):
     root, capabilities = worker
     (root / "m.py").write_bytes(CRLF)
-    reply(capabilities, "write_code", path="m.py", content="x = 1\ny = 2\n")
-    assert (root / "m.py").read_bytes() == b"x = 1\r\ny = 2\r\n"
+    reply(capabilities, "write_code", path="m.py", content="def f():\n    return 1\n\n\ndef g():\n    return 3\n")
+    assert (root / "m.py").read_bytes() == CRLF.replace(b"return 2", b"return 3")
     reply(capabilities, "write_code", path="new.py", content="x = 1\n")
     assert (root / "new.py").read_bytes() == b"x = 1\n"
 

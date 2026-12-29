@@ -54,7 +54,11 @@ def test_function_and_class_names_without_executing(home, repo, scripted):
 
 
 def test_python_that_does_not_parse_is_reported(home, repo, scripted):
-    scripted[1]["extra"] = {"bad.py": "def f():\\n    pass\n"}
+    # The edit guard refuses to break a parsing file, so only a file broken at the base stays broken.
+    (repo / "bad.py").write_text("def f(:\n    pass\n")
+    git(repo, "add", "bad.py")
+    git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "bad")
+    scripted[1]["extra"] = {"bad.py": "def f(:\n    return 1\n"}
     assert "line 1" in files(run(home, "Alpha first step"))["bad.py"]["syntax_error"]
 
 

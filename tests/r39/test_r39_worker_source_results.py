@@ -57,15 +57,31 @@ def test_empty_file_read_is_not_an_empty_message(worker):
     assert reply(capabilities, "read_code", path="empty.py") == "(empty file)"
 
 
-def test_broken_python_write_and_edit_report_line_and_message(worker):
+def refusal(capabilities, name, **arguments):
+    """The error the model reads when a tool refuses."""
+    result = rpc(capabilities, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                "params": {"name": name, "arguments": arguments}})["result"]
+    assert result["isError"], result
+    return json.loads(result["content"][0]["text"])["error"]
+
+
+def test_broken_python_write_and_edit_are_refused_with_line_and_message(worker):
     root, capabilities = worker
-    written = reply(capabilities, "write_code", path="a.py", content=BROKEN)
-    assert "SyntaxError" in written and "line 2" in written and "does not match" in written
-    assert (root / "a.py").read_text() == BROKEN
+    error = refusal(capabilities, "write_code", path="a.py", content=BROKEN)
+    assert error["code"] == "INVALID_PATCH_SYNTAX" and error["line"] == 2 and "does not match" in error["message"]
+    assert not (root / "a.py").exists()
     reply(capabilities, "write_code", path="b.py", content="x = 1\ny = 2\n")
-    edited = reply(capabilities, "edit_code", path="b.py", old="y = 2", new="return y")
-    assert "SyntaxError" in edited and "line 2" in edited and "outside function" in edited
-    assert (root / "b.py").read_text() == "x = 1\nreturn y\n"
+    error = refusal(capabilities, "edit_code", path="b.py", old="y = 2", new="return y")
+    assert error["line"] == 2 and "outside function" in error["message"]
+    assert (root / "b.py").read_text() == "x = 1\ny = 2\n"
+
+
+def test_a_file_already_broken_is_saved_with_its_syntax_note(worker):
+    root, capabilities = worker
+    (root / "a.py").write_text(BROKEN)
+    edited = reply(capabilities, "edit_code", path="a.py", old="1)", new="2)")
+    assert "SyntaxError" in edited and "line 2" in edited
+    assert (root / "a.py").read_text() == BROKEN.replace("1)", "2)")
 
 
 @pytest.mark.parametrize(("name", "content", "old"), [

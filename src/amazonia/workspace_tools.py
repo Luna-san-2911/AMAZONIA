@@ -241,15 +241,31 @@ def _edit_tools(root, config, protected, journal):
         if protected and protected(path):
             raise ToolError("PROTECTED_INPUT", "This file is a protected verification input for the approved tests")
 
+    from .edit_guard import EditGuard, kind
+    guard = EditGuard()
+
     edits = None
     if journal is not None:
         from .edit_journal import EditJournal
         edits = EditJournal(root, journal, allow_edit)
         edits.recover()
 
+    def _before(path):
+        target = workspace_path(root, path, create=True)
+        if not target.is_file():
+            return (True, None)
+        try:
+            text = _read_source(target, MAX_FILE)
+            return (True, text)
+        except (Blocked, UnicodeDecodeError):
+            return (False, None)
+
     def write_code(path: str, content: str) -> str:
         """Atomically save UTF-8 code within the approved worktree."""
         allow_edit(path)
+        checked, before = _before(path)
+        if checked and isinstance(content, str):
+            guard.check(path, before, content, whole_file=True)
         return _save(path, content)
 
     def _save(path, content, expected=None):
@@ -275,6 +291,7 @@ def _edit_tools(root, config, protected, journal):
                 message = "Edit target must match exactly once; read the relevant range again"
             raise ToolError("EDIT_TARGET_AMBIGUOUS" if matches else "EDIT_TARGET_MISSING", message,
                             retryable=True, matches=matches, suggested_tools=("search_code", "read_code_range"))
+        guard.check(path, text, edited)
         from hashlib import sha256
         return _save(path, edited, sha256(text.encode("utf8")).hexdigest())
 
@@ -286,6 +303,13 @@ def _edit_tools(root, config, protected, journal):
         target = workspace_path(root, destination, create=True)
         if not source.is_file() or target.exists():
             raise Blocked("Move requires one source file and a new destination")
+        if kind(destination) is not None:
+            try:
+                text = _read_source(source, MAX_FILE)
+            except (Blocked, UnicodeDecodeError):
+                text = None
+            if text is not None:
+                guard.check(destination, text, text, before_name=path)
         if edits:
             expected = checksum(source)
             change = edits.apply([{"path": destination, "sha256": "", "content": _read_source(source, MAX_FILE)},
