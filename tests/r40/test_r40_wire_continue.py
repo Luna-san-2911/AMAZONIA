@@ -257,10 +257,10 @@ def test_run_continue_goes_on_after_a_spent_budget_and_exits_zero(state, monkeyp
     code, events, err = run_cli(state, monkeypatch, capsys, "--continue", "4", "--hours", "1")
     assert code == 0
     kinds = [e["type"] for e in events]
-    assert kinds[0] == "turn_started" and kinds.count("slice_ended") == 2
-    assert [e["reason"] for e in events if e["type"] == "slice_ended"] == ["budget", "done"]
+    assert kinds[0] == "turn_started" and kinds.count("slice_ended") == 3
+    assert [e["reason"] for e in events if e["type"] == "slice_ended"] == ["budget", "budget", "done"]
+    assert kinds.count("turn_finished") == 1 and "error" not in kinds
     assert kinds[-1] == "turn_finished" and events[-1]["text"] == "long done" and events[-1]["stop"] == "end_turn"
-    assert kinds.index("slice_ended") > kinds.index("turn_finished")  # the first turn_finished is the budget stop
     assert calls[1][0] is None and calls[1][1]["renew_exhausted"] is True
 
 

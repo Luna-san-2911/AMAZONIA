@@ -76,6 +76,24 @@ SURFACE_WORDING = {"terminal": "in the terminal", "terminal-cli": "in the termin
                    "client": "in the client (ACP)"}
 
 
+def follow_up_text(selection, status, via):
+    """The request the model gets after an approved proposal ran (status executed, failed or
+    needs_reconciliation). One text for every surface and for a pick-up, naming the approver truthfully."""
+    if status == "failed":
+        return (f"Approved proposal {selection} failed before any effect, so nothing was executed. "
+                "Read its action_history result. Correct the reported precondition and "
+                "propose a new action only if it is still needed.")
+    if status == "needs_reconciliation":
+        return (f"Approved proposal {selection} needs reconciliation. Read its action_history result. "
+                "Choose safe checks to learn what happened before proposing a recovery. "
+                "Never replay a potentially applied effect.")
+    return (f"The owner approved proposal {selection} {SURFACE_WORDING.get(via, SURFACE_WORDING['terminal'])} "
+            "and it was executed. "
+            "Retrieve its recorded result with action_history. "
+            "Continue within the approved scope; propose new effects for review. "
+            "If the result provides a reusable verified lesson, inspect learning evidence.")
+
+
 @dataclass
 class Executed:
     """What running one approved proposal did, for any surface to show.
@@ -94,6 +112,8 @@ class ApprovalOutcome:
     reply: dict | None = None
     proposals: list = field(default_factory=list)
     receipt: dict | None = None
+    id: str = ""
+    error: str = ""  # a follow-up turn that failed or spent its budget (the claim stays: never run twice)
 
 
 @dataclass
@@ -117,9 +137,12 @@ class ChatEngine:
     def new_proposals(self, since):
         return [rec for rec in self.actions.pending(self.session) if (rec.get("created_at") or 0) >= since]
 
-    def run_turn(self, user, bus=None, *, steering_id=None):
+    def run_turn(self, user, bus=None, *, steering_id=None, budget_continues=None):
         """One user turn. Raises what the turn raises (after an `error` event), so each surface
-        keeps its own handling: the terminal prints it, `run` maps it to an exit code."""
+        keeps its own handling: the terminal prints it, `run` maps it to an exit code.
+
+        `budget_continues()` says the surface will continue a spent budget by itself: the slice then
+        ends with `slice_ended(budget)` and the turn's single `turn_finished` comes at the end."""
         bus = bus or EventBus(self.session)
         started = time.time()
         bus.emit("turn_started", text=user)
@@ -133,7 +156,7 @@ class ChatEngine:
                 reply = self.agent.turn(prompt, progress=observer, steering_id=steering_id)
                 take_steering(self.home.store, self.session, steering_id)
         except Exception as exc:
-            self._failed(bus, exc)
+            self._failed(bus, exc, continues=budget_continues)
             raise
         outcome = TurnOutcome(reply, memory_receipt, learning_receipt)
         try:
@@ -146,8 +169,11 @@ class ChatEngine:
         return outcome
 
     @staticmethod
-    def _failed(bus, exc):
+    def _failed(bus, exc, continues=None):
         from .egin_runtime import TurnBudgetExhausted
+        if isinstance(exc, TurnBudgetExhausted) and continues is not None and continues():
+            bus.emit("slice_ended", reason="budget")
+            return
         bus.emit("error", message=f"{type(exc).__name__}: {str(exc)[:500]}")
         bus.emit("turn_finished", text="",
                  stop="budget" if isinstance(exc, TurnBudgetExhausted) else "blocked", warnings=[])
@@ -179,22 +205,14 @@ class ChatEngine:
         except Exception:
             receipt = actions.receipt(selection, session)
             if receipt["status"] == "failed":
-                return Executed("failed", receipt=receipt, follow_up=(
-                    f"Approved proposal {selection} failed before any effect, so nothing was executed. "
-                    "Read its action_history result. Correct the reported precondition and "
-                    "propose a new action only if it is still needed."))
+                return Executed("failed", receipt=receipt,
+                                follow_up=follow_up_text(selection, "failed", via))
             if receipt["status"] != "needs_reconciliation":
                 raise
-            return Executed("needs_reconciliation", receipt=receipt, follow_up=(
-                f"Approved proposal {selection} needs reconciliation. Read its action_history result. "
-                "Choose safe checks to learn what happened before proposing a recovery. "
-                "Never replay a potentially applied effect."))
-        return Executed("executed", result=result, receipt=actions.receipt(selection, session), follow_up=(
-            f"The owner approved proposal {selection} {SURFACE_WORDING.get(via, SURFACE_WORDING['terminal'])} "
-            "and it was executed. "
-            "Retrieve its recorded result with action_history. "
-            "Continue within the approved scope; propose new effects for review. "
-            "If the result provides a reusable verified lesson, inspect learning evidence."))
+            return Executed("needs_reconciliation", receipt=receipt,
+                            follow_up=follow_up_text(selection, "needs_reconciliation", via))
+        return Executed("executed", result=result, receipt=actions.receipt(selection, session),
+                        follow_up=follow_up_text(selection, "executed", via))
 
     def follow_up_turn(self, rec, follow_up, progress):
         """The model turn after an approved action; returns (reply, learning receipt).
@@ -247,14 +265,19 @@ class ChatEngine:
         started = time.time()
         done = self.execute_approved(rec, rec_id, via="client")
         bus.emit("approval_result", id=rec_id, status=done.status)
-        outcome = ApprovalOutcome(done.status, receipt=done.receipt)
-        if done.follow_up is None:
+        outcome = ApprovalOutcome(done.status, receipt=done.receipt, id=rec_id)
+        if done.follow_up is None or not self.actions.claim_follow_up(rec_id, self.session, "client"):
             return outcome
         try:
-            reply, learning_receipt = self.follow_up_turn(rec, done.follow_up, Observer(bus))
+            self._follow(rec, done.follow_up, bus, started, outcome)
         except Exception as exc:
             self._failed(bus, exc)
             raise
+        return outcome
+
+    def _follow(self, rec, follow_up, bus, started, outcome):
+        """The model turn after an executed proposal, its events, and the new proposals it made."""
+        reply, learning_receipt = self.follow_up_turn(rec, follow_up, Observer(bus))
         try:
             from .learning import acknowledge_session_guidance
             acknowledge_session_guidance(self.home.store, self.session, learning_receipt)
@@ -268,7 +291,41 @@ class ChatEngine:
         self._proposal_events(bus, outcome.proposals)
         bus.emit("turn_finished", text=reply.get("text", ""),
                  stop="waiting_approval" if outcome.proposals else "end_turn", warnings=turn_warnings(reply))
-        return outcome
+
+    # -- pick-up: the follow-up of an approval made by `amazonia approve` in another process ----
+
+    def pickable(self):
+        """This chat's proposals approved with `amazonia approve` that ran and have no follow-up yet."""
+        from .session_registry import predecessor_proposals
+        archived = predecessor_proposals(self.home.store, self.session)
+        rows = [rec for rec in self.home.store.items("proposals")
+                if isinstance(rec, dict) and rec.get("session") == self.session
+                and rec.get("approved_via") == "terminal-cli" and rec.get("started_at")
+                and rec.get("status") in {"completed", "failed", "needs_reconciliation"}
+                and not rec.get("followed_up_by") and not archived.get(rec.get("id"))]
+        return sorted(rows, key=lambda r: r.get("started_at") or 0)
+
+    def pick_up(self, bus=None, surface="pickup"):
+        """Run the model's follow-up turn for each terminal-cli approval of this chat, once.
+
+        The claim marker is set before the turn, so a second process or call never repeats it, and
+        a follow-up that fails is reported in its outcome rather than retried. Returns outcomes."""
+        bus = bus or EventBus(self.session)
+        outcomes = []
+        for rec in self.pickable():
+            if not self.actions.claim_follow_up(rec["id"], self.session, surface):
+                continue
+            status = "executed" if rec["status"] == "completed" else rec["status"]
+            outcome = ApprovalOutcome(status, id=rec["id"])
+            started = time.time()
+            bus.emit("approval_result", id=rec["id"], status=status)
+            try:
+                self._follow(rec, follow_up_text(rec["id"], status, "terminal-cli"), bus, started, outcome)
+            except Exception as exc:  # noqa: BLE001 - the effect is recorded; report, never retry
+                self._failed(bus, exc)
+                outcome.error = f"{type(exc).__name__}: {str(exc)[:300]}"
+            outcomes.append(outcome)
+        return outcomes
 
     def reject(self, rec_id, bus=None):
         result = self.actions.reject(rec_id, self.session)

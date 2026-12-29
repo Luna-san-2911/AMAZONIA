@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from .actions import Actions
 from .auto_continue import status as continuation_status
-from .chat_approvals import _review_input
+from .chat_approvals import _pick_up, _review_input
 from .chat_display import _acknowledge_behavior, _banner, _display_turn
 from .chat_engine import ChatEngine, prepare_prompt
 from .chat_steering import _hub_inbox, _steering_review
@@ -41,6 +41,14 @@ def _prepare_prompt(home, agent, session, user):
     return prepare_prompt(home, agent, session, user, verification=verification_status)
 
 
+def _pick_up_quietly(engine, home, session, actions, terminal):
+    """Pick up terminal approvals; a failure is shown and never ends the chat."""
+    try:
+        _pick_up(engine, home, session, actions, terminal)
+    except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
+        terminal.line(f"AMAZONIA: {exc}", style="yellow")
+
+
 def _budget_spent(home, session, agent, actions, terminal, exc):
     """A turn spent its budget: continue by itself within the terminal-set limits, else say how."""
     from .auto_continue import allowed
@@ -75,6 +83,7 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     engine = ChatEngine(home, agent, actions, session, prepare=lambda *a: _prepare_prompt(*a))
     _banner(home, terminal, model=model, session=session, egin_session=egin_session)
     while True:
+        _pick_up_quietly(engine, home, session, actions, terminal)
         try:
             user = input("\nYou > ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -95,6 +104,7 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
                 if queued is None:
                     continue
                 user, steering_id = queued
+            _pick_up_quietly(engine, home, session, actions, terminal)
             with terminal.activity("Preparing conversation context") as progress:
                 bus = EventBus(session, TerminalSink(progress))
                 outcome = engine.run_turn(user, bus, steering_id=steering_id)

@@ -68,7 +68,8 @@ def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, co
         bus = EventBus(session, JsonlSink(out))
         started = time.time()
         try:
-            outcome = engine.run_turn(prompt, bus)
+            outcome = engine.run_turn(prompt, bus, budget_continues=lambda: _will_continue(
+                home, session, model, continue_slices, continue_hours))
         except TurnBudgetExhausted as exc:
             outcome = _continued(engine, home, agent, session, model, bus, exc, err,
                                  continue_slices, continue_hours, started)
@@ -90,13 +91,27 @@ def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, co
         return DONE
 
 
-def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours, started):
-    """Continue a spent turn: a TurnOutcome when it finished, else the exit code to return."""
-    from .auto_continue import ContinuationLimits, allowed, continue_turn, default_limits, stop_text
-    from .chat_engine import TurnOutcome
+def _limits(home, session, slices, hours):
+    """The continuation limits of this run: the flags, else the terminal-set defaults, else None."""
+    from .auto_continue import ContinuationLimits, default_limits
     limits = default_limits(home.store, session)
     if slices is not None:
         limits = ContinuationLimits(slices, hours if hours is not None else (limits.hours if limits else 1.0))
+    return limits
+
+
+def _will_continue(home, session, model, slices, hours):
+    """True when a spent budget goes on by itself, so the first slice does not end the turn."""
+    from .auto_continue import allowed
+    limits = _limits(home, session, slices, hours)
+    return limits is not None and allowed(home.store, model, limits)[0]
+
+
+def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours, started):
+    """Continue a spent turn: a TurnOutcome when it finished, else the exit code to return."""
+    from .auto_continue import allowed, continue_turn, stop_text
+    from .chat_engine import TurnOutcome
+    limits = _limits(home, session, slices, hours)
     if limits is None:
         print(f"AMAZONIA: {exc}", file=err)
         return BUDGET
@@ -108,6 +123,9 @@ def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours
     if reply is None:
         print(f"AMAZONIA: continuation stopped ({reason}). " + stop_text(reason, home.store, model, limits),
               file=err)
+        # The first slice ended with slice_ended: the turn still gets its one turn_finished.
+        stop = {"blocked": "blocked", "pending_proposal": "waiting_approval"}.get(reason, "budget")
+        bus.emit("turn_finished", text="", stop=stop, warnings=[])
         return {"blocked": FAILED, "pending_proposal": WAITING}.get(reason, BUDGET)
     outcome = TurnOutcome(reply)
     try:

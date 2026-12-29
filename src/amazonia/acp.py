@@ -17,11 +17,14 @@ a permission request can arrive while it waits.
 Approvals follow R40 decision D1: a `client` proposal (non-floor, not NEVER_AUTO) is offered to the
 client with the exact record and fingerprint and runs only after an allow answer that carries that
 fingerprint in its option id. Floor-class and NEVER_AUTO proposals are never offered: they wait for
-the trusted terminal. The engine refuses them on its own as well (ChatEngine.approve).
+the trusted terminal. The engine refuses them on its own as well (ChatEngine.approve). The prompt
+stays open while one waits (AMAZONIA_ACP_APPROVAL_WAIT seconds); once `amazonia approve <id>` ran in
+a terminal, this process picks it up and streams the model's follow-up turn in the same prompt.
 """
 from __future__ import annotations
 
 import json
+import os
 import queue
 import sys
 import threading
@@ -38,6 +41,7 @@ from .storage import Blocked
 
 PROTOCOL_VERSION = 1
 MAX_APPROVALS_PER_PROMPT = 10
+APPROVAL_WAIT_DEFAULT, APPROVAL_WAIT_MAX, APPROVAL_POLL = 1800.0, 86400.0, 2.0
 INVALID_PARAMS, METHOD_NOT_FOUND, INTERNAL, PARSE_ERROR, BUSY = -32602, -32601, -32603, -32700, -32000
 # Home capability names that only read; every other call is `other` (no edit/fetch kinds exist in Home).
 READ_TOOLS = frozenset({"inspect_status", "action_history", "action_schema", "read_context",
@@ -100,6 +104,7 @@ class AcpSession:
         self.busy = threading.Lock()
         agent.cancelled = self.cancel.is_set
         self.open_calls, self.counter, self.streamed = {}, 0, set()
+        self.picked = set()  # proposals whose terminal approval this process followed up
 
 
 class AcpServer:
@@ -109,6 +114,7 @@ class AcpServer:
         self.sessions, self.closed = {}, threading.Event()
         self._write_lock, self._ids, self._waiting = threading.Lock(), iter(range(1000, 10**9)), {}
         self._threads = []
+        self.approval_poll = APPROVAL_POLL
 
     # -- transport ---------------------------------------------------------------------------
 
@@ -259,7 +265,12 @@ class AcpServer:
         stop, started = "end_turn", time.time()
         try:
             try:
-                outcome = sess.engine.run_turn(text, bus)
+                picked = self._pick_up(sess, bus)  # approved in a terminal while no prompt ran
+                if picked:
+                    stop = self._approvals(sess, bus, picked)
+                    if stop != "end_turn" or sess.cancel.is_set():
+                        return "cancelled" if sess.cancel.is_set() else stop
+                outcome = sess.engine.run_turn(text, bus, budget_continues=lambda: self._continues(sess))
             except TurnBudgetExhausted as exc:
                 outcome = self._continue(sess, bus, exc, started)
             if outcome is None:
@@ -275,6 +286,12 @@ class AcpServer:
         if sess.cancel.is_set():
             return "cancelled"
         return stop
+
+    def _continues(self, sess):
+        """True when a spent budget goes on by itself, so the first slice does not end the turn."""
+        from . import auto_continue as ac
+        limits = ac.default_limits(self.home.store, sess.id)
+        return limits is not None and ac.allowed(self.home.store, self.model, limits)[0]
 
     def _continue(self, sess, bus, exc, started):
         """Continue a spent turn within the terminal-set default limits; None when it stays unfinished.
@@ -361,18 +378,43 @@ class AcpServer:
 
     # -- approvals (D1) ----------------------------------------------------------------------
 
+    @staticmethod
+    def approval_wait():
+        """Seconds a prompt waits for a terminal approval: AMAZONIA_ACP_APPROVAL_WAIT, default 1800, at most 86400."""
+        try:
+            value = float(os.environ.get("AMAZONIA_ACP_APPROVAL_WAIT", ""))
+        except ValueError:
+            return APPROVAL_WAIT_DEFAULT
+        return min(value, APPROVAL_WAIT_MAX) if value > 0 else APPROVAL_WAIT_DEFAULT
+
+    def _pick_up(self, sess, bus):
+        """Stream the follow-up of terminal approvals of this chat; return the proposals they made."""
+        proposals = []
+        for outcome in sess.engine.pick_up(bus, surface="acp"):
+            sess.picked.add(outcome.id)
+            self.message(sess, f"Picked up approval {outcome.id} from the terminal.")
+            if outcome.error:
+                self.message(sess, f"AMAZONIA: {outcome.error}")
+            proposals.extend(outcome.proposals)
+        return proposals
+
     def _approvals(self, sess, bus, proposals):
-        queue_, handled = list(proposals), 0
-        while queue_:
+        queue_, handled, waiting = list(proposals), 0, []
+        while queue_ or waiting:
             if sess.cancel.is_set():
                 return "cancelled"
+            if not queue_:
+                resolved = self._wait_terminal(sess, bus, waiting)
+                if resolved is None:
+                    return "cancelled" if sess.cancel.is_set() else "end_turn"
+                queue_.extend(resolved)
+                continue
             rec = queue_.pop(0)
             if needs_terminal(rec):
                 self.message(sess, (
-                    f"Waiting for terminal approval: {rec['action']} {rec['id']} "
-                    f"(fingerprint {rec['fingerprint'][:12]}). Approve it in a terminal with "
-                    f"`amazonia approve {rec['id']}`. That command is not available in this release, "
-                    "so the proposal stays pending."))
+                    f"Waiting for terminal approval: run `amazonia approve {rec['id']}` in a terminal "
+                    f"(fingerprint {rec['fingerprint'][:12]})."))
+                waiting.append(rec)
                 continue
             handled += 1
             if handled > MAX_APPROVALS_PER_PROMPT:
@@ -389,6 +431,7 @@ class AcpServer:
                 outcome = sess.engine.approve(rec["id"], rec["fingerprint"], bus)
             except Blocked as exc:
                 self.message(sess, f"AMAZONIA: {exc}")
+                queue_.extend(self._pick_up(sess, bus))  # approved in a terminal meanwhile
                 continue
             except Exception as exc:  # noqa: BLE001 - a failed follow-up must not hide the receipt
                 self.message(sess, f"AMAZONIA: {type(exc).__name__}: {str(exc)[:300]}")
@@ -398,7 +441,45 @@ class AcpServer:
             if outcome.status != "executed":
                 self.message(sess, f"Proposal {rec['id']}: {outcome.status.replace('_', ' ')}.")
             queue_.extend(outcome.proposals)
+            queue_.extend(self._pick_up(sess, bus))
         return "end_turn"
+
+    def _wait_terminal(self, sess, bus, waiting):
+        """Poll the proposals waiting for `amazonia approve` until a follow-up has run for one.
+
+        Returns the proposals the picked-up follow-ups made (possibly none once nothing waits any
+        more), or None when the prompt is cancelled or the wait ran out: the proposals then stay
+        pending. This process never approves anything itself."""
+        from .proposal_expiry import shown_status
+        deadline = time.monotonic() + self.approval_wait()
+        while True:
+            made = self._pick_up(sess, bus)
+            for rec in list(waiting):
+                try:
+                    status = shown_status(self.home.store, sess.actions.get(rec["id"], sess.id))
+                except Exception:  # noqa: BLE001 - unreadable just now; keep waiting
+                    continue
+                if status in ("pending", "executing"):
+                    continue  # still the owner's decision, or the terminal is running it
+                waiting.remove(rec)
+                if status == "rejected":
+                    self.message(sess, f"Proposal {rec['id']} was rejected in the terminal.")
+                elif status in ("completed", "failed", "needs_reconciliation"):
+                    if rec["id"] not in sess.picked:
+                        self.message(sess, f"Proposal {rec['id']} was approved in the terminal; "
+                                           "its follow-up was already handled.")
+                else:
+                    self.message(sess, f"Proposal {rec['id']} is {status} and was not approved.")
+            if made or not waiting:
+                return made
+            if sess.cancel.wait(self.approval_poll) or self.closed.is_set():
+                return None
+            if time.monotonic() >= deadline:
+                ids = ", ".join(rec["id"] for rec in waiting)
+                self.message(sess, f"Stopped waiting for terminal approval of {ids}; they stay pending. "
+                                   "Approve with `amazonia approve <id>`; the follow-up runs at the "
+                                   "next prompt.")
+                return None
 
     def _ask(self, sess, rec):
         """Offer one client proposal; return allow, reject or cancelled. Anything unclear is not allow."""
