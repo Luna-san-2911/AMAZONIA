@@ -32,6 +32,34 @@ class ActionDefinitionError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Params:
+    """The parameter names of one action, as a type.
+
+    required, optional: names the model may send; propose refuses any other name and any
+        missing required name.
+    internal: names the harness adds (or reads from older stored proposals) after propose,
+        such as `fingerprint`; the model may never send them.
+    notes: keys of the describe_action contract that document a nested structure or a limit
+        and are not parameters.
+    """
+
+    required: tuple[str, ...] = ()
+    optional: tuple[str, ...] = ()
+    internal: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+    @property
+    def accepted(self) -> tuple[str, ...]:
+        """Every name the model may send."""
+        return self.required + self.optional
+
+    @property
+    def declared(self) -> frozenset[str]:
+        """Every name a preflight, dispatch or prepare step may read."""
+        return frozenset(self.required + self.optional + self.internal)
+
+
+@dataclass(frozen=True)
 class ActionDef:
     """Everything the harness knows about one action; `name` must equal the folder name.
 
@@ -43,6 +71,10 @@ class ActionDef:
     preflight: read-only check `(home, store, parameters)` run before the first effect, or
         None when the action has no local check.
     dispatch: the effect `(home, store, action, parameters)`, run only after approval.
+    params: the parameter names the action reads (see Params); the contract keys are a subset.
+    prepare: `(home, store, parameters, session) -> parameters`, run at propose after the names
+        are checked and before the proposal is fingerprinted; it validates the request and
+        freezes Home-owned context into the parameters. None when the request needs no step.
     """
 
     name: str = ""
@@ -51,6 +83,8 @@ class ActionDef:
     contract: dict | Callable[[], dict] | None = None
     preflight: Callable | None = None
     dispatch: Callable | None = None
+    params: Params = Params()
+    prepare: Callable | None = None
 
     def parameters(self) -> dict:
         """The contract as a dict."""

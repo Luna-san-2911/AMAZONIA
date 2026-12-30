@@ -132,7 +132,7 @@ def test_docs_are_current_and_the_check_names_the_fix(tmp_path, capsys):
 
 PROBE = textwrap.dedent('''\
     """annotate_dossier: a probe action added by one folder and nothing else."""
-    from ...action_defs.definition import ActionDef
+    from ...action_defs.definition import ActionDef, Params
 
     CONTRACT = {"dossier": "approved dossier ID", "note": "text"}
 
@@ -147,7 +147,8 @@ PROBE = textwrap.dedent('''\
 
 
     ACTION = ActionDef(name="annotate_dossier", effect_class="local-write", never_auto="probe reason",
-                       contract=CONTRACT, preflight=preflight, dispatch=dispatch)
+                       contract=CONTRACT, preflight=preflight, dispatch=dispatch,
+                       params=Params(required=("dossier", "note")))
     ''')
 
 REPLAY = textwrap.dedent('''\
@@ -191,7 +192,7 @@ def test_a_new_folder_appears_in_every_view_with_no_other_edit(tmp_path):
 
 # --- malformed folders fail at load, naming the folder and the fix ---------------------------
 
-HEADER = "from amazonia.action_defs.definition import ActionDef\n"
+HEADER = "from amazonia.action_defs.definition import ActionDef, Params\n"
 
 
 def make_package(tmp_path, monkeypatch, files):
@@ -207,7 +208,7 @@ def make_package(tmp_path, monkeypatch, files):
 
 
 GOOD = ('ACTION = ActionDef(name="{n}", effect_class="read", contract={{"a": "b"}}, '
-        'dispatch=lambda home, store, action, p: None)\n')
+        'dispatch=lambda home, store, action, p: None, params=Params(required=("a",)))\n')
 BAD = {
     "name_mismatch": ('ACTION = ActionDef(name="other_name", effect_class="read", contract={"a": "b"}, '
                       'dispatch=lambda home, store, action, p: None)\n', "other_name"),

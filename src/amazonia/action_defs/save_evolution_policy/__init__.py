@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, field_names
+from ...action_defs.definition import ActionDef, Params, field_names
 from ...effects import require
 from ...storage import PreconditionFailed
 
@@ -30,6 +30,13 @@ def dispatch(home, store, action, p):
     return save_policy(store, EvolutionPolicy(**p["policy"]))
 
 
+def prepare(home, store, parameters, session):
+    from ...evolution import EvolutionPolicy
+
+    EvolutionPolicy(**parameters["policy"])
+    return parameters
+
+
 ACTION = ActionDef(
     name="save_evolution_policy",
     effect_class="cost",
@@ -37,4 +44,6 @@ ACTION = ActionDef(
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("policy",)),
+    prepare=prepare,
 )

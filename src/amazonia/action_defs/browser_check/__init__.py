@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
 
 
@@ -29,6 +29,12 @@ def dispatch(home, store, action, p):
     return run_browser(store, p)
 
 
+def prepare(home, store, parameters, session):
+    from ...browser_check import prepare_browser
+
+    return prepare_browser(store, parameters)
+
+
 ACTION = ActionDef(
     name="browser_check",
     effect_class="read",
@@ -36,4 +42,10 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("project", "files", "click", "observe", "expected"),
+        optional=("worktree",),
+        internal=("hashes",),
+    ),
+    prepare=prepare,
 )

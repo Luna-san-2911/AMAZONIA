@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
+from ...action_defs.shared_prepare import policy_registered
 from ...action_defs.shared_preflight import active_policy
 
 
@@ -29,4 +30,9 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=active_policy("Evolution policy disabled or paused"),
     dispatch=dispatch,
+    params=Params(
+        required=("policy_id", "task_root", "expected_seed_hash", "expected_evaluator_hash"),
+        optional=("model", "timeout"),
+    ),
+    prepare=policy_registered("Approved evolution policy required"),
 )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
 
 
@@ -37,4 +37,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("project", "question", "queries"), optional=("scope", "depth")),
 )

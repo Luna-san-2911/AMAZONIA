@@ -9,18 +9,27 @@ are views over it. docs/ACTIONS.md is generated from it:
     python -m amazonia.action_registry --write-docs
     python -m amazonia.action_registry --check
 
+Each folder also declares the parameter names it accepts (`ActionDef.params`). `check_parameters`
+refuses a wrong name at propose, before any prepare step, and `undeclared_reads` scans an
+action's preflight and dispatch for names it reads without declaring.
+
 A malformed folder fails at load with a message that names the folder and the fix.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib
+import inspect
+import re
+import sys
+import textwrap
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 from .action_defs.definition import (CLASSES, FLOOR, PACKAGE, ActionDef, ActionDefinitionError,
-                                     folder_names)
+                                     Params, folder_names)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "ACTIONS.md"
 STALE = "run python -m amazonia.action_registry --write-docs"
@@ -53,12 +62,46 @@ class Registry:
         return {name: a.dispatch for name, a in self.actions.items()}
 
     def contract(self, name: str) -> dict:
-        """The describe_action parameters of one action."""
-        parameters = self.actions[name].parameters()
+        """The describe_action parameters of one action; every key is a declared name or a note."""
+        action = self.actions[name]
+        parameters = action.parameters()
         if not isinstance(parameters, dict) or not parameters:
             raise ActionDefinitionError(f"action_defs/{name}: the contract must build a non-empty dict "
                                         "of parameter names to descriptions")
+        unknown = [key for key in parameters if key not in action.params.declared | set(action.params.notes)]
+        if unknown:
+            raise _invalid(name, f"the contract describes {', '.join(unknown)}, which params does not declare",
+                           "add the name to params.required or params.optional, or to params.notes when it "
+                           "only documents a nested structure")
         return parameters
+
+    def check_parameters(self, name: str, parameters: dict) -> None:
+        """Refuse parameter names the action does not accept; ArgumentError lists the allowed names."""
+        from .tool_errors import ArgumentError
+
+        spec = self.actions[name].params
+        accepted = spec.accepted
+        suggested_tools = ("action_schema",)
+        names = ", ".join(accepted)
+        for key in parameters:
+            shown = key if isinstance(key, str) and _SHORT_NAME.fullmatch(key) else None
+            if key in spec.internal:
+                raise ArgumentError(shown or "parameters", f"{shown} is set by the harness and is not a "
+                                    f"parameter of {name}; allowed: {names}.", allowed=accepted,
+                                    suggested_tools=suggested_tools)
+            if key not in accepted:
+                raise ArgumentError(shown or "parameters", (f"Unknown parameter {shown} for {name}; "
+                                    if shown else f"Unknown parameter for {name}; ")
+                                    + f"allowed: {names}.", allowed=accepted, value=shown,
+                                    suggested_tools=suggested_tools)
+        missing = [key for key in spec.required if key not in parameters]
+        if missing:
+            raise ArgumentError(missing[0], f"{name} requires the parameter {missing[0]}; required: "
+                                f"{', '.join(spec.required)}; allowed: {names}.", allowed=accepted,
+                                suggested_tools=suggested_tools)
+
+
+_SHORT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 
 
 def _invalid(folder: str, problem: str, fix: str) -> ActionDefinitionError:
@@ -97,6 +140,100 @@ def _validate(folder: str, action: ActionDef) -> None:
         raise _invalid(folder, "preflight is not callable", "set preflight to a function or None")
     if not callable(action.dispatch):
         raise _invalid(folder, "it has no dispatch handler", "set dispatch=<function>(home, store, action, p)")
+    if action.prepare is not None and not callable(action.prepare):
+        raise _invalid(folder, "prepare is not callable", "set prepare to a function "
+                       "(home, store, parameters, session) -> parameters, or None")
+    _validate_params(folder, action.params)
+
+
+def _validate_params(folder: str, params: Params) -> None:
+    if not isinstance(params, Params):
+        raise _invalid(folder, "params has the wrong type", "use Params(required=(...), optional=(...))")
+    groups = {"required": params.required, "optional": params.optional, "internal": params.internal,
+              "notes": params.notes}
+    seen: dict[str, str] = {}
+    for group, names in groups.items():
+        if not isinstance(names, tuple):
+            raise _invalid(folder, f"params.{group} is not a tuple", "declare names as a tuple")
+        for name in names:
+            if not isinstance(name, str) or not name.isidentifier():
+                raise _invalid(folder, f"params.{group} has {name!r}, which is not a parameter name",
+                               "use identifier strings")
+            if group in {"required", "optional"} and name.startswith("_"):
+                raise _invalid(folder, f"params.{group} includes the internal name {name}",
+                               "move underscore-prefixed names to params.internal")
+            if name in seen:
+                raise _invalid(folder, f"params declares {name} in {seen[name]} and in {group}",
+                               "declare each name once")
+            seen[name] = group
+    if not params.required:
+        raise _invalid(folder, "params declares no required name",
+                       "set params=Params(required=(...), optional=(...), internal=(...))")
+
+
+def undeclared_reads(action: ActionDef) -> dict[str, set[str]]:
+    """Find parameter keys an action reads without declaring.
+
+    The result maps each handler role to the undeclared names; empty groups are left out.
+    A read is `p["x"]`, `p.get("x")`, `p.pop("x")`, `"x" in p` or any of those on a copy made by
+    `dict(p)`. A handler defined in the action's folder is scanned with every function of that
+    file whose parameter uses the same name. A shared handler is scanned as itself.
+    """
+    found: dict[str, set[str]] = {}
+    handlers = (("preflight", action.preflight, 2), ("dispatch", action.dispatch, 3),
+                ("prepare", action.prepare, 2))
+    for role, function, parameter_position in handlers:
+        if function is None:
+            continue
+        parameter = tuple(inspect.signature(function).parameters)[parameter_position]
+        local = function.__module__.rsplit(".", 1)[-1] == action.name
+        source = (inspect.getsource(sys.modules[function.__module__])
+                  if local else textwrap.dedent(inspect.getsource(function)))
+        missing = _reads(source, None if local else function.__name__, parameter) - action.params.declared
+        if missing:
+            found[role] = missing
+    return found
+
+
+def _reads(source: str, only: str | None, parameter: str) -> set[str]:
+    """String keys read from the named parameter in all functions or the selected function."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.FunctionDef) or (only is not None and node.name != only):
+            continue
+        if parameter not in [arg.arg for arg in node.args.args]:
+            continue
+        aliases = {parameter}
+        for inner in ast.walk(node):
+            if (isinstance(inner, ast.Assign) and isinstance(inner.value, ast.Call)
+                    and isinstance(inner.value.func, ast.Name) and inner.value.func.id == "dict"
+                    and len(inner.value.args) == 1 and _is(inner.value.args[0], aliases)):
+                aliases |= {t.id for t in inner.targets if isinstance(t, ast.Name)}
+        for inner in ast.walk(node):
+            key = _read_key(inner, aliases)
+            if key is not None:
+                names.add(key)
+    return names
+
+
+def _is(node, aliases) -> bool:
+    return isinstance(node, ast.Name) and node.id in aliases
+
+
+def _literal(node):
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _read_key(node, aliases) -> str | None:
+    if isinstance(node, ast.Subscript) and _is(node.value, aliases):
+        return _literal(node.slice)
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"get", "pop", "setdefault"} and _is(node.func.value, aliases) and node.args):
+        return _literal(node.args[0])
+    if (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn))
+            and _is(node.comparators[0], aliases)):
+        return _literal(node.left)
+    return None
 
 
 def build(package: str = PACKAGE) -> Registry:

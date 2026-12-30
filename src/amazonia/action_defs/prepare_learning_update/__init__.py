@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import unchanged
 from ...storage import PreconditionFailed, digest
 
@@ -37,6 +37,12 @@ def dispatch(home, store, action, p):
     return create_update(store, p)
 
 
+def prepare(home, store, parameters, session):
+    from ...learning_assets import prepare_update
+
+    return prepare_update(store, parameters)
+
+
 ACTION = ActionDef(
     name="prepare_learning_update",
     effect_class="self-change",
@@ -44,4 +50,9 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("repository", "kind", "name", "candidate", "expected_baseline", "instincts"),
+        internal=("path", "packaged_sha256", "instinct_revisions"),
+    ),
+    prepare=prepare,
 )

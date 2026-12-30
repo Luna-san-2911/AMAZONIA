@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_dispatch import evidence_import
 from ...action_defs.shared_preflight import evidence_file
 
@@ -17,4 +17,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=evidence_file,
     dispatch=evidence_import,
+    params=Params(required=("path",)),
 )

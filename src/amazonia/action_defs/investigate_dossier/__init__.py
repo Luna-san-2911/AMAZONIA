@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
+from ...action_defs.shared_prepare import selected_model
 from ...action_defs.shared_dispatch import investigate
 from ...action_defs.shared_preflight import batch_unchanged
 
@@ -26,6 +27,14 @@ CONTRACT = {
 }
 
 
+def prepare(home, store, parameters, session):
+    from ...investigations import prepare_investigation
+
+    return prepare_investigation(
+        store, parameters, session, selected_model(home, store, parameters), scientific=True
+    )
+
+
 ACTION = ActionDef(
     name="investigate_dossier",
     effect_class="egress-query",
@@ -33,4 +42,10 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=batch_unchanged,
     dispatch=investigate,
+    params=Params(
+        required=("project", "dossier_id", "batch_id", "tasks"),
+        optional=("parallel", "model", "include_abstracts", "max_worker_seconds"),
+        internal=("evidence_digest",),
+    ),
+    prepare=prepare,
 )

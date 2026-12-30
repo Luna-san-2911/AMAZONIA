@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
+from ...action_defs.shared_prepare import with_selected_model
 from ...action_defs.shared_preflight import directory
 from ...effects import require
 from ...storage import Blocked, PreconditionFailed, canonical, ident
@@ -209,6 +210,73 @@ def dispatch(home, store, action, p):
         return run_worker(store, **task)
 
 
+def prepare(home, store, parameters, session):
+    # Different conversations may use the same human task label. Freeze a deterministic
+    # session-specific Git worktree identity in the signed proposal; approved older proposals
+    # remain intact.
+    from ...session_registry import code_task_scope, scoped_code_task_id
+
+    parameters = {
+        **parameters,
+        "task_id": scoped_code_task_id(session, parameters["task_id"], code_task_scope(store, session)),
+    }
+    # Do not export scientific or coding prompts to external development history.
+    if "capture_entire" in parameters:
+        if parameters["capture_entire"] is not False:
+            raise PreconditionFailed("Native Entire capture is unavailable; local Egin traces remain private")
+        parameters = {k: v for k, v in parameters.items() if k != "capture_entire"}
+    if "method" in parameters:
+        from ...method_memory import reusable_method, scope_applies
+
+        project = ident(parameters["project"])
+        selected = reusable_method(
+            store, project, ident(parameters["method"]), parameters.get("method_revision", "")
+        )
+        if not scope_applies(selected["scope"], parameters.get("method_scope", "")):
+            raise PreconditionFailed("Method applicability must match the explicitly approved scope")
+        parameters = {**parameters, "method_revision": selected["revision"]}
+    from ...skills import code_guidance
+
+    parameters = {
+        **parameters,
+        "guidance_snapshot": code_guidance(
+            store, parameters.get("skills", []), ident(parameters["project"]), parameters["objective"]
+        ),
+    }
+    from ...project_tests import with_default_tests
+
+    parameters = with_default_tests(store, parameters)
+    from ...acceptance import requirements
+
+    requirements(
+        parameters.get("write"),
+        parameters.get("preflight_tests"),
+        parameters.get("regression_paths"),
+        parameters.get("output_checks"),
+    )
+    from ...autonomy import workspace_limits
+    from ...budgets import coding_budget
+
+    coding_budget(
+        limits=workspace_limits(store)[0],
+        **{
+            name: parameters[name]
+            for name in (
+                "write",
+                "timeout",
+                "preflight_tests",
+                "verification_paths",
+                "preflight_timeout",
+                "max_preflight_repairs",
+                "reproduction_test",
+                "exploration_seconds",
+            )
+            if name in parameters
+        },
+    )
+    return with_selected_model(home, store, parameters)
+
+
 ACTION = ActionDef(
     name="code_task",
     effect_class="local-write",
@@ -216,4 +284,27 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("project", "task_id", "objective"),
+        optional=(
+            "method",
+            "method_scope",
+            "method_revision",
+            "write",
+            "model",
+            "timeout",
+            "skills",
+            "exploration_seconds",
+            "preflight_tests",
+            "reproduction_test",
+            "regression_paths",
+            "output_checks",
+            "verification_paths",
+            "preflight_timeout",
+            "max_preflight_repairs",
+            "capture_entire",
+        ),
+        internal=("guidance_snapshot", "_proposal", "_resume", "_intent", "_candidate"),
+    ),
+    prepare=prepare,
 )

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
+from ...tool_errors import ArgumentError
 from ...storage import PreconditionFailed, ident
 
 
@@ -29,6 +30,14 @@ def dispatch(home, store, action, p):
     return set_policy_enabled(store, p["policy_id"], p["enabled"])
 
 
+def prepare(home, store, parameters, session):
+    if not store.get("evolution_policies", ident(parameters["policy_id"])):
+        raise PreconditionFailed("Register the evolution policy before changing its state")
+    if type(parameters["enabled"]) is not bool:
+        raise ArgumentError("enabled", "Explicit boolean evolution control required")
+    return parameters
+
+
 ACTION = ActionDef(
     name="set_evolution_enabled",
     effect_class="cost",
@@ -36,4 +45,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("policy_id", "enabled")),
+    prepare=prepare,
 )

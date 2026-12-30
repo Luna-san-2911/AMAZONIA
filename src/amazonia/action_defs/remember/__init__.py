@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 
 
 CONTRACT = {"project": "id", "text": "user-approved knowledge"}
@@ -19,4 +19,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    params=Params(required=("project", "text")),
 )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import unchanged
 
 
@@ -34,6 +34,12 @@ def dispatch(home, store, action, p):
     return evaluate_update(store, p)
 
 
+def prepare(home, store, parameters, session):
+    from ...learning_assets import prepare_evaluation
+
+    return prepare_evaluation(store, parameters)
+
+
 ACTION = ActionDef(
     name="evaluate_learning_update",
     effect_class="cost",
@@ -41,4 +47,8 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("update", "model", "timeout", "cases"), internal=("candidate_sha256", "case_digest")
+    ),
+    prepare=prepare,
 )
