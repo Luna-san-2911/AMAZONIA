@@ -508,6 +508,14 @@ amazonia install
 AMAZONIA_EGIN_TEST_STATE="$HOME/.amazonia" python -m pytest -q
 ```
 
+Before pushing, run every CI gate with one command; CI and the test suite run the same list:
+
+```sh
+python scripts/ci_gates.py
+```
+
+It runs `compileall`, the architecture check, the CI ruff selection, the historical-comment check (`scripts/history_check.py`, ratcheted by `tests/fixtures/history_baseline.json`), the check that the current Home specs digest is written only in `tests/fixtures/home_specs_digest.json`, and `scripts/update_specs_digest.py --check`. It stops at the first failure and names the fix. After a deliberate change to the Home capabilities, record the new digest with `python scripts/update_specs_digest.py`.
+
 ### Prebuilt Egin binaries (two-step release)
 
 The pin table cannot contain hashes before the binaries exist, so a release pins them in a

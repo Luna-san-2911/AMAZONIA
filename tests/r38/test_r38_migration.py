@@ -20,6 +20,7 @@ from amazonia.egin_bridge import Capabilities
 from amazonia.egin_runtime import EGIN_REVISION, DefinitionChanged, EginSession, definition_settings
 from amazonia.process import Result
 from amazonia.storage import Blocked, checksum, digest
+from specs_digest import HOME_SPECS_SHA256
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 ROOT = Path(__file__).parents[2]
@@ -163,8 +164,8 @@ def test_settled_and_paused_checkpoints_migrate(home, binary, keys, release, rou
         assert "<home-verification-guidance>" in json.dumps(before["messages"][1])
     # The new binding is the one a new chat on this route gets.
     caps = Capabilities(create_tools(home, Actions(home), "fixture"))
-    # The current specs, inspect_local (P4.6) and answer_project (P5.3) included, not the unreleased P3.2 specs.
-    assert digest(caps.specs) == "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
+    # The current specs, not an earlier draft of them.
+    assert digest(caps.specs) == HOME_SPECS_SHA256
     assert "inspect_local" in json.dumps(caps.specs)
     settings = definition_settings(selection)
     assert after["binding"] == digest([*identity(selection, binary)[:3], settings, session.instructions, caps.specs])

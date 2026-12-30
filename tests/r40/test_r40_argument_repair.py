@@ -11,7 +11,7 @@ from amazonia.egin_bridge import Capabilities
 from amazonia.storage import digest
 from r38.conftest import call, home, remote  # noqa: F401 - Home fixture
 
-HOME_SPECS_SHA256 = "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
+from specs_digest import HOME_SPECS_SHA256
 
 
 def make(seen):

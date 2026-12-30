@@ -37,10 +37,7 @@ jobs:
       - name: Install package and test tools
         run: python -m pip install -e ".[test]" "ruff==0.14.9"
       - name: Check syntax, imports and undefined names
-        run: |
-          python -m compileall -q src/amazonia
-          python scripts/architecture_check.py --check > architecture.json
-          ruff check src/amazonia --select E4,E7,E9,F821,F822,F823 --output-format concise
+        run: python scripts/ci_gates.py
       - name: Run fast regression and simulated SLURM tests
         run: python -m pytest -q -rs
       - name: Verify package and CLI
