@@ -43,7 +43,7 @@ R39_HOME_PROMPT_SHA256 = (
 )
 SPECS_49B2FC4C = ("home_specs_49b2fc4c.json",
                   "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9")
-# R41 kept both R39 prompts and changed only the specs.
+# These specs pair with the same prompts as SPECS_49B2FC4C.
 SPECS_0403ADD1 = ("home_specs_0403add1.json",
                   "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014")
 MARKER = "\n\n# Environment\n"

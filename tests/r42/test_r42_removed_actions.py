@@ -105,7 +105,7 @@ def test_every_signed_proposal_is_approvable_exactly_when_its_action_exists():
 
 @pytest.mark.parametrize("family", binding.FAMILIES)
 def test_a_chat_bound_to_the_r41_specs_is_recognised(home, binary, family):
-    """The R39 fixture chat, rebound to the R41 specs: both releases share their prompts."""
+    """A stored fixture chat rebound to the newest frozen specs, which share its prompt."""
     _, key, selection = binding.seed(home.store, family, "settled")
     state = home.store.get("egin_sessions", key)
     row = binding.row_for("R41")
