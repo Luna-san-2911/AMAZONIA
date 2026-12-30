@@ -16,6 +16,14 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    import json
+    rows = []
+    rows += ["Run project JavaScript in disposable sandboxed Chromium contexts at desktop and mobile sizes.",
+             "Save local screenshots. Approved files and interaction " + json.dumps(p, sort_keys=True)]
+    return rows
+
+
 def preflight(home, store, p):
     from ...browser_check import approved_files, browser_runtime
 
@@ -44,6 +52,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("project", "files", "click", "observe", "expected"),
         optional=("worktree",),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...action_defs.shared_preflight import host_known
+from ...action_defs.shared_summary import campaign_control
 
 
 CONTRACT = {
@@ -12,6 +13,13 @@ CONTRACT = {
     "fingerprint": "exact",
     "evidence": "reviewer/user evidence and limitations",
 }
+
+
+def summary(p, record):
+    rows = campaign_control(p, record)
+    rows += [f"Scientific evidence: {p['evidence'][:300]}",
+             f"Fingerprint: {p['fingerprint']}"]
+    return rows
 
 
 def dispatch(home, store, action, p):
@@ -27,5 +35,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("host", "id", "fingerprint", "evidence")),
 )

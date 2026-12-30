@@ -20,6 +20,18 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Operation: {p['operation']}; role: {p['role']}",
+             f"Scope: {p['project'] or 'GLOBAL (explicitly generalized feedback)'}",
+             f"Name: {p['name']}; prior: {p['expected_revision'] or 'new'}"]
+    if p["operation"] == "record":
+        rows += [f"Trigger: {p['trigger']}", f"Behavior: {p['action']}",
+                 f"Source: {p['source']}; evidence: {p['evidence']}"]
+    rows.append("Advisory learning only; cannot change permissions or scientific QC.")
+    return rows
+
+
 def preflight(home, store, p):
     from ...learning import prepare_instinct
 
@@ -46,6 +58,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("operation", "project", "role", "name", "expected_revision"),
         optional=("trigger", "action", "source", "evidence"),

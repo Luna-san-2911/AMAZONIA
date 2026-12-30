@@ -16,6 +16,17 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    import json
+    rows = []
+    rows += [f"Remote/project: {p['host']} / {p['project']}",
+             f"Open question: {p['question']}",
+             "Researcher answer (in full): " + json.dumps(p["answer"], ensure_ascii=False),
+             "Drafted by the assistant; approving makes it your answer.",
+             "Unblocks only this question. The approved grant, its fingerprint and scope are unchanged."]
+    return rows
+
+
 def prepare(home, store, parameters, session):
     from ...project_answers import prepare as prepare_answer
 
@@ -46,6 +57,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("host", "project", "question", "answer")),
     prepare=prepare,
 )

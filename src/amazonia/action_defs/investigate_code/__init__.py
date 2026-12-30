@@ -7,6 +7,7 @@ from ...grant_conditions import free_model_route
 from ...action_defs.shared_prepare import selected_model
 from ...action_defs.shared_dispatch import investigate
 from ...action_defs.shared_preflight import batch_unchanged
+from ...action_defs.shared_summary import investigation
 
 
 CONTRACT = {
@@ -32,6 +33,10 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    return investigation(p, "investigate_code")
+
+
 def prepare(home, store, parameters, session):
     from ...investigations import prepare_investigation
 
@@ -48,6 +53,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=batch_unchanged,
     dispatch=investigate,
+    summary=summary,
     params=Params(
         required=("project", "batch_id"),
         optional=(

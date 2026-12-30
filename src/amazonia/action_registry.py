@@ -160,6 +160,8 @@ def _validate(folder: str, action: ActionDef) -> None:
         raise _invalid(folder, "preflight is not callable", "set preflight to a function or None")
     if not callable(action.dispatch):
         raise _invalid(folder, "it has no dispatch handler", "set dispatch=<function>(home, store, action, p)")
+    if action.summary is not None and not callable(action.summary):
+        raise _invalid(folder, "summary is not callable", "set summary to a function (p, record) -> list of lines, or None")
     if action.prepare is not None and not callable(action.prepare):
         raise _invalid(folder, "prepare is not callable", "set prepare to a function "
                        "(home, store, parameters, session) -> parameters, or None")
@@ -239,7 +241,7 @@ def undeclared_reads(action: ActionDef) -> dict[str, set[str]]:
     """
     found: dict[str, set[str]] = {}
     handlers = (("preflight", action.preflight, 2), ("dispatch", action.dispatch, 3),
-                ("prepare", action.prepare, 2))
+                ("prepare", action.prepare, 2), ("summary", action.summary, 0))
     for role, function, parameter_position in handlers:
         if function is None:
             continue

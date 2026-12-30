@@ -10,6 +10,19 @@ from ...action_defs.shared_preflight import host_known
 CONTRACT = {"host": "registered host", "id": "campaign", "plan": "validated scientific QC plan"}
 
 
+def summary(p, record):
+    rows = []
+    plan = p["plan"]
+    rows += [f"Scientific campaign: {plan['campaign']}",
+             f"Approved evaluator: {plan['validator']}",
+             f"Evaluator SHA256: {plan['validator_sha256']}",
+             f"Resource allocation: {plan['resources']}"]
+    for row in plan["criteria"]:
+        rows.append(f"    Scientific threshold: {row['metric']} {row['operator']} {row['threshold']}")
+    rows.append("Scientific acceptance still requires a separate researcher approval.")
+    return rows
+
+
 def dispatch(home, store, action, p):
     remote = home.remote_factory(home.host(p["host"]))
     return remote.request("submit_qc", plan=p["plan"])
@@ -33,6 +46,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("host", "id", "plan")),
     prepare=prepare,
 )

@@ -11,6 +11,13 @@ from ...storage import PreconditionFailed, ident
 CONTRACT = {"update": "candidate ID", "operation": "activate or rollback"}
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Update: {p['update']}", f"Operation: {p['operation']}",
+             "Local advisory asset overlay only; no Git push or permission changes."]
+    return rows
+
+
 def preflight(home, store, p):
     from ...skill_overlays import _record
 
@@ -41,6 +48,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("update", "operation")),
     prepare=prepare,
 )

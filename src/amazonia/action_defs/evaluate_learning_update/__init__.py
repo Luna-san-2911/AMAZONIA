@@ -20,6 +20,15 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Update: {p['update']}", f"Model: {p['model']}",
+             f"Walltime: {p['timeout']} seconds; at most {4 * len(p['cases'])} model steps",
+             "Paired synthetic evaluation. Review the complete independent expected answers with details.",
+             "No real tools, HPC effects, monetary ceiling guarantee or scientific acceptance."]
+    return rows
+
+
 def preflight(home, store, p):
     from ...learning_assets import prepare_evaluation
 
@@ -48,6 +57,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("update", "model", "timeout", "cases"), internal=("candidate_sha256", "case_digest")
     ),

@@ -87,6 +87,8 @@ class ActionDef:
     preflight: read-only check `(home, store, parameters)` run before the first effect, or
         None when the action has no local check.
     dispatch: the effect `(home, store, action, parameters)`, run only after approval.
+    summary: `(p, record) -> lines` shown to the owner before approval. None: every parameter is
+        shown, each cut at 200 characters. An exception is not caught: no summary, no approval.
     params: the parameter names the action reads (see Params); the contract keys are a subset.
     prepare: `(home, store, parameters, session) -> parameters`, run at propose after the names
         are checked and before the proposal is fingerprinted; it validates the request and
@@ -103,6 +105,7 @@ class ActionDef:
     contract: dict | Callable[[], dict] | None = None
     preflight: Callable | None = None
     dispatch: Callable | None = None
+    summary: Callable[[dict, dict], list[str]] | None = None
     params: Params = Params()
     prepare: Callable | None = None
 
