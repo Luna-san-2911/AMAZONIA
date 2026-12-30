@@ -45,8 +45,8 @@ def recheck(store, record, result):
         return {}
     try:
         work = store.get("worktrees", record["parameters"]["key"])
-        if not work:
-            raise Blocked("Worktree unavailable")
+        if not work:  # the recorded evidence can no longer be compared
+            return stale_code(result)
         require_current(Path(work["path"]), result, git)
     except (Blocked, OSError):
         return stale_code(result)

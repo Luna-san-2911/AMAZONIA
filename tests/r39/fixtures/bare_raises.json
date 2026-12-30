@@ -2,7 +2,7 @@
  "acceptance": 14,
  "action_defs.code_task": 1,
  "action_dispatch": 1,
- "actions": 9,
+ "actions": 8,
  "artifact_inspection": 11,
  "autonomy": 5,
  "bootstrap_package": 17,

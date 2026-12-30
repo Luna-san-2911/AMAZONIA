@@ -141,6 +141,15 @@ def test_a_recheck_can_only_withdraw_the_verification_of_a_receipt(home, monkeyp
     assert receipt["result"] == {"kept": 1} and receipt["status"] == "completed"
 
 
+def test_a_passed_test_whose_worktree_is_gone_reads_as_stale(home):
+    body = {"action": "test_worktree", "parameters": {"key": "w-gone", "argv": ["pytest"]}, "session": "s"}
+    home.store.put("proposals", "p-w", {**body, "id": "p-w", "fingerprint": digest(body), "status": "completed",
+                                        "result": {"passed": True}, "verification": VERIFIED})
+    receipt = Actions(home).receipt("p-w", "s")
+    assert receipt["verification"]["status"] == "unverified"
+    assert receipt["result"] == {"passed": True, "verification_status": "stale_or_unresolved"}
+
+
 def test_malformed_callables_are_refused_naming_the_folder():
     for field in ("assess", "recheck"):
         with pytest.raises(ActionDefinitionError) as caught:
