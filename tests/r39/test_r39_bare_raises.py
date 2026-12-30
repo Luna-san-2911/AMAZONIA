@@ -10,8 +10,9 @@ import x`, `from amazonia.x import y`, `import amazonia.x`, and relative imports
 subpackages) of
 - `core_tools` (the Home MCP capabilities given to Egin),
 - `actions` (proposal, approval and execution),
-- `action_dispatch` (the effect of each approved action) and
-- `action_preflight` (the read-only checks before the first effect).
+- `action_dispatch` and `action_preflight` (the views that run an approved action), and
+- every folder of `action_defs` (the effect and the read-only checks of each action; the
+  registry loads them by name, so no import names them).
 An import closure over-approximates what a call can reach; that is deliberate, because a
 raise deep in a helper (storage, ssh, slurm) reaches the model exactly like one in a tool.
 The CLI, chat, setup and SSH-onboarding modules fall outside the closure on their own.
@@ -112,6 +113,9 @@ def unmapped_imports(package=None):
 def capability_modules(package=None, entry_points=None):
     package = package or PACKAGE
     seen, todo = set(), list(entry_points or ENTRY_POINTS)
+    if entry_points is None and (package / "action_defs").is_dir():
+        todo += [f"action_defs.{folder.name}" for folder in sorted((package / "action_defs").iterdir())
+                 if (folder / "__init__.py").is_file()]
     while todo:
         module = todo.pop()
         if module in seen or module in EXCLUDED or _file(module, package) is None:

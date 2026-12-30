@@ -1,0 +1,41 @@
+"""learn_instinct: Record or retire a verified instinct."""
+
+from __future__ import annotations
+
+from ...action_defs.definition import ActionDef
+from ...action_defs.shared_preflight import unchanged
+
+
+CONTRACT = {
+    "operation": "record or retire",
+    "project": "known project ID; empty only for explicitly generalized feedback",
+    "role": "all, core, code or scout",
+    "name": "stable ID",
+    "expected_revision": "current revision, or empty for new instinct",
+    "trigger": "record only; bounded situation",
+    "action": "record only; bounded advisory behavior",
+    "source": "record only; verified or feedback",
+    "evidence": ["record only; exact same-project verified references, empty for feedback"],
+}
+
+
+def preflight(home, store, p):
+    from ...learning import prepare_instinct
+
+    unchanged(prepare_instinct, p, {"evidence_digest"}, "Learning evidence changed after approval", store)
+
+
+def dispatch(home, store, action, p):
+    from ...learning import apply_instinct
+
+    return apply_instinct(home.vault, p)
+
+
+ACTION = ActionDef(
+    name="learn_instinct",
+    effect_class="self-change",
+    never_auto=None,
+    contract=CONTRACT,
+    preflight=preflight,
+    dispatch=dispatch,
+)

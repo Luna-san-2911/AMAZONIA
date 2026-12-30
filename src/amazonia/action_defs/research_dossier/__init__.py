@@ -1,0 +1,40 @@
+"""research_dossier: Build a research dossier from public literature queries."""
+
+from __future__ import annotations
+
+from ...action_defs.definition import ActionDef
+from ...effects import require
+
+
+CONTRACT = {
+    "project": "project ID",
+    "question": "biological research question",
+    "queries": ["approved public literature queries"],
+    "scope": "organism/data/ploidy context",
+    "depth": "targeted or deep",
+}
+
+
+def preflight(home, store, p):
+    from ...research import dossier_request
+
+    require(lambda: dossier_request(**p))
+
+
+def dispatch(home, store, action, p):
+    from ...research import dossier
+
+    return dossier(store, home.vault.root, **p)
+
+
+ACTION = ActionDef(
+    name="research_dossier",
+    effect_class="egress-query",
+    never_auto=(
+        "writes a vault note and project record from fetched abstracts, which later turns read; "
+        "its scope and question are stored unchecked"
+    ),
+    contract=CONTRACT,
+    preflight=preflight,
+    dispatch=dispatch,
+)

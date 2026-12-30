@@ -1,0 +1,56 @@
+"""register_host: Register a Remote host with its roots, resources and policy."""
+
+from __future__ import annotations
+
+from ...action_defs.definition import ActionDef, field_names
+from ...effects import require
+
+
+def contract() -> dict:
+    """Field names come from the dataclasses, so they cannot drift from what the handler builds."""
+    from ...models import Resources
+    from ...remote import Host
+
+    return {
+        "host": field_names(Host),
+        "resources": field_names(Resources),
+        "roots": ["absolute remote paths"],
+        "policy": {
+            "partitions": {
+                "partition-name": {
+                    "cpus": "int",
+                    "memory_mb": "int",
+                    "minutes": "int",
+                    "gpus": "int",
+                    "accounts": ["confirmed account, or empty string"],
+                    "qos": ["confirmed qos, or empty string"],
+                }
+            }
+        },
+    }
+
+
+def preflight(home, store, p):
+    from ...models import Resources
+    from ...remote import Host
+
+    require(lambda: (Host(**p["host"]), Resources(**p["resources"])))
+
+
+def dispatch(home, store, action, p):
+    from ...remote import Host
+    from ...models import Resources
+
+    return home.register_host(
+        Host(**p["host"]), roots=p["roots"], resources=Resources(**p["resources"]), policy=p["policy"]
+    )
+
+
+ACTION = ActionDef(
+    name="register_host",
+    effect_class="project-setup",
+    never_auto=("adds a Remote that later actions can reach; nothing checks the request before it runs"),
+    contract=contract,
+    preflight=preflight,
+    dispatch=dispatch,
+)
