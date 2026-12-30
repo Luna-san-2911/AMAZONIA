@@ -79,9 +79,15 @@ def identity(home, selection, binary, key):
 # The table and its packaged data
 
 
+def row_for(release):
+    """The one DEFINITIONS row of a release."""
+    row, = [d for d in home_migration.DEFINITIONS if d.release == release]
+    return row
+
+
 def test_the_table_has_an_r39_row_with_one_prompt_per_family_and_the_frozen_specs():
-    row = home_migration.DEFINITIONS[0]
-    assert row.release == "R39" and row.statuses == {"done", "running"}
+    row = row_for("R39")
+    assert row.statuses == {"done", "running"}
     assert len(row.prompt_sha256) == len(FAMILIES) == len(set(row.prompt_sha256))
     assert {s["prompt_sha256"] for data in LOADED.values() for s in data["sessions"].values()} \
         == set(row.prompt_sha256)
@@ -90,14 +96,15 @@ def test_the_table_has_an_r39_row_with_one_prompt_per_family_and_the_frozen_spec
     assert frozen == json.loads((FIXTURES / "home_specs.json").read_text(encoding="utf-8"))
 
 
-def test_r39_specs_are_frozen_and_the_current_ones_add_only_the_new_action():
+def test_r39_specs_are_frozen_and_the_r41_ones_add_only_the_new_action():
     current = Capabilities(create_tools(*_tools())).specs
-    frozen = home_migration.frozen_specs(home_migration.DEFINITIONS[0].specs)
-    assert digest(current) != SPECS_R39
-    old, new = json.dumps(frozen, sort_keys=True), json.dumps(current, sort_keys=True)
+    frozen = home_migration.frozen_specs(row_for("R39").specs)
+    r41 = home_migration.frozen_specs(row_for("R41").specs)
+    assert SPECS_R39 not in {digest(current), digest(r41)}
+    old, new = json.dumps(frozen, sort_keys=True), json.dumps(r41, sort_keys=True)
     assert "literature_search_plan" not in old and "literature_search_plan" in new
     assert new.replace('"literature_search_plan", ', "") == old
-    assert [t["name"] for t in current] == [t["name"] for t in frozen]
+    assert [t["name"] for t in current] == [t["name"] for t in r41] == [t["name"] for t in frozen]
 
 
 def _tools():
@@ -203,7 +210,7 @@ def test_an_in_flight_r39_checkpoint_never_migrates(home, binary):
 
 
 def test_a_changed_frozen_file_is_refused(monkeypatch):
-    row = home_migration.DEFINITIONS[0]
+    row = row_for("R39")
     monkeypatch.setattr(home_migration, "DEFINITIONS", (home_migration.Definition(
         "R39", row.prompt_sha256, (row.specs[0], "0" * 64), row.statuses),))
     with pytest.raises(Exception, match="changed"):
@@ -211,4 +218,4 @@ def test_a_changed_frozen_file_is_refused(monkeypatch):
 
 
 def test_the_older_rows_still_stand():
-    assert [d.release for d in home_migration.DEFINITIONS] == ["R39", "R37", "R36", "PR33"]
+    assert [d.release for d in home_migration.DEFINITIONS] == ["R41", "R39", "R37", "R36", "PR33"]

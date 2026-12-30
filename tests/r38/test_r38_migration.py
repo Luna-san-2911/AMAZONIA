@@ -94,10 +94,12 @@ def identity(selection, binary):
 def test_the_table_lists_r37_r36_and_pr33_with_their_real_specs():
     # The table includes the newest checkpoints (tests/r40/test_r40_binding.py); older definitions reuse one frozen spec copy.
     assert [(d.release, sorted(d.statuses)) for d in home_migration.DEFINITIONS] == [
-        ("R39", ["done", "running"]), ("R37", ["done", "running"]), ("R36", ["done", "running"]),
+        ("R41", ["done", "running"]), ("R39", ["done", "running"]), ("R37", ["done", "running"]), ("R36", ["done", "running"]),
         ("PR33", ["done"])]
     frozen = json.loads((Path(__file__).parent / "fixtures" / "home_specs_r37.json").read_text(encoding="utf-8"))
-    for row in home_migration.DEFINITIONS[1:]:
+    older = [d for d in home_migration.DEFINITIONS if d.release in LOADED]
+    assert len(older) == len(LOADED) == 3
+    for row in older:
         assert home_migration.frozen_specs(row.specs) == frozen
         assert digest(frozen).startswith("fc5ab395")
 
@@ -120,7 +122,7 @@ def test_the_previous_specs_load_as_package_resources():
     assert digest(json.loads(resource.read_text(encoding="utf-8"))) == home_migration.SPECS_FC5AB395[1]
     names = {entry.name for entry in files("amazonia").joinpath("agent", "previous").iterdir()}
     assert names == {row.specs[0] for row in home_migration.DEFINITIONS} == {
-        "home_specs_fc5ab395.json", "home_specs_49b2fc4c.json"}
+        "home_specs_fc5ab395.json", "home_specs_49b2fc4c.json", "home_specs_0403add1.json"}
 
 
 def test_a_changed_packaged_file_is_refused(monkeypatch):
