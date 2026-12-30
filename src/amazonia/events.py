@@ -352,6 +352,7 @@ class EventBus:
                 self.sink(event)
             except Exception:  # noqa: BLE001 - one broken sink must not starve the others
                 self.sink_errors += 1
+                event = None
         if problems and (STRICT if self.strict is None else self.strict):
             raise GrammarError("; ".join(f"{rule}: {text}" for rule, text in problems))
         return event
