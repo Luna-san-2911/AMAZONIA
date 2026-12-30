@@ -1,6 +1,6 @@
 """Security declarations live in each action's folder; a folder that omits one gets the strictest policy.
 
-The released values below are the policy this release shipped with. A change to a security
+The literal values below are the reviewed policy of the released actions. A change to a security
 declaration must show up in this file's diff, so it cannot pass as a side effect of moving code.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from amazonia import action_registry, class_grants, grant_conditions, user_turn
 from amazonia.action_defs.definition import Always, ANY_TURN, ActionDefinitionError
 from amazonia.action_names import ACTION_NAMES
 from amazonia.action_registry import Registry, registry
+from amazonia.home import Home
 
 from r41.test_r41_action_registry import RELEASED_NAMES, make_package
 
@@ -42,6 +43,13 @@ RELEASED_CAP_EXEMPT = {"inspect_local"}
 RELEASED_PLAN_EVIDENCE = {"register_project", "code_task", "investigate_code"}
 
 
+@pytest.fixture
+def home(tmp_path):
+    value = Home(tmp_path / "home", tmp_path / "vault", remote_factory=lambda host: None)
+    yield value
+    value.ssh_sessions.close()
+
+
 def _condition_name(rule) -> str:
     return "always" if isinstance(rule, Always) else rule.__name__
 
@@ -53,11 +61,12 @@ def test_released_policy_is_unchanged():
     assert conditions == RELEASED_CONDITIONS
     gates = {name: gate.__name__ for name, gate in reg.request_gates.items() if name in RELEASED_NAMES}
     assert gates == RELEASED_GATES
-    assert set(user_turn.GATED_ACTIONS) == set(RELEASED_GATES)
-    assert set(reg.cap_exempt) == RELEASED_CAP_EXEMPT and user_turn.CAP_EXEMPT == RELEASED_CAP_EXEMPT
-    assert reg.plan_evidence == RELEASED_PLAN_EVIDENCE
-    # Every other action may be proposed on any turn: its request rule is ANY_TURN.
-    assert all(a.requested_by is ANY_TURN for name, a in reg.actions.items() if name not in RELEASED_GATES)
+    released = set(RELEASED_NAMES)
+    assert user_turn.GATED_ACTIONS == reg.request_gates and user_turn.CAP_EXEMPT == set(reg.cap_exempt)
+    assert set(reg.cap_exempt) & released == RELEASED_CAP_EXEMPT
+    assert reg.plan_evidence & released == RELEASED_PLAN_EVIDENCE
+    # Every other released action may be proposed on any turn: its request rule is ANY_TURN.
+    assert all(reg.actions[name].requested_by is ANY_TURN for name in released - set(RELEASED_GATES))
 
 
 # --- an action that declares nothing gets the strictest policy ------------------------------
@@ -128,7 +137,17 @@ def test_the_same_action_with_its_declarations_runs_under_a_grant(tmp_path):
 
 # --- replay: the mistake fixed in ebca043 ---------------------------------------------------
 
-def test_the_open_default_replay_would_auto_run_an_undeclared_image_action(tmp_path, monkeypatch):
+# The condition table and lookup of fb63f7d, with the checks reduced to a refusal.
+OPEN_DEFAULT = """
+CONDITIONS = {name: (lambda home, store, p: False) for name in ("code_task", "investigate_code", "test_worktree")}
+
+def holds(home, store, action, parameters):
+    check = CONDITIONS.get(action)
+    return True if check is None else bool(check(home, store, parameters))
+"""
+
+
+def test_the_open_default_replay_would_auto_run_an_undeclared_image_action(home, monkeypatch):
     """In fb63f7d the read class became grantable while visual_review had no condition, and
     `True if check is None` let a grant send an image to a remote model. A missing condition
     must now ask the owner."""
@@ -137,9 +156,12 @@ def test_the_open_default_replay_would_auto_run_an_undeclared_image_action(tmp_p
     patched = Registry({**reg.actions, "visual_review": undeclared})
     monkeypatch.setattr(action_registry, "registry", lambda: patched)
     params = {"model": "openai:gpt-4o"}
-    assert grant_conditions.holds(None, None, "visual_review", params) is False
-    old_default = True if None is None else None  # the expression fb63f7d used for a missing entry
-    assert old_default is True
+    class_grants.grant(home.store, ["read"], all_sessions=True)
+    assert class_grants.find(home.store, "visual_review", "s1", params, home) is None
+    open_default = {}
+    exec(OPEN_DEFAULT, open_default)
+    monkeypatch.setattr(grant_conditions, "holds", open_default["holds"])
+    assert class_grants.find(home.store, "visual_review", "s1", params, home)  # what the open default allowed
 
 
 # --- malformed declarations fail at load, naming the folder and the fix -------------------

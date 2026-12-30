@@ -92,11 +92,11 @@ class Actions:
         return with_continuation(record, view, self.store)
 
     def _rechecked(self, recheck, record, result):
-        """The updates of an action's recheck, refused when they could upgrade the receipt."""
+        """The updates of an action's recheck; only a verification that withdraws is accepted."""
         updates = recheck(self.store, record, result)
-        verification = updates.get("verification")
-        upgrades = isinstance(verification, dict) and verification.get("status") == "verified"
-        if set(updates) - {"result", "verification"} or upgrades:
+        verification = updates.get("verification", {"status": "unverified"})
+        withdraws = isinstance(verification, dict) and verification.get("status") in {"unverified", "failed"}
+        if set(updates) - {"result", "verification"} or not withdraws:
             return {"verification": outcome_record(record["action"], [("current evidence", True, False)],
                                                    next_step="Recheck the evidence of this action.")}
         return updates

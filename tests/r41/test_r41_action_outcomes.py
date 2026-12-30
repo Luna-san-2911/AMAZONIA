@@ -19,10 +19,19 @@ import pytest
 from amazonia.action_defs.definition import ActionDef, ActionDefinitionError, Params
 from amazonia.action_registry import _validate, registry
 from amazonia.actions import Actions
+from amazonia.home import Home
 from amazonia.outcomes import assess, record
+from amazonia.storage import digest
 from r41.outcome_cases import FIXTURE, fixture_text, records
 
 SRC = Path(__file__).resolve().parents[2] / "src"
+
+
+@pytest.fixture
+def home(tmp_path):
+    value = Home(tmp_path / "home", tmp_path / "vault", remote_factory=lambda host: None)
+    yield value
+    value.ssh_sessions.close()
 
 
 def test_every_outcome_matches_the_capture_before_the_move():
@@ -61,11 +70,19 @@ PROBE = textwrap.dedent('''\
     ''')
 
 PROBE_ASSESS = textwrap.dedent('''\
-    import json
-    from amazonia.outcomes import assess
-    proposal = {"id": "p-probe", "fingerprint": "f" * 64, "action": "annotate_probe",
-                "parameters": {"note": "hi"}}
-    print(json.dumps({"status": assess(proposal, {"annotated": "hi"})["status"]}))
+    import json, sys
+    from pathlib import Path
+    from amazonia.actions import Actions
+    from amazonia.home import Home
+    root = Path(sys.argv[1])
+    home = Home(root / "home", root / "vault", remote_factory=lambda host: None)
+    actions = Actions(home)
+    proposal = actions.propose("annotate_probe", {"note": "hi"}, "s")
+    actions.execute(proposal["id"], "s", proposal["fingerprint"])
+    receipt = actions.receipt(proposal["id"], "s")
+    home.ssh_sessions.close()
+    print(json.dumps({"ran": receipt["result"], "receipt": receipt["status"],
+                      "status": receipt["verification"]["status"]}))
     ''')
 
 
@@ -75,10 +92,10 @@ def test_an_action_without_evidence_rules_is_never_verified(tmp_path):
     folder = package / "amazonia" / "action_defs" / "annotate_probe"
     folder.mkdir()
     (folder / "__init__.py").write_text(PROBE, encoding="utf-8")
-    run = subprocess.run([sys.executable, "-c", PROBE_ASSESS], capture_output=True, text=True,
+    run = subprocess.run([sys.executable, "-c", PROBE_ASSESS, str(tmp_path / "state")], capture_output=True, text=True,
                          env={"PYTHONPATH": str(package), "PATH": ""})
     assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == {"status": "unverified"}
+    assert json.loads(run.stdout) == {"ran": {"annotated": "hi"}, "receipt": "completed", "status": "unverified"}
 
 
 def _probe(assess_rule=None, recheck_rule=None) -> ActionDef:
@@ -98,18 +115,30 @@ def test_a_folder_cannot_claim_verified_without_passing_checks(monkeypatch):
     assert outcome["status"] == "unverified"
 
 
-def test_a_recheck_cannot_upgrade_a_receipt():
-    actions = Actions.__new__(Actions)
-    actions.store = None
-    proposal = {"action": "x"}
-    upgrade = {"verification": {**record("x", [("ok", True, True)]), "status": "verified"}}
-    extra = {"result": {}, "other": 1}
-    unchanged = {"verification": record("x", [("current evidence", True, False)])}
-    for updates in (upgrade, extra):
-        view = actions._rechecked(lambda store, rec, res, updates=updates: updates, proposal, {})
-        assert view["verification"]["status"] == "unverified"
-        assert set(view) == {"verification"}
-    assert actions._rechecked(lambda store, rec, res: unchanged, proposal, {}) == unchanged
+VERIFIED = record("x", [("ok", True, True)])
+WITHDRAWN = record("x", [("stale", True, False)])
+
+
+@pytest.mark.parametrize("updates, criterion", [
+    ({"verification": VERIFIED}, "current evidence"),
+    ({"verification": "verified"}, "current evidence"),
+    ({"verification": None}, "current evidence"),
+    ({"result": {}, "status": "completed"}, "current evidence"),
+    ({"verification": WITHDRAWN}, "stale"),
+])
+def test_a_recheck_can_only_withdraw_the_verification_of_a_receipt(home, monkeypatch, updates, criterion):
+    """Read through Actions.receipt, on a stored receipt that starts verified."""
+    body = {"action": "x", "parameters": {"a": 1}, "session": "s"}
+    home.store.put("proposals", "p-x", {**body, "id": "p-x", "fingerprint": digest(body), "status": "completed",
+                                        "result": {"kept": 1}, "verification": VERIFIED})
+    rules = {"now": _probe(recheck_rule=lambda store, rec, result: updates), "none": _probe()}
+    monkeypatch.setattr("amazonia.actions.registry", lambda: SimpleNamespace(actions={"x": rules["none"]}))
+    assert Actions(home).receipt("p-x", "s")["verification"]["status"] == "verified"
+    monkeypatch.setattr("amazonia.actions.registry", lambda: SimpleNamespace(actions={"x": rules["now"]}))
+    receipt = Actions(home).receipt("p-x", "s")
+    assert receipt["verification"]["status"] == "unverified"
+    assert receipt["verification"]["checks"][0]["criterion"] == criterion
+    assert receipt["result"] == {"kept": 1} and receipt["status"] == "completed"
 
 
 def test_malformed_callables_are_refused_naming_the_folder():

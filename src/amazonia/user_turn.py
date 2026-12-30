@@ -1,7 +1,8 @@
 """Track requests, approvals, auto-run limits and egress taint for each user turn.
 
 `propose` refuses an action whose folder declares a request rule (`requested_by`) unless the
-current user turn passes that rule. When a turn starts, Home
+current user turn passes that rule; a folder without any declaration is always refused until the
+user confirms. When a turn starts, Home
 (chat._prepare_prompt) classifies the raw user text and stores only the outcome under the
 AMAZONIA session:
     {"requested": [...], "affirmed": bool, "at": ts, "turn": n, "consumed": [], "suggested": ""}
