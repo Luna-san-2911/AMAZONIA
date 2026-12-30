@@ -90,6 +90,11 @@ class ActionDef:
     summary: `(p, record) -> lines` shown to the owner before approval. None: every parameter is
         shown, each cut at 200 characters. An exception is not caught: no summary, no approval.
     params: the parameter names the action reads (see Params); the contract keys are a subset.
+    assess: `(parameters, result) -> outcomes.record(...)`, the evidence that the objective was met.
+        None: the outcome is unverified until independent evidence exists.
+    recheck: `(store, record, result) -> updates` when a receipt is read, to withdraw a verification
+        whose evidence changed. It may return only `result` and `verification`, and can never
+        return a verified outcome.
     prepare: `(home, store, parameters, session) -> parameters`, run at propose after the names
         are checked and before the proposal is fingerprinted; it validates the request and
         freezes Home-owned context into the parameters. None when the request needs no step.
@@ -107,6 +112,8 @@ class ActionDef:
     dispatch: Callable | None = None
     summary: Callable[[dict, dict], list[str]] | None = None
     params: Params = Params()
+    assess: Callable[[dict, object], dict] | None = None
+    recheck: Callable[[object, dict, dict], dict] | None = None
     prepare: Callable | None = None
 
     def parameters(self) -> dict:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...action_defs.definition import ActionDef, Params, Always
 from ...request_words import asks_to_register
 from ...action_defs.shared_preflight import host_known
+from ...action_defs.shared_outcome import repository
 
 
 CONTRACT = {"host": "registered host ID", "project": "id", "directory": "authorized remote Git root"}
@@ -25,4 +26,5 @@ ACTION = ActionDef(
     preflight=host_known,
     dispatch=dispatch,
     params=Params(required=("host", "project", "directory")),
+    assess=repository,
 )

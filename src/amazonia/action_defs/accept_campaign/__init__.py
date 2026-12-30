@@ -27,6 +27,14 @@ def dispatch(home, store, action, p):
     return remote.request("accept", id=p["id"], fingerprint=p["fingerprint"], evidence=p["evidence"])
 
 
+def assess(params, result):
+    from ...outcomes import record
+
+    return record("campaign", [("approved contract", params["fingerprint"], result.get("fingerprint")),
+                               ("registered outputs", True, bool(result.get("artifacts"))),
+                               ("reviewed QC receipt", True, bool(result.get("qc_receipt_sha256")))])
+
+
 ACTION = ActionDef(
     name="accept_campaign",
     effect_class="cluster",
@@ -37,4 +45,5 @@ ACTION = ActionDef(
     dispatch=dispatch,
     summary=summary,
     params=Params(required=("host", "id", "fingerprint", "evidence")),
+    assess=assess,
 )

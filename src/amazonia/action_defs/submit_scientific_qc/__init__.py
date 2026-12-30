@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...storage import PreconditionFailed, ident
 from ...action_defs.shared_preflight import host_known
+from ...action_defs.shared_outcome import scheduled
 
 
 CONTRACT = {"host": "registered host", "id": "campaign", "plan": "validated scientific QC plan"}
@@ -48,5 +49,6 @@ ACTION = ActionDef(
     dispatch=dispatch,
     summary=summary,
     params=Params(required=("host", "id", "plan")),
+    assess=scheduled("campaign"),
     prepare=prepare,
 )

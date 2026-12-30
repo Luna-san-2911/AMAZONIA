@@ -15,6 +15,13 @@ def dispatch(home, store, action, p):
     return publish_worktree(store, **p)
 
 
+def assess(params, result):
+    from ...outcomes import record
+
+    return record("publication", [("commit", True, bool(result.get("commit"))),
+                                  ("draft PR", True, bool(result.get("pull_request")) and result.get("draft"))])
+
+
 ACTION = ActionDef(
     name="publish_worktree",
     effect_class="publish-credentials",
@@ -24,4 +31,5 @@ ACTION = ActionDef(
     preflight=review_worktree,
     dispatch=dispatch,
     params=Params(required=("key", "title", "body", "expected_diff")),
+    assess=assess,
 )

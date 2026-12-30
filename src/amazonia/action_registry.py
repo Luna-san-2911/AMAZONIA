@@ -165,6 +165,12 @@ def _validate(folder: str, action: ActionDef) -> None:
     if action.prepare is not None and not callable(action.prepare):
         raise _invalid(folder, "prepare is not callable", "set prepare to a function "
                        "(home, store, parameters, session) -> parameters, or None")
+    if action.assess is not None and not callable(action.assess):
+        raise _invalid(folder, "assess is not callable", "set assess to a function (params, result) -> "
+                       "outcome, or None")
+    if action.recheck is not None and not callable(action.recheck):
+        raise _invalid(folder, "recheck is not callable", "set recheck to a function "
+                       "(store, record, result) -> updates, or None")
     _validate_params(folder, action.params)
 
 

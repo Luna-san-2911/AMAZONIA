@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...action_defs.definition import ActionDef, Params
 from ...request_words import asks_to_register
 from ...action_defs.shared_preflight import host_known
+from ...action_defs.shared_outcome import scheduled
 
 
 CONTRACT = {
@@ -50,4 +51,5 @@ ACTION = ActionDef(
     dispatch=dispatch,
     summary=summary,
     params=Params(required=("host", "key", "path", "resources"), optional=("expected_sha256",)),
+    assess=scheduled("input"),
 )

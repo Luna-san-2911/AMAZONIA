@@ -86,37 +86,20 @@ class Actions:
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
-        if record["action"] == "browser_check" and result.get("passed"):
-            from .browser_check import receipt_verification
-            view["verification"] = receipt_verification(self.store, record, result) or view.get("verification")
-        if (record["action"] == "investigate_code" and record["parameters"].get("acceptance")
-                and result.get("status") in {"completed", "partial"}):
-            from .investigation_review import summarize
-            latest = summarize(self.store, record["parameters"], result["findings"])
-            view["result"] = {**result, "synthesis": latest}
-            if latest.get("review") == "incomplete_or_stale":
-                view["verification"] = outcome_record("candidate_review", [("current evidence", True, False)],
-                                                      next_step="Recheck candidate patches before relying on review.")
-        if ((record["action"] == "code_task" and result.get("preflight"))
-                or (record["action"] == "test_worktree" and result.get("passed"))):
-            from .code import check_worktree_evidence
-            from pathlib import Path
-            try:
-                if record["action"] == "test_worktree":
-                    from .coding_checks import require_current
-                    from .git_worktrees import git
-                    work = self.store.get("worktrees", record["parameters"]["key"])
-                    if not work:
-                        raise Blocked("Worktree unavailable")
-                    require_current(Path(work["path"]), result, git)
-                else:
-                    work = result["worktree"]
-                    check_worktree_evidence(self.store, work["id"], Path(work["path"]))
-            except (Blocked, OSError):
-                view["result"] = {**result, "verification_status": "stale_or_unresolved"}
-                view["verification"] = outcome_record("code", [("current evidence", True, False)],
-                                                      next_step="Recheck the current worktree and review patch.")
+        known = registry().actions.get(record["action"])
+        if known and known.recheck:
+            view.update(self._rechecked(known.recheck, record, result))
         return with_continuation(record, view, self.store)
+
+    def _rechecked(self, recheck, record, result):
+        """The updates of an action's recheck, refused when they could upgrade the receipt."""
+        updates = recheck(self.store, record, result)
+        verification = updates.get("verification")
+        upgrades = isinstance(verification, dict) and verification.get("status") == "verified"
+        if set(updates) - {"result", "verification"} or upgrades:
+            return {"verification": outcome_record(record["action"], [("current evidence", True, False)],
+                                                   next_step="Recheck the evidence of this action.")}
+        return updates
 
     def get(self, key, session):
         rec = self.store.get("proposals", ident(key))

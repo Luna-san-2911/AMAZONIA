@@ -308,6 +308,28 @@ def prepare(home, store, parameters, session):
     return with_selected_model(home, store, parameters)
 
 
+def assess(params, result):
+    from ...outcomes import code_record
+
+    return code_record(params, result)
+
+
+def recheck(store, record, result):
+    from pathlib import Path
+
+    from ...action_defs.shared_outcome import stale_code
+    from ...code import check_worktree_evidence
+
+    if not result.get("preflight"):
+        return {}
+    try:
+        work = result["worktree"]
+        check_worktree_evidence(store, work["id"], Path(work["path"]))
+    except (Blocked, OSError):
+        return stale_code(result)
+    return {}
+
+
 ACTION = ActionDef(
     name="code_task",
     effect_class="local-write",
@@ -341,5 +363,7 @@ ACTION = ActionDef(
         ),
         internal=("guidance_snapshot", "_proposal", "_resume", "_intent", "_candidate"),
     ),
+    assess=assess,
+    recheck=recheck,
     prepare=prepare,
 )
