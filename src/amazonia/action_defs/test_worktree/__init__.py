@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import worktree_scope, worktree_test_proof
 from ...grant_conditions import offline_test_sandbox
 from ...action_defs.shared_preflight import WORKTREE_UNAVAILABLE, directory, worktree_record
 from ...effects import require
@@ -65,4 +66,5 @@ ACTION = ActionDef(
     params=Params(required=("key", "argv"), optional=("timeout",)),
     assess=assess,
     recheck=recheck,
+    memory=Memory(scope=worktree_scope, event=("test", "completed"), proof=worktree_test_proof),
 )

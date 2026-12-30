@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import project_scope
 from ...effects import require
 
 
@@ -50,4 +51,5 @@ ACTION = ActionDef(
         optional=("review_interval_days", "validation_proposal"),
     ),
     prepare=prepare,
+    memory=Memory(scope=project_scope("record_method"), event=("research", "saved")),
 )

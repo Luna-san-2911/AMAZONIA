@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, field_names, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, field_names, ANY_TURN, Memory
+from ...action_defs.shared_memory import contract_scope
 from ...action_defs.shared_preflight import refuse
 from ...action_defs.shared_outcome import scheduled
 from ...effects import require
@@ -152,4 +153,5 @@ ACTION = ActionDef(
     ),
     assess=scheduled("campaign"),
     prepare=prepare,
+    memory=Memory(scope=contract_scope, event=("campaign", "submitted"), failure_kind="campaign"),
 )

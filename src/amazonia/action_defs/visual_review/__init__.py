@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import project_scope
 from ...grant_conditions import loopback_model_route
 from ...action_defs.shared_prepare import selected_model
 
@@ -51,4 +52,5 @@ ACTION = ActionDef(
         required=("project", "path", "question"), optional=("page", "model"), internal=("endpoint", "sha256")
     ),
     prepare=prepare,
+    memory=Memory(scope=project_scope("visual_review")),
 )

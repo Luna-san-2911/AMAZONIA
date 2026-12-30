@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN, Untracked
 from ...effects import require
 
 
@@ -52,4 +52,5 @@ ACTION = ActionDef(
     summary=summary,
     params=Params(required=("path",), optional=("project", "offset"), notes=("limits",)),
     prepare=prepare,
+    memory=Untracked("a read leaves nothing to remember"),
 )

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Memory
+from ...action_defs.shared_memory import project_scope
 from ...request_words import asks_to_keep
 
 
@@ -22,4 +23,5 @@ ACTION = ActionDef(
     preflight=None,
     dispatch=dispatch,
     params=Params(required=("project", "text")),
+    memory=Memory(scope=project_scope("remember"), event=("decision", "saved")),
 )

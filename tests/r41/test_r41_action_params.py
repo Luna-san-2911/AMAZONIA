@@ -9,7 +9,8 @@ from subprocess import run
 import pytest
 
 from amazonia.action_defs.definition import ActionDefinitionError
-from amazonia.action_registry import Registry, registry, undeclared_reads
+from amazonia.action_reads import undeclared_reads
+from amazonia.action_registry import Registry, registry
 from amazonia.actions import Actions
 from amazonia.core_tools import create_tools
 from amazonia.egin_bridge import Capabilities, rpc

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Untracked
 from ...storage import PreconditionFailed
 from ...action_defs.shared_preflight import host_known
 
@@ -60,4 +60,5 @@ ACTION = ActionDef(
     summary=summary,
     params=Params(required=("host", "project", "question", "answer")),
     prepare=prepare,
+    memory=Untracked("the Remote project records its own answers"),
 )

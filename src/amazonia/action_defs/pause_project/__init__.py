@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN, Untracked
 from ...action_defs.shared_prepare import remote_project
 from ...action_defs.shared_preflight import host_known
 from ...action_defs.shared_summary import project_control
@@ -32,4 +32,5 @@ ACTION = ActionDef(
     summary=summary,
     params=Params(required=("host", "project")),
     prepare=remote_project,
+    memory=Untracked("the Remote project records its own pause"),
 )

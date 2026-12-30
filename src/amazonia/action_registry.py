@@ -10,26 +10,22 @@ are views over it. docs/ACTIONS.md is generated from it:
     python -m amazonia.action_registry --check
 
 Each folder also declares the parameter names it accepts (`ActionDef.params`). `check_parameters`
-refuses a wrong name at propose, before any prepare step, and `undeclared_reads` scans an
-action's preflight and dispatch for names it reads without declaring.
+refuses a wrong name at propose, before any prepare step, and `action_reads.undeclared_reads`
+scans an action's handlers for names it reads without declaring.
 
 A malformed folder fails at load with a message that names the folder and the fix.
 """
 from __future__ import annotations
 
 import argparse
-import ast
 import importlib
-import inspect
 import re
-import sys
-import textwrap
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .action_defs.definition import (CLASSES, FLOOR, PACKAGE, Always, ActionDef, ActionDefinitionError,
-                                     Params, folder_names)
+from .action_defs.definition import (CLASSES, FLOOR, MEMORY_KINDS, MEMORY_OUTCOMES, PACKAGE, Always, ActionDef,
+                                     ActionDefinitionError, Memory, Params, Untracked, folder_names)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "ACTIONS.md"
 STALE = "run python -m amazonia.action_registry --write-docs"
@@ -153,6 +149,7 @@ def _validate(folder: str, action: ActionDef) -> None:
         if not isinstance(action.never_auto, str) or not action.never_auto.strip():
             raise _invalid(folder, "never_auto is empty", "give the reason a grant never auto-runs it, or None")
     _validate_policy(folder, action)
+    _validate_memory(folder, action)
     if not (isinstance(action.contract, dict) and action.contract) and not callable(action.contract):
         raise _invalid(folder, "it has no contract", "set contract to a dict of parameter descriptions "
                        "or to a function that returns one")
@@ -212,6 +209,40 @@ def _validate_policy(folder: str, action: ActionDef) -> None:
                        "declare project in params, or set plan_evidence=False")
 
 
+def _validate_memory(folder: str, action: ActionDef) -> None:
+    """How project memory records the action; a folder that names a project must say how."""
+    memory = action.memory
+    if memory is None:
+        if action.params.declared & {"project", "projects"}:
+            raise _invalid(folder, "it names a project but does not say how project memory records it",
+                           "set memory=Memory(scope=...) or memory=Untracked(reason)")
+        return
+    if isinstance(memory, Untracked):
+        if not memory.reason.strip():
+            raise _invalid(folder, "memory is Untracked with an empty reason",
+                           "give the true reason project memory does not record the action")
+        return
+    if not isinstance(memory, Memory):
+        raise _invalid(folder, "memory has the wrong type", "use Memory(scope=...) or Untracked(reason)")
+    if not callable(memory.scope):
+        raise _invalid(folder, "memory.scope is not callable",
+                       "set scope to a function (store, p) -> (project, scope), or None")
+    if memory.event is not None:
+        if not (isinstance(memory.event, tuple) and len(memory.event) == 2):
+            raise _invalid(folder, "memory.event is not a (kind, outcome) pair", "use a tuple or None")
+        kind, outcome = memory.event
+        if kind not in MEMORY_KINDS or outcome not in MEMORY_OUTCOMES:
+            raise _invalid(folder, f"memory.event {memory.event!r} is not a known kind and outcome",
+                           "use a kind of " + ", ".join(sorted(MEMORY_KINDS)) + " and an outcome of " +
+                           ", ".join(sorted(MEMORY_OUTCOMES)))
+    if memory.failure_kind not in MEMORY_KINDS:
+        raise _invalid(folder, f"memory.failure_kind {memory.failure_kind!r} is not a known kind",
+                       "use a kind of " + ", ".join(sorted(MEMORY_KINDS)))
+    for name in ("proof", "confirmed_failure"):
+        if getattr(memory, name) is not None and not callable(getattr(memory, name)):
+            raise _invalid(folder, f"memory.{name} is not callable", f"set {name} to a function or None")
+
+
 def _validate_params(folder: str, params: Params) -> None:
     if not isinstance(params, Params):
         raise _invalid(folder, "params has the wrong type", "use Params(required=(...), optional=(...))")
@@ -235,71 +266,6 @@ def _validate_params(folder: str, params: Params) -> None:
     if not params.required:
         raise _invalid(folder, "params declares no required name",
                        "set params=Params(required=(...), optional=(...), internal=(...))")
-
-
-def undeclared_reads(action: ActionDef) -> dict[str, set[str]]:
-    """Find parameter keys an action reads without declaring.
-
-    The result maps each handler role to the undeclared names; empty groups are left out.
-    A read is `p["x"]`, `p.get("x")`, `p.pop("x")`, `"x" in p` or any of those on a copy made by
-    `dict(p)`. A handler defined in the action's folder is scanned with every function of that
-    file whose parameter uses the same name. A shared handler is scanned as itself.
-    """
-    found: dict[str, set[str]] = {}
-    handlers = (("preflight", action.preflight, 2), ("dispatch", action.dispatch, 3),
-                ("prepare", action.prepare, 2), ("summary", action.summary, 0))
-    for role, function, parameter_position in handlers:
-        if function is None:
-            continue
-        parameter = tuple(inspect.signature(function).parameters)[parameter_position]
-        local = function.__module__.rsplit(".", 1)[-1] == action.name
-        source = (inspect.getsource(sys.modules[function.__module__])
-                  if local else textwrap.dedent(inspect.getsource(function)))
-        missing = _reads(source, None if local else function.__name__, parameter) - action.params.declared
-        if missing:
-            found[role] = missing
-    return found
-
-
-def _reads(source: str, only: str | None, parameter: str) -> set[str]:
-    """String keys read from the named parameter in all functions or the selected function."""
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.FunctionDef) or (only is not None and node.name != only):
-            continue
-        if parameter not in [arg.arg for arg in node.args.args]:
-            continue
-        aliases = {parameter}
-        for inner in ast.walk(node):
-            if (isinstance(inner, ast.Assign) and isinstance(inner.value, ast.Call)
-                    and isinstance(inner.value.func, ast.Name) and inner.value.func.id == "dict"
-                    and len(inner.value.args) == 1 and _is(inner.value.args[0], aliases)):
-                aliases |= {t.id for t in inner.targets if isinstance(t, ast.Name)}
-        for inner in ast.walk(node):
-            key = _read_key(inner, aliases)
-            if key is not None:
-                names.add(key)
-    return names
-
-
-def _is(node, aliases) -> bool:
-    return isinstance(node, ast.Name) and node.id in aliases
-
-
-def _literal(node):
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
-
-
-def _read_key(node, aliases) -> str | None:
-    if isinstance(node, ast.Subscript) and _is(node.value, aliases):
-        return _literal(node.slice)
-    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-            and node.func.attr in {"get", "pop", "setdefault"} and _is(node.func.value, aliases) and node.args):
-        return _literal(node.args[0])
-    if (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn))
-            and _is(node.comparators[0], aliases)):
-        return _literal(node.left)
-    return None
 
 
 def build(package: str = PACKAGE) -> Registry:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import project_scope
 from ...effects import require
 from ...storage import PreconditionFailed
 
@@ -59,4 +60,5 @@ ACTION = ActionDef(
     preflight=preflight,
     dispatch=dispatch,
     params=Params(required=("project", "question", "plan"), notes=("example",)),
+    memory=Memory(scope=project_scope("literature_search_plan"), event=("research", "collected")),
 )

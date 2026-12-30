@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN, Memory
+from ...action_defs.shared_memory import delegation_scope
 from ...action_defs.shared_preflight import host_known
 from ...action_defs.shared_summary import campaign_control
 
@@ -30,4 +31,5 @@ ACTION = ActionDef(
     dispatch=dispatch,
     summary=summary,
     params=Params(required=("host", "id")),
+    memory=Memory(scope=delegation_scope, event=("campaign", "observed"), failure_kind="campaign"),
 )

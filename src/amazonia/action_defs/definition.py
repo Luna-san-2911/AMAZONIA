@@ -69,6 +69,37 @@ class Always:
 ANY_TURN = Always("the terminal approval of the proposal is enough")
 
 
+MEMORY_KINDS = frozenset({"project", "decision", "research", "code", "test", "campaign"})
+MEMORY_OUTCOMES = frozenset({"registered", "saved", "collected", "submitted", "completed",
+                             "verified", "accepted", "failed", "unconfirmed", "observed"})
+
+
+@dataclass(frozen=True)
+class Memory:
+    """How a completed action appears in its project's memory.
+
+    scope: `(store, p) -> (project, retry scope)`, or None when the project is unknown.
+    event: the (kind, outcome) recorded on success, or None to record failures only.
+    proof: `(p, result) -> (outcome, evidence reference)`; a non-empty reference claims an
+        independently verified result. None: recorded without verification.
+    failure_kind: the kind recorded for an uncertain or failed run.
+    confirmed_failure: `(store, p, exc) -> bool`, true only for a proven local failure.
+    """
+
+    scope: Callable
+    event: tuple[str, str] | None = None
+    proof: Callable | None = None
+    failure_kind: str = "project"
+    confirmed_failure: Callable | None = None
+
+
+@dataclass(frozen=True)
+class Untracked:
+    """An explicit statement that project memory does not record the action, with the reason."""
+
+    reason: str
+
+
 @dataclass(frozen=True)
 class ActionDef:
     """Everything the harness knows about one action; `name` must equal the folder name.
@@ -98,6 +129,8 @@ class ActionDef:
     prepare: `(home, store, parameters, session) -> parameters`, run at propose after the names
         are checked and before the proposal is fingerprinted; it validates the request and
         freezes Home-owned context into the parameters. None when the request needs no step.
+    memory: a Memory or Untracked(reason) for every action that declares project or projects;
+        None for an action that declares neither.
     """
 
     name: str = ""
@@ -115,6 +148,7 @@ class ActionDef:
     assess: Callable[[dict, object], dict] | None = None
     recheck: Callable[[object, dict, dict], dict] | None = None
     prepare: Callable | None = None
+    memory: Memory | Untracked | None = None
 
     def parameters(self) -> dict:
         """The contract as a dict."""
