@@ -8,7 +8,7 @@
 
 # Approval policy (R39)
 
-- Give every action exactly one effect class in `action_effects.EFFECT_CLASS`. CI fails when an action has no class, so classify new actions in the same change.
+- Define each action in one folder, `src/amazonia/action_defs/<name>/__init__.py`, with `ACTION = ActionDef(...)`. Give it exactly one effect class. The registry refuses a folder with no valid class. Run `python -m amazonia.action_registry --write-docs` to regenerate `docs/ACTIONS.md`; CI fails when that file is stale.
 - Install grants only in the trusted terminal with `amazonia autonomy grant --class ...`. The model never grants itself anything, and `/auto` in chat only explains the command. A grant names classes, one session or all sessions, and expires. A change to the effect table makes older grants stale.
 - Never auto-run the floor classes (cluster, cost, self-change, publish-credentials, local-exec) or the actions in `NEVER_AUTO`, even with a grant. They always wait for a terminal y/N.
 - Auto-run an egress query only when the leak check passes. After one runs, nothing else auto-runs in that session until the next user message (the taint). Each user turn allows at most `AUTO_RUNS_PER_TURN` auto-runs.

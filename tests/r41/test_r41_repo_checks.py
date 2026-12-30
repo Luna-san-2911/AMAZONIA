@@ -177,4 +177,5 @@ def test_gate_runner_stops_at_the_first_failure_and_names_the_fix(tmp_path):
 
 def test_gate_list_names_every_ci_gate():
     names = [name for name, _, _ in gates.GATES]
-    assert names == ["compileall", "architecture", "ruff", "history", "digest-literals", "specs-digest"]
+    assert names == ["compileall", "architecture", "ruff", "history", "digest-literals", "actions-docs",
+                     "specs-digest"]

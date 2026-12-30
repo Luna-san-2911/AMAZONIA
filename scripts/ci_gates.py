@@ -24,6 +24,8 @@ GATES = (
      "rewrite the comment or docstring it names to say what is true now"),
     ("digest-literals", ["scripts/check_digest_literals.py"],
      "import HOME_SPECS_SHA256 from tests/specs_digest.py"),
+    ("actions-docs", ["-m", "amazonia.action_registry", "--check"],
+     "run python -m amazonia.action_registry --write-docs"),
     ("specs-digest", ["scripts/update_specs_digest.py", "--check"], "run python scripts/update_specs_digest.py"),
 )
 

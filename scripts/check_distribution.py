@@ -9,12 +9,13 @@ from zipfile import ZipFile
 def payload(source):
     package = source / "amazonia"
     paths = list(package.glob("*.py"))
-    for folder in ("agent", "hub_ui", "patches"):
-        paths.extend(p for p in (package / folder).rglob("*")
+    for folder in sorted(d for d in package.iterdir() if d.is_dir() and d.name != "__pycache__"):
+        paths.extend(p for p in folder.rglob("*")
                      if p.is_file() and "__pycache__" not in p.parts)
     expected = {p.relative_to(source).as_posix(): p.read_bytes() for p in paths}
     required = {"egin_runtime.py", "egin_install.py", "egin_bridge.py", "core_tools.py",
                 "project_worker.py", "agent/agent.toml", "agent/instructions.md", "agent/profiles/generic.md",
+                "action_defs/definition.py", "action_defs/code_task/__init__.py",
                 "agent/previous/home_specs_fc5ab395.json",
                 "agent/previous/home_specs_49b2fc4c.json",
                 "hub_ui/index.html", "hub_ui/hub.js", "hub_ui/hub.css",

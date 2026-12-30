@@ -49,6 +49,17 @@ ratio, compactions, slices, wall time and tokens, written to
 `docs/R41_BASELINE_METRICS.json`. The same script re-runs at the end of each phase on the
 then-current code, so every comparison uses one task set and one method.
 
+**Budget stop (2026-12-30).** The shared NaviGator team budget ran out during the baseline
+runs (HTTP 422 `budget_exceeded` on both keys), so `docs/R41_BASELINE_METRICS.json` was not
+written. Decision: `docs/R41_BASELINE_METRICS_PROVISIONAL.json` (run 1, 32 of the 34 tasks,
+27 expectations met, main ea090d4 code) is the reference until model calls work again.
+When they do, run the baseline as a **pair on the same day**: once from a worktree of
+ea090d4 (with the current `scripts/r41_baseline.py` and task file copied in) and once on the
+phase head. Comparing two runs from one day reduces the effect of the run-to-run variance
+seen in the provisional runs. The comparison counts met expectations, tool errors and
+repairs over all 34 tasks. Phase 1 continues without model calls. The dogfood review and
+the measurement steps wait for the budget, and the phase does not close until they run.
+
 ## Phase 1 method: mistake classes
 
 Evidence read: git history (688 commits; 63 fix, revert or follow-up commits), docs/R*.md,

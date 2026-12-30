@@ -19,6 +19,10 @@ The script stops by itself (exit 2, no file written) when three tasks in a row g
 Two earlier complete runs of the same code are summarised below as indicative numbers only; the
 first ran 32 of the 34 tasks.
 
+Until the budget returns, run 1 is committed as `docs/R41_BASELINE_METRICS_PROVISIONAL.json`
+and serves as the reference (see the Step 0 section of `docs/R41_PLAN.md`). The final baseline is a
+pair of runs on the same day: one on main ea090d4 and one on the phase head.
+
 ## How to run it
 
 Needs the Egin runtime in `~/.amazonia/runtime`, the credential file `~/.config/amazonia/env`
