@@ -15,8 +15,7 @@ from amazonia.core_tools import create_tools
 from amazonia.egin_bridge import Capabilities
 from amazonia.storage import digest
 
-# Copied from tests/r38/test_r38_profiles.py: the R38-pinned Home specs digest.
-HOME_SPECS_SHA256 = "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
+from specs_digest import HOME_SPECS_SHA256
 
 SESSION = "replay"
 
