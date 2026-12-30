@@ -1,4 +1,4 @@
-"""ACP approvals (R40 decision D1): offer client proposals, wait for terminal approvals."""
+"""ACP approvals: offer client proposals, wait for terminal approvals."""
 from __future__ import annotations
 
 import os

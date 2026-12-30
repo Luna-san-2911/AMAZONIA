@@ -14,7 +14,7 @@ logs and stray prints go to stderr. A reader thread dispatches messages, a lock 
 writes, and each `session/prompt` runs in its own thread so a `session/cancel` or the answer to
 a permission request can arrive while it waits.
 
-Approvals follow R40 decision D1: a `client` proposal (non-floor, not NEVER_AUTO) is offered to the
+Approvals follow decision D1: a `client` proposal (non-floor, not NEVER_AUTO) is offered to the
 client with the exact record and fingerprint and runs only after an allow answer that carries that
 fingerprint in its option id. Floor-class and NEVER_AUTO proposals are never offered: they wait for
 the trusted terminal. The engine refuses them on its own as well (ChatEngine.approve). The prompt

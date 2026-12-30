@@ -1,7 +1,7 @@
-"""B5 run-store model context (R38 P3.6), loaded by scripts/benchmark_b3.py.
+"""B5 run-store model context, loaded by scripts/benchmark_b3.py.
 
 A new NaviGator Nemotron checkpoint pins `context_ceiling` from the `model_contexts` record in
-its own store, and `output_limit` from route_context.OUTPUT_LIMITS (R38 P3.1, P3.4). A B5 run
+its own store, and `output_limit` from route_context.OUTPUT_LIMITS. A B5 run
 store starts empty, so without the record every run would pin 32,768. `freeze` therefore
 reads the route's `/v1/models` once through the frozen source's own writer
 (`route_context.observe`), keeps the record in the plan, and every planned run writes that

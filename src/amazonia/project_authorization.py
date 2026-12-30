@@ -348,7 +348,7 @@ def submit_plan(store: Store, grant: ProjectGrant, steps: list[dict], config: di
 
 
 def open_question(row: dict) -> dict | None:
-    """The question a waiting project asked; its ID is stable until it is answered (P5.3)."""
+    """The question a waiting project asked; its ID is stable until it is answered."""
     if row.get("status") != "waiting_science" or not row.get("decision"):
         return None
     return {"id": "q-" + digest([row["fingerprint"], row.get("resume_generation", 0),

@@ -34,7 +34,7 @@ def parse():
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     egin.add_argument("--reinstall", action="store_true",
                       help="Replace a verified binary; chats bound to the old binary digest stop working")
-    egin.add_argument("--prebuilt", type=Path, help=argparse.SUPPRESS)  # P5.2: staged by Home
+    egin.add_argument("--prebuilt", type=Path, help=argparse.SUPPRESS)  # Staged by Home.
     egin.add_argument("--no-build", action="store_true", help=argparse.SUPPRESS)
     check = sub.add_parser("model-check", help="Test one Egin model using a synthetic tool call")
     check.add_argument("model")

@@ -1,4 +1,4 @@
-"""Cluster sandbox policy (R38 P5.5): model-selected commands on a cluster Remote.
+"""Cluster sandbox policy: model-selected commands on a cluster Remote.
 
 A Remote installation (``remote_config.is_remote``) never uses Docker for model-selected
 commands or approved tests. Exploration there is off unless the operator configured an

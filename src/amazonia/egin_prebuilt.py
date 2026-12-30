@@ -1,4 +1,4 @@
-"""Hash-pinned prebuilt Egin executables (R38 P4.5).
+"""Hash-pinned prebuilt Egin executables.
 
 A prebuilt binary is accepted only when its SHA256 equals the value pinned here for the
 current Egin revision and platform. Anything else (unknown platform, no entry, a refused

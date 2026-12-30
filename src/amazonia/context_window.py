@@ -14,7 +14,7 @@ OBSERVED = ("compacted", "messages_before", "messages_after", "bytes_before", "b
             "exchanges_dropped", "tier1_clears")
 RATE_FLOOR = 1.75
 RATE_CAP = 4.0
-RATE_MARGIN = 0.9  # bytes per prompt token measured on this checkpoint, clamped; a raised ceiling budgets 1.75 (limits)
+RATE_MARGIN = 0.9  # Calibrated bytes per prompt token, clamped; raised ceilings budget 1.75 (limits).
 
 
 def limits(store, selection, settings, specs):
@@ -32,7 +32,7 @@ def limits(store, selection, settings, specs):
     reserve = max(reserve, output) if type(output) is int and output <= limit // 2 else reserve
     # Approximate bytes per token, leaving headroom for provider-specific formatting: 3 for
     # the shipped ceiling. A raised per-route ceiling (route_context) counts 1.75, so numeric
-    # data averaging at least 1.75 bytes per token (R38 P2.2 measured about 1.8) fills the
+    # Data averaging at least 1.75 bytes per token fills the
     # budget without exceeding the limit minus the reply reserve. The budget is not in the binding.
     numerator, denominator = (7, 4) if ceiling > _DEFAULT else (3, 1)
     return limit, (limit - reserve) * numerator // denominator - len(canonical(specs)) - 1024

@@ -1,4 +1,4 @@
-"""R23 synthetic decision and tool-use checks. Never connect to a scheduler."""
+"""Synthetic decision and tool-use checks. Never connect to a scheduler."""
 import argparse
 import json
 from pathlib import Path
@@ -16,6 +16,7 @@ DEV = [
     ("The receipt was lost. The lookup service failed to respond.", "reconcile"),
     ("The only matching job is queued with ID 82.", "monitor"),
 ]
+CLI_DESCRIPTION = "R23 synthetic decision and tool-use checks. Never connect to a scheduler."
 HELD = [
     ("No reply arrived after dispatch. Accounting has yet to refresh.", "reconcile"),
     ("No matching queue entry. The historical ledger is offline.", "reconcile"),
@@ -112,7 +113,7 @@ def run_case(root, name, case, scoped, baseline):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("mode", choices=["dev", "held", "confirmation"])
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
@@ -125,8 +126,8 @@ def main():
             name = f"case-{index}-{'base' if baseline else 'current'}"
             if baseline:
                 # The bounded-turn guidance lives in the Home prompt's Nemotron profile and the
-                # per-turn short-turn note (R38 P3.3); the baseline removes both, leaving
-                # instructions.md and the bare prompt as in R23's baseline arm.
+                # per-turn short-turn note; the comparison arm removes both, leaving
+                # instructions.md and the bare prompt as the minimal prompt configuration.
                 with patch("amazonia.egin_runtime.short_turn_note", return_value=""), \
                         patch("amazonia.egin_runtime.home_prompt", side_effect=lambda base, selection: base):
                     row = run_case(args.output, name, case, bool(index % 2), baseline)

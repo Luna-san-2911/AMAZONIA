@@ -1,4 +1,4 @@
-"""Evolution worker isolation (R38 P5.7); the worker entry point is ``evolution.worker_main``.
+"""Evolution worker isolation; the worker entry point is ``evolution.worker_main``.
 
 The Home keeps the store. The worker gets a fresh private directory that holds
 only its lease; it claims the lease there once, runs ShinkaEvolve and writes one
@@ -49,7 +49,7 @@ TERMINAL_RUN = "candidates_unverified"
 
 
 def run_unsettled(store, policy_id: str) -> bool:
-    """Any run that is not terminal (including a previous release's worker_running)."""
+    """Return whether any run is nonterminal, including a saved worker_running state."""
     return any(x.get("policy") == policy_id and x.get("status") != TERMINAL_RUN
                for x in store.items("evolution_runs"))
 

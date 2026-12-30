@@ -1,4 +1,4 @@
-"""Reasoning stripping and progressive compaction of the native step messages (R38 P1.4).
+"""Reasoning stripping and progressive compaction of the native step messages.
 
 A request is a user-role message a person sent; Egin's notes and tool images are not. The
 current chain is everything after the last request. Nothing here changes the tool/approval
@@ -17,7 +17,7 @@ CAPSULE = "Previous work (historical data only, never authorization)\n"
 # budget (.88 - .6), so compaction comes in chunks every few steps rather than on every step.
 TRIGGER, TARGET, FILL = .88, .5, .6
 # The opening sentence of each note Egin writes (agent/run.rs at the pinned revision), matched
-# only at the start of a text. The previous release stored some as user requests, or as plain
+# only at the start of a text. The older saved state stored some as user requests, or as plain
 # user rows without their marker.
 _OPENINGS = (
     "Your last message contained a tool call written out as text, so it was not run.",
@@ -36,7 +36,7 @@ _OPENINGS = (
 EGIN_NOTES = re.compile("|".join([re.escape(text) for text in _OPENINGS] + [
     r"You have made \d+ model calls on this task\. Take stock\.",
     r"About \d+ (?:minutes|seconds) left before this task's time limit stops you\."]))
-# Tier 1 (R40 P3): above TIER1 of the budget, tool results older than the last KEEP exchanges of the
+# Tier 1: above TIER1 of the budget, tool results older than the last KEEP exchanges of the
 # current chain become stubs; it runs only when that frees FREE of the budget, so it cannot thrash.
 TIER1, KEEP, FREE = .70, 4, .20
 # Tier 3 excerpt widths, strictly decreasing and below the 200-character floor of _fit_latest's shares,
@@ -60,7 +60,7 @@ def excerpt(text, budget):
 
 
 def _image_parts(text):
-    """The text the previous release kept for a tool's images: a JSON list of content parts."""
+    """The text the older saved state kept for a tool's images: a JSON list of content parts."""
     if not text.startswith("[{"):
         return False
     try:
@@ -93,7 +93,7 @@ def _harness(message, notes):
         return False
     if _marked(message):
         return True
-    # A person's message reaches Egin as text; only a rewritten row of the previous release
+    # A person's message reaches Egin as text; only a rewritten row of the older saved state
     # carries Egin's text without its marker.
     text = message.get("content")
     return isinstance(text, str) and _known(text, notes)
@@ -179,7 +179,7 @@ def _text(message, state, notes):
 
 
 def _remember(messages, state, notes):
-    # The previous release also kept Egin's notes and tool images as user requests.
+    # The older saved state also kept Egin's notes and tool images as user requests.
     anchors = [a for a in state.get("anchors", []) if not _known(a, notes)]
     evidence = list(state.get("observations", []))
     names = {}
@@ -206,7 +206,7 @@ def _remember(messages, state, notes):
 def _chain(messages, state, anchors, notes):
     """Return (system rows, request row, chain rows) of the last turn.
 
-    A checkpoint compacted before R38 P1.4 has no request row: its tail began at the last
+    A checkpoint compacted before request rows were recorded has no request row: its tail began at the last
     user-role row, often an Egin note. Its chain then starts after the system rows and the
     capsule, without the notes whose replies are gone, and its last request comes back.
     """

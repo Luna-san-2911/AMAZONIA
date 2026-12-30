@@ -1,4 +1,4 @@
-"""Collect bounded live R14 responses. Run the standalone grader separately."""
+"""Collect bounded live responses. Run the standalone grader separately."""
 import argparse
 import hashlib
 import json
@@ -12,6 +12,7 @@ from amazonia.egin_runtime import EGIN_REVISION, EginSession, verified_binary
 from amazonia.storage import Blocked, Store, write_json
 
 ROUTE = "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b"
+CLI_DESCRIPTION = "Collect bounded live R14 responses. Run the standalone grader separately."
 
 
 def main():
@@ -19,7 +20,7 @@ def main():
 
 
 def collect(max_cases=4):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("prompts", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()

@@ -25,7 +25,7 @@ from .telemetry import report_event
 MAX_TRACE = 16_000_000
 _ENVIRONMENT = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
                 "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL",
-                # P5.1: proxy and CA settings the model call needs behind a site proxy.
+                # Proxy and CA settings required for model calls behind a site proxy.
                 "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
                 "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE"}
 

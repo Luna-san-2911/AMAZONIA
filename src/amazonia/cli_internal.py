@@ -18,15 +18,15 @@ def read_request():
 def internal_command(args):
     if args.command in remote_login.COMMANDS:
         return remote_login.cli(args)
-    if args.command == "inspect":  # terminal-only extra inspect_local roots (R39 F1.3)
+    if args.command == "inspect": # Terminal-only command for owner-managed inspect_local roots.
         return inspect_roots_cli.cli(args)
     if args.command == "code-task":  # terminal-only: the owner settles a stuck worker run
         return worker_settle.cli(args)
     if args.command == "project":  # terminal-only: the owner sets a project's default tests
         return project_tests_cli.cli(args)
-    if args.command == "actions":  # read-only effect-class table (R39 F2.1)
+    if args.command == "actions": # Read-only effect-class table.
         return action_effects.cli(args)
-    if args.command == "_evolve":  # no Home store in the worker (R38 P5.7)
+    if args.command == "_evolve": # Worker entry point has no Home store.
         from .evolution import worker_main
         print(json.dumps(worker_main(args.work)))
         return 0

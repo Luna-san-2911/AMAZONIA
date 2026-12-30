@@ -229,10 +229,10 @@ def run_flag(record, result):
     """ok, unverified (arm identity not proven), wrong_context, no_model_call, or stopped_early.
 
     wrong_context: the run's Egin checkpoint did not pin the plan's context ceiling and output
-    cap (R38 P3.6), so it did not measure the planned conditions; it is not counted as valid.
+    cap, so the planned conditions were not met and the run is not counted as valid.
 
     stopped_early is a Blocked stop other than the step budget. It is usually a harness
-    reliability failure (what R38 measures), not only infrastructure, so it stays in the
+    reliability failure (the grader measures this), not only infrastructure, so it stays in the
     grader's valid count and is reported separately."""
     if "session_identity_checked" in record and (not record["session_identity_checked"]
                                                  or record.get("first_message_matches_identity") is False):
@@ -243,7 +243,7 @@ def run_flag(record, result):
     summary = str(result.get("summary") or "")
     if not calls:
         return "no_model_call"
-    # R5/R12 report a used-up step budget as a plain Blocked; that is the expected end.
+    # These benchmark arms report a used-up step budget as a plain Blocked; that is the expected end.
     if summary.startswith("Blocked:") and "turn budget exhausted" not in summary:
         return "stopped_early"
     return "ok"

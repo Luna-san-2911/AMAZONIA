@@ -161,7 +161,7 @@ def turn(store, *, session, egin_session=None, ssh_unfinished=False) -> list[str
 
 
 def _auto(store, session) -> list[str]:
-    """Active F2.2 class grants for this session; no row when there are none."""
+    """Active class grants for this session; no row when there are none."""
     from .class_grants import banner
     shown = banner(store, session)
     return ["; ".join(shown) + "  |  amazonia autonomy show" + _state(store)] if shown else []

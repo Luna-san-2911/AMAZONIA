@@ -23,13 +23,13 @@ from .resume_rules import (code_checkpoint, code_interrupted, intact, investigat
                            investigation_settled, walltime_exhausted, walltime_message)
 
 
-# Who approved: the surface, recorded in the receipt (R40). A closed set, never model-chosen.
+# Who approved: the surface, recorded in the receipt. A closed set, never model-chosen.
 APPROVED_VIA = ("terminal", "terminal-cli", "client", "grant")
 STARTED = {"executing", "completed", "failed", "needs_reconciliation"}
 
 
 def approval_source(record):
-    """The surface that approved a started proposal. Receipts written before R40 read as terminal
+    """The surface that approved a started proposal. Older receipts read as terminal
     (or grant when they carry `approved_under`); a proposal nobody approved yet has none."""
     if record.get("status") not in STARTED:
         return None
@@ -147,7 +147,7 @@ class Actions:
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
             require_fresh(self.store, rec)
-            if approved_under is not None:  # F2.2: the grant, re-checked in this transaction
+            if approved_under is not None:  # Re-check the grant in this transaction.
                 rec["approved_under"] = approved_under(rec)  # raises if it no longer holds
             rec["approved_via"] = approved_via
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
@@ -197,7 +197,7 @@ class Actions:
     def _finish(self, rec, *, fresh=False):
         key = rec["id"]
         ledger = None
-        taint_before_dispatch(self, rec, fresh)  # F2.3: outside the ledger, before any fetch
+        taint_before_dispatch(self, rec, fresh)  # Taint before any fetch and outside the effect ledger.
         try:
             with effect_ledger() as ledger:
                 result = self._dispatch(rec["action"], run_parameters(rec, fresh))

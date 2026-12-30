@@ -130,7 +130,7 @@ def parse_model(selected: str) -> tuple[str, str]:
     return provider, name
 
 def read_credential(provider: str, *, step: bool = False) -> str | None:
-    """The key for a scope. In a generated batch job only its key file counts (P5.1):
+    """The key for a scope. In a generated batch job only its key file counts:
     the step path (`step=True`) raises with the fix, other callers see a missing key."""
     key = credential_name(provider)
     if not key:

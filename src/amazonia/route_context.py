@@ -11,10 +11,10 @@ is non-secret and stored under Home state (`model_contexts`, keyed by the select
 
 The record only decides the ceiling of a NEW checkpoint. A checkpoint pins its ceiling in
 `context_ceiling` when it is created, and every later turn uses that pin, so a changed record
-or a changed CEILINGS table never changes an existing session's settings or binding. A checkpoint without a pin (R37 or
-earlier, or created before a record existed) uses 32,768 and keeps its previous binding.
+or a changed CEILINGS table never changes an existing session's settings or binding. A checkpoint
+without a pin, or created before a record existed, uses 32,768 and keeps its previous binding.
 
-Output cap (R38 P3.4): a NEW checkpoint of a route in OUTPUT_LIMITS pins `output_limit`, sent
+Output cap: a NEW checkpoint of a route in OUTPUT_LIMITS pins `output_limit`, sent
 to Egin as `max_tokens`; it needs no record. A checkpoint without that pin sends no
 `max_tokens` and keeps its binding. Egin keeps no finish_reason, so a model output whose
 reported completion tokens reach the cap counts as cut off (`output_cut`); without reported
@@ -42,11 +42,10 @@ TIMEOUT = 8
 CATEGORY = "model_contexts"
 PIN = "context_ceiling"
 OUTPUT_PIN = "output_limit"
-# Selection -> max_tokens of a new session. R38 P2.2: 8,192 cut none of 2,941 normal
-# NaviGator Nemotron calls; three runaway outputs of 63k-243k tokens took 27% of model time.
-# A new entry needs evidence that the provider counts reasoning in completion_tokens (B5 on
-# NaviGator: completion >= reasoning in all 4,902 calls, median reasoning share 0.71);
-# otherwise `output_cut` cannot see a cut.
+# 8,192 spared 2,941 normal calls; three runaway outputs consumed 27% of model time. All 4,902
+# observations supported counting reasoning in completion_tokens, so `output_cut` can detect a
+# truncated reply. This output cap is selected independently from a raised context ceiling:
+# session_output_limit reads OUTPUT_LIMITS, whether or not a context ceiling was raised.
 OUTPUT_LIMITS = {NAVIGATOR_NEMOTRON: 8192}
 OUTPUT_SANE = range(256, 262144 + 1)
 # Egin's own refusal of a tool call whose arguments are not JSON (agent/run.rs); nothing ran.

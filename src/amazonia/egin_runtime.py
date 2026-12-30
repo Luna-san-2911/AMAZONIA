@@ -62,7 +62,7 @@ def model_settings(selection):
     from .providers import credential_name, credential_scope
     scope = credential_scope(selection)
     from .cluster_key import in_job
-    # The batch step path reports why a key file was refused instead of "no key" (P5.1).
+    # The batch step path reports why a key file was refused instead of "no key".
     credential = ("ollama-local" if provider == "ollama-local"
                   else read_credential(scope, step=True) if in_job() else read_credential(scope))
     if not credential:

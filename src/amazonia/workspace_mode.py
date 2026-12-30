@@ -100,7 +100,7 @@ def command(user, store, model, terminal, session="") -> bool:
 
 
 def _inspect(enabled, store, terminal, session) -> bool:
-    """/mode inspect: explains only (F2.2). It writes nothing; existing legacy inspection
+    """/mode inspect: explains only. It writes nothing; existing legacy inspection
     grants are honoured until they expire."""
     if enabled:
         terminal.line("Local inspection without a y/N is now a read grant made in your own terminal:")
