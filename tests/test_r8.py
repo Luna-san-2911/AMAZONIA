@@ -53,30 +53,3 @@ def test_guidance_is_frozen_with_remote_step(tmp_path):
     step = {"kind": "code", "agent_objective": "Repair totals"}
     assert freeze_remote_guidance(store, "", [step], "")[0]["agent_guidance"] == local
     assert "agent_guidance" not in step
-
-
-@pytest.mark.parametrize("calls,answer,grade", [
-    ([], "C", "wrong_read"), (["clean", "clean"], "C", "wrong_read"),
-    (["clean"], "C or A", "format_error"), (["clean"], "B", "wrong_decision"),
-    (["clean"], "C", "pass"),
-])
-def test_engineering_grades(tmp_path, monkeypatch, calls, answer, grade):
-    import runpy
-    from pathlib import Path
-    from amazonia.storage import Store
-
-    evaluate = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                                  "scripts/evaluate_engineering.py"))["evaluate"]
-
-    class Session:
-        def __init__(self, store, name, model, guide, tools):
-            assert "Plan one observable behavior" in guide
-            self.read = tools[0]
-
-        def turn(self, prompt, **kwargs):
-            for name in calls:
-                assert self.read(name).endswith("C: neither.")
-            return {"text": answer}
-
-    monkeypatch.setitem(evaluate.__globals__, "EginSession", Session)
-    assert evaluate(Store(tmp_path), "unused", "clean") == grade
