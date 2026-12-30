@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import code_task_failure_confirmed, code_task_proof, task_scope
 from ...grant_conditions import code_task_route_and_sandbox
 from ...action_defs.shared_prepare import with_selected_model
 from ...action_defs.shared_preflight import directory
@@ -366,4 +367,5 @@ ACTION = ActionDef(
     assess=assess,
     recheck=recheck,
     prepare=prepare,
+    memory=Memory(scope=task_scope, event=("code", "completed"), proof=code_task_proof, failure_kind="code", confirmed_failure=code_task_failure_confirmed),
 )

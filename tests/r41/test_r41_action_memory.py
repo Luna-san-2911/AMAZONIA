@@ -9,9 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from amazonia import action_registry
+from amazonia.action_defs.definition import ActionDefinitionError
 from amazonia.home import Home
 from amazonia.project_memory import action_scope, track_action, track_failure
 from amazonia.storage import Blocked, Store, digest
+
+from r41.test_r41_action_registry import make_package
 
 PROJECT = "coffee"
 
@@ -208,3 +212,61 @@ def test_code_task_failure_is_confirmed_only_by_an_independent_preflight(tmp_pat
     _failed_code_task(home, "f5")
     track_failure(home, {"id": "f5"}, RuntimeError("not a sandbox failure"))
     assert _last_event(home)["outcome"] == "unconfirmed"
+
+
+# --- a folder must say how project memory records it -----------------------------------
+
+
+def _memory_folder(name: str, memory: str | None, declares_project: bool = True) -> str:
+    params = 'Params(required=("project",))' if declares_project else 'Params(required=("a",))'
+    line = f"    memory={memory},\n" if memory is not None else ""
+    return ("from amazonia.action_defs.definition import ActionDef, Memory, Params, Untracked\n"
+            f'ACTION = ActionDef(name="{name}", effect_class="read", contract={{"a": "b"}},\n'
+            "    dispatch=lambda home, store, action, p: None,\n"
+            f"    params={params},\n{line})\n")
+
+
+MEMORY_BAD = {
+    "project_without_memory": (_memory_folder("project_without_memory", None),
+                               "it names a project but does not say how project memory records it",
+                               "memory=Memory(scope=...) or memory=Untracked(reason)"),
+    "untracked_empty_reason": (_memory_folder("untracked_empty_reason", 'Untracked("  ")'),
+                               "memory is Untracked with an empty reason", "give the true reason"),
+    "memory_wrong_type": (_memory_folder("memory_wrong_type", '"yes"'), "memory has the wrong type",
+                          "Untracked(reason)"),
+    "event_not_a_pair": (_memory_folder("event_not_a_pair",
+                                        'Memory(scope=lambda store, p: None, event="project")'),
+                         "not a (kind, outcome) pair", "a tuple or None"),
+    "event_unknown_kind": (_memory_folder("event_unknown_kind",
+                                          'Memory(scope=lambda store, p: None, event=("remote_observation", "saved"))'),
+                           "not a known kind and outcome", "a kind of campaign, code, decision"),
+    "event_unknown_outcome": (_memory_folder("event_unknown_outcome",
+                                             'Memory(scope=lambda store, p: None, event=("project", "done"))'),
+                              "not a known kind and outcome", "registered, saved"),
+    "scope_not_callable": (_memory_folder("scope_not_callable", 'Memory(scope="x")'),
+                           "memory.scope is not callable", "(store, p)"),
+    "proof_not_callable": (_memory_folder("proof_not_callable",
+                                          'Memory(scope=lambda store, p: None, proof="x")'),
+                           "memory.proof is not callable", "set proof"),
+}
+
+
+@pytest.mark.parametrize("folder", sorted(MEMORY_BAD))
+def test_a_memory_rule_that_is_malformed_or_missing_is_refused_at_load(tmp_path, monkeypatch, folder):
+    source, problem, fix = MEMORY_BAD[folder]
+    package = make_package(tmp_path, monkeypatch, {"fine": _memory_folder("fine", None, False), folder: source})
+    with pytest.raises(ActionDefinitionError) as caught:
+        action_registry.build(package)
+    message = str(caught.value)
+    assert f"action_defs/{folder}/__init__.py" in message and "Fix:" in message
+    assert problem in message and fix in message
+
+
+def test_a_declared_untracked_action_and_an_action_without_a_project_load(tmp_path, monkeypatch):
+    package = make_package(tmp_path, monkeypatch, {
+        "tracked": _memory_folder("tracked", 'Untracked("a read leaves nothing to remember")'),
+        "plain": _memory_folder("plain", None, declares_project=False),
+    })
+    built = action_registry.build(package)
+    assert built.actions["tracked"].memory.reason == "a read leaves nothing to remember"
+    assert built.actions["plain"].memory is None

@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .action_defs.definition import (CLASSES, FLOOR, PACKAGE, Always, ActionDef, ActionDefinitionError,
-                                     Params, folder_names)
+from .action_defs.definition import (CLASSES, FLOOR, MEMORY_KINDS, MEMORY_OUTCOMES, PACKAGE, Always, ActionDef,
+                                     ActionDefinitionError, Memory, Params, Untracked, folder_names)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "ACTIONS.md"
 STALE = "run python -m amazonia.action_registry --write-docs"
@@ -149,6 +149,7 @@ def _validate(folder: str, action: ActionDef) -> None:
         if not isinstance(action.never_auto, str) or not action.never_auto.strip():
             raise _invalid(folder, "never_auto is empty", "give the reason a grant never auto-runs it, or None")
     _validate_policy(folder, action)
+    _validate_memory(folder, action)
     if not (isinstance(action.contract, dict) and action.contract) and not callable(action.contract):
         raise _invalid(folder, "it has no contract", "set contract to a dict of parameter descriptions "
                        "or to a function that returns one")
@@ -206,6 +207,40 @@ def _validate_policy(folder: str, action: ActionDef) -> None:
     if action.plan_evidence and "project" not in action.params.declared:
         raise _invalid(folder, "plan_evidence is True but params does not declare project",
                        "declare project in params, or set plan_evidence=False")
+
+
+def _validate_memory(folder: str, action: ActionDef) -> None:
+    """How project memory records the action; a folder that names a project must say how."""
+    memory = action.memory
+    if memory is None:
+        if action.params.declared & {"project", "projects"}:
+            raise _invalid(folder, "it names a project but does not say how project memory records it",
+                           "set memory=Memory(scope=...) or memory=Untracked(reason)")
+        return
+    if isinstance(memory, Untracked):
+        if not memory.reason.strip():
+            raise _invalid(folder, "memory is Untracked with an empty reason",
+                           "give the true reason project memory does not record the action")
+        return
+    if not isinstance(memory, Memory):
+        raise _invalid(folder, "memory has the wrong type", "use Memory(scope=...) or Untracked(reason)")
+    if not callable(memory.scope):
+        raise _invalid(folder, "memory.scope is not callable",
+                       "set scope to a function (store, p) -> (project, scope), or None")
+    if memory.event is not None:
+        if not (isinstance(memory.event, tuple) and len(memory.event) == 2):
+            raise _invalid(folder, "memory.event is not a (kind, outcome) pair", "use a tuple or None")
+        kind, outcome = memory.event
+        if kind not in MEMORY_KINDS or outcome not in MEMORY_OUTCOMES:
+            raise _invalid(folder, f"memory.event {memory.event!r} is not a known kind and outcome",
+                           "use a kind of " + ", ".join(sorted(MEMORY_KINDS)) + " and an outcome of " +
+                           ", ".join(sorted(MEMORY_OUTCOMES)))
+    if memory.failure_kind not in MEMORY_KINDS:
+        raise _invalid(folder, f"memory.failure_kind {memory.failure_kind!r} is not a known kind",
+                       "use a kind of " + ", ".join(sorted(MEMORY_KINDS)))
+    for name in ("proof", "confirmed_failure"):
+        if getattr(memory, name) is not None and not callable(getattr(memory, name)):
+            raise _invalid(folder, f"memory.{name} is not callable", f"set {name} to a function or None")
 
 
 def _validate_params(folder: str, params: Params) -> None:

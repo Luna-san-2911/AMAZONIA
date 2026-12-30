@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import accepted_campaign_proof, delegation_scope
 from ...action_defs.shared_preflight import host_known
 from ...action_defs.shared_summary import campaign_control
 
@@ -46,4 +47,5 @@ ACTION = ActionDef(
     summary=summary,
     params=Params(required=("host", "id", "fingerprint", "evidence")),
     assess=assess,
+    memory=Memory(scope=delegation_scope, event=("campaign", "accepted"), proof=accepted_campaign_proof, failure_kind="campaign"),
 )

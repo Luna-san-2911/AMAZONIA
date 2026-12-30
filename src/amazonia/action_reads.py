@@ -10,7 +10,7 @@ import inspect
 import sys
 import textwrap
 
-from .action_defs.definition import ActionDef
+from .action_defs.definition import ActionDef, Memory
 
 
 def undeclared_reads(action: ActionDef) -> dict[str, set[str]]:
@@ -22,8 +22,10 @@ def undeclared_reads(action: ActionDef) -> dict[str, set[str]]:
     file whose parameter uses the same name. A shared handler is scanned as itself.
     """
     found: dict[str, set[str]] = {}
+    memory = action.memory if isinstance(action.memory, Memory) else None
     handlers = (("preflight", action.preflight, 2), ("dispatch", action.dispatch, 3),
-                ("prepare", action.prepare, 2), ("summary", action.summary, 0))
+                ("prepare", action.prepare, 2), ("summary", action.summary, 0),
+                ("memory scope", memory and memory.scope, 1), ("memory proof", memory and memory.proof, 0))
     for role, function, parameter_position in handlers:
         if function is None:
             continue

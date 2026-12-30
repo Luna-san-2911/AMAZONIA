@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import batch_scope
 from ...action_defs.shared_prepare import selected_model
 from ...action_defs.shared_dispatch import investigate
 from ...action_defs.shared_preflight import batch_unchanged
@@ -55,4 +56,5 @@ ACTION = ActionDef(
         internal=("evidence_digest",),
     ),
     prepare=prepare,
+    memory=Memory(scope=batch_scope),
 )

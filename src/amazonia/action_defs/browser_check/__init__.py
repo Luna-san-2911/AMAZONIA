@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN, Memory
+from ...action_defs.shared_memory import project_scope
 from ...effects import require
 
 
@@ -81,4 +82,5 @@ ACTION = ActionDef(
     assess=assess,
     recheck=recheck,
     prepare=prepare,
+    memory=Memory(scope=project_scope("browser_check")),
 )

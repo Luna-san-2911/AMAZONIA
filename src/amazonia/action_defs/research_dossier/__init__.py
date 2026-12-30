@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Memory
+from ...action_defs.shared_memory import project_scope
 from ...effects import require
 
 
@@ -39,4 +40,5 @@ ACTION = ActionDef(
     preflight=preflight,
     dispatch=dispatch,
     params=Params(required=("project", "question", "queries"), optional=("scope", "depth")),
+    memory=Memory(scope=project_scope("research_dossier"), event=("research", "collected")),
 )

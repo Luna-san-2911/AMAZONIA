@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Untracked
 from ...request_words import asks_to_learn
 from ...action_defs.shared_preflight import unchanged
 
@@ -65,4 +65,5 @@ ACTION = ActionDef(
         internal=("evidence_digest",),
     ),
     prepare=prepare,
+    memory=Untracked("a learned instinct is recorded in its own store, not as a project event"),
 )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN, Untracked
 from ...action_defs.shared_preflight import host_known
 
 
@@ -23,4 +23,5 @@ ACTION = ActionDef(
     preflight=host_known,
     dispatch=dispatch,
     params=Params(required=("host", "projects")),
+    memory=Untracked("each imported note is recorded by track_remote_import"),
 )

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always
+from ...action_defs.definition import ActionDef, Params, Always, Memory
+from ...action_defs.shared_memory import project_scope
 from ...request_words import asks_to_register
 from ...action_defs.shared_preflight import host_known
 from ...action_defs.shared_outcome import repository
@@ -27,4 +28,5 @@ ACTION = ActionDef(
     dispatch=dispatch,
     params=Params(required=("host", "project", "directory")),
     assess=repository,
+    memory=Memory(scope=project_scope("register_remote_project"), event=("project", "registered")),
 )

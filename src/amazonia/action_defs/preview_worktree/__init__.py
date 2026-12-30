@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN, Memory
+from ...action_defs.shared_memory import worktree_scope
 from ...action_defs.shared_preflight import review_worktree
 
 
@@ -25,4 +26,5 @@ ACTION = ActionDef(
     preflight=review_worktree,
     dispatch=dispatch,
     params=Params(required=("key",)),
+    memory=Memory(scope=worktree_scope),
 )

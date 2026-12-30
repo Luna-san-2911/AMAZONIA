@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...action_defs.definition import ActionDef, Params, ANY_TURN, Untracked
 from ...tool_errors import ArgumentError
 from ...storage import PreconditionFailed, ident
 
@@ -53,4 +53,5 @@ ACTION = ActionDef(
     summary=summary,
     params=Params(required=("project", "enabled")),
     prepare=prepare,
+    memory=Untracked("a review permission is a setting, not a research result"),
 )
