@@ -14,13 +14,12 @@ import tempfile
 import time
 import tomllib
 import uuid
+from functools import partial
 from pathlib import Path
 
 from .context_window import limits
 from .egin_checkpoint import new_checkpoint, prepare_task, recover_local_step, resume_budget, start_turn
 from .egin_step import DispatchMarker, run_steps, step_environment, turn_metrics
-# Re-exported: step mechanics moved to egin_step; existing imports keep working.
-from .egin_step import _usage_deltas  # noqa: F401  (tests/test_learning.py imports it here)
 from .step_log import StepLog
 from .task_runtime import advance
 from .telemetry import report_event
@@ -32,8 +31,6 @@ from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
 from .model_profiles import home_prompt, short_turn_note
 from .home_migration import upgrade as _upgrade_home_prompt
-# Re-exported: the previous Home prompt digests live in home_migration's table.
-from .home_migration import PR33_HOME_PROMPT_SHA256, R36_HOME_PROMPT_SHA256, R37_HOME_PROMPT_SHA256  # noqa: F401
 
 EGIN_REVISION = "72cf605ab91258336009d7f9c59a16310ea58330"
 UNMIGRATABLE = ("Egin session binding changed; reconcile with the pinned version or start a new session. "
@@ -43,11 +40,6 @@ UNMIGRATABLE = ("Egin session binding changed; reconcile with the pinned version
 
 class DefinitionChanged(Blocked):
     """The checkpoint was saved under another definition and cannot migrate; nothing ran."""
-
-
-def _turn_guidance(selection, steps):
-    """Per-turn Home text: only the short-turn note of a family profile; see model_profiles."""
-    return short_turn_note(selection, steps)
 
 
 def endpoint_url(selection):
@@ -231,11 +223,9 @@ class EginSession:
                 resume_budget(self, state, timeout=timeout, max_steps=max_steps,
                               renew_exhausted=renew_exhausted, resume_slice=resume_slice)
             else:
-                # The lambda keeps egin_runtime._turn_guidance as the patch point used by
-                # scripts/verify_r23_nemotron.py; start_turn calls it only for a Home chat.
                 message = start_turn(self, state, message, timeout=timeout, max_steps=max_steps,
                                      steering_id=steering_id,
-                                     guidance=lambda: _turn_guidance(self.selection, max_steps))
+                                     guidance=partial(short_turn_note, self.selection, max_steps))
             log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments,
                           output_limit=state.get(OUTPUT_PIN))
             seen = (state.get("context_usage") or {}).get("compactions", 0)  # before prepare_task

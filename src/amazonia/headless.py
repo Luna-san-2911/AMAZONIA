@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 
 from .actions import Actions
-from .auto_continue import status as continuation_status
+from .auto_continue import route_status
 from .chat_engine import ChatEngine
 from .core_tools import create_tools
 from .events import WARNING_TEXT, EventBus, JsonlSink, turn_warnings
@@ -61,9 +61,8 @@ def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, co
     with open_interactive(home.store, session, model) as egin_session:
         actions = Actions(home)
         home.active_model = model
-        home.continuation_status = continuation_status
-        agent = EginSession(home.store, egin_session, model, "",
-                            create_tools(home, actions, session), local_session=True)
+        tools = create_tools(home, actions, session, route_status=route_status(home.store, model))
+        agent = EginSession(home.store, egin_session, model, "", tools, local_session=True)
         engine = ChatEngine(home, agent, actions, session)
         bus = EventBus(session, JsonlSink(out))
         started = time.time()
@@ -93,7 +92,7 @@ def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, co
 
 def _limits(home, session, slices, hours):
     """The continuation limits of this run: the flags, else the terminal-set defaults, else None."""
-    from .auto_continue import ContinuationLimits, default_limits
+    from .autonomy import ContinuationLimits, default_limits
     limits = default_limits(home.store, session)
     if slices is not None:
         limits = ContinuationLimits(slices, hours if hours is not None else (limits.hours if limits else 1.0))

@@ -38,7 +38,7 @@ def test_dashboard_discloses_only_matching_observations(home):
 
 
 def test_monitor_is_read_only_and_session_scoped(home, capsys):
-    from amazonia.chat import _command
+    from amazonia.chat_commands import _command
     from amazonia.chat_terminal import ChatTerminal
     home.store.put("proposals", "other", {"session": "other", "status": "completed",
                    "action": "secret", "id": "other", "created_at": 10})

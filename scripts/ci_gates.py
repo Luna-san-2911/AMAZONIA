@@ -26,6 +26,9 @@ GATES = (
      "import HOME_SPECS_SHA256 from tests/specs_digest.py"),
     ("actions-docs", ["-m", "amazonia.action_registry", "--check"],
      "run python -m amazonia.action_registry --write-docs"),
+    ("shims", ["scripts/check_shims.py"], "import from the defining module and patch where it is used"),
+    ("freeze-definition", ["scripts/freeze_definition.py", "--check"],
+     "run python scripts/freeze_definition.py on the base revision, then add its migration row"),
     ("specs-digest", ["scripts/update_specs_digest.py", "--check"], "run python scripts/update_specs_digest.py"),
 )
 

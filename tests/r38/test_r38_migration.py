@@ -100,7 +100,6 @@ def test_the_table_lists_r37_r36_and_pr33_with_their_real_specs():
     for row in home_migration.DEFINITIONS[1:]:
         assert home_migration.frozen_specs(row.specs) == frozen
         assert digest(frozen).startswith("fc5ab395")
-    assert egin_runtime.R37_HOME_PROMPT_SHA256 == home_migration.R37_HOME_PROMPT_SHA256
 
 
 def test_the_previous_specs_are_packaged():

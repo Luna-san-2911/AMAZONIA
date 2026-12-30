@@ -5,6 +5,7 @@ provider or Docker. Every value from the store passes through terminal sanitizat
 """
 import json
 import socket
+import sys
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -378,7 +379,7 @@ def test_an_ascii_console_gets_an_encodable_banner(home, monkeypatch):
     from types import SimpleNamespace
 
     from amazonia import chat_banner
-    monkeypatch.setattr(chat_banner.sys, "stdout", SimpleNamespace(encoding="ascii"))
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(encoding="ascii"))
     rows = chat_banner.lines(home.store, model="byok:chat-completions:https://gw.example.org/v1|mod\u00e8le",
                              session=SESSION)
     text = "\n".join(row for row, _ in rows)

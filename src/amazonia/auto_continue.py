@@ -12,25 +12,22 @@ interactive capabilities (`agent.turn(None, renew_exhausted=True, progress=...)`
 - `allowed`: free local route, or a current covered-route declaration whose caps cover the limits.
 - `run`: slice loop; stops on done, a new pending proposal, limits, Blocked (which includes an
   uncertain effect that must be reconciled first), cancellation, or a route that stopped being allowed.
-- Slice usage is stored per session (`slice_usage`), which task_ledger shows as `slices`.
+- Slice usage is stored per session and read through continuation_view (`slice_usage`), which
+  task_ledger shows as `slices`.
 """
 from __future__ import annotations
 
 import math
 import time
+from functools import partial
 
 from . import covered_routes
-from .autonomy import (ALL, LIMITS, ContinuationLimits, default_limits, revoke_default,  # noqa: F401
-                       set_default, shown)
+from .autonomy import default_limits
+from .continuation_view import STEPS_PER_SLICE, slice_usage, step_usage
 from .egin_runtime import TurnBudgetExhausted
 from .storage import Blocked
 from .task_ledger import USAGE
 from .tool_errors import ToolError
-
-
-
-STEPS_PER_SLICE = 30  # agent.turn's default max_steps: the most model steps one slice can take
-
 
 def declare_command(model, limits, steps_per_slice=STEPS_PER_SLICE):
     """The exact terminal command that would cover these limits on this route."""
@@ -62,32 +59,17 @@ def allowed(store, model, limits, *, steps_per_slice=STEPS_PER_SLICE):
     return True, "covered route " + declared["model"]
 
 
+def route_status(store, model):
+    """Read eligibility for the route bound to an interactive capability set."""
+    return partial(allowed, store, model)
+
+
 def step_cap(store, model):
     """The declared model-step cap of a paid route, or None on a free route."""
     if covered_routes.free_route(model):
         return None
     declared = covered_routes.declaration(store, model)
     return declared["max_steps"] if declared else 0
-
-
-def _usage(store, session):
-    try:
-        row = store.get(USAGE, session) or {}
-    except Exception:  # noqa: BLE001 - the ledger must never fail on usage
-        return {}
-    return row if isinstance(row, dict) else {}
-
-
-def step_usage(store, session):
-    """Model steps charged to this session's continuation slices (upper bound per slice)."""
-    used = _usage(store, session).get("steps", 0)
-    return used if type(used) is int and used >= 0 else 0
-
-
-def slice_usage(store, session):
-    """Continuation slices run in this session so far; 0 when none or the record is unreadable."""
-    used = _usage(store, session).get("slices", 0)
-    return used if type(used) is int and used >= 0 else 0
 
 
 def _emit(bus, kind, **fields):
@@ -192,29 +174,3 @@ def stop_text(reason, store, model, limits, steps_per_slice=STEPS_PER_SLICE):
             "pending_proposal": "A proposal now waits for approval; approve or reject it first.",
             "blocked": "A tool was refused; check /work before continuing.",
             "route": allowed(store, model, limits, steps_per_slice=steps_per_slice)[1]}.get(reason, "")
-
-
-def status(store, session, model):
-    """The `continuation` and `ledger` parts of inspect_status overview: result content only.
-
-    `continuation` is the default limits for this session (or null) and whether the route allows
-    them, with the reason; `ledger` is task_ledger's bounded view of this session's checkpoint.
-    Never raises: a status read must not fail on a missing or unreadable record.
-    """
-    from .task_ledger import ledger
-    limits = default_limits(store, session)
-    continuation = None
-    if limits is not None:
-        try:
-            ok, why = allowed(store, model, limits)
-        except Exception as exc:  # noqa: BLE001
-            ok, why = False, f"route unreadable: {type(exc).__name__}"
-        continuation = {"slices": limits.slices, "hours": limits.hours, "steps_per_slice": STEPS_PER_SLICE,
-                        "slices_used": slice_usage(store, session), "allowed": ok, "reason": why}
-    try:
-        from .chat_banner import checkpoint_key
-        state = store.get("egin_sessions", checkpoint_key(store, session)) or {}
-        found = ledger(state, store, session)
-    except Exception:  # noqa: BLE001
-        found = ledger({}, store, session)
-    return {"continuation": continuation, "ledger": found}

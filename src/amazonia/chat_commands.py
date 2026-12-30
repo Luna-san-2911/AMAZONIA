@@ -12,7 +12,7 @@ DEFAULT_HOURS = 1.0
 
 def active_limits(home, session):
     """This process's /continue limits for the session, else the terminal-set default, else None."""
-    from .auto_continue import default_limits
+    from .autonomy import default_limits
     return PROCESS_LIMITS.get(session) or default_limits(home.store, session)
 
 
@@ -23,8 +23,9 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
     """
     from . import auto_continue
     from .chat_display import _display_turn
+    from .continuation_view import STEPS_PER_SLICE
     from .events import EventBus, TerminalSink
-    steps = steps_per_slice or auto_continue.STEPS_PER_SLICE
+    steps = steps_per_slice or STEPS_PER_SLICE
     model = getattr(agent, "selection", None) or getattr(home, "active_model", None)
     with terminal.activity("Continuing the turn") as progress:
         bus = EventBus(session, TerminalSink(progress))
@@ -42,7 +43,7 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
 
 def _continue_command(user, home, session, agent, actions, terminal):
     """`/continue N [HOURS]`: typed here, so trusted; the limits last for this process only."""
-    from .auto_continue import ContinuationLimits
+    from .autonomy import ContinuationLimits
     from .tool_errors import ArgumentError
     parts = user.split()[1:]
     try:

@@ -164,7 +164,7 @@ def test_behavioral_guidance_is_not_repeated_before_it_changes(tmp_path):
 
 
 def test_native_egin_counters_are_used_without_inventing_tokens():
-    from amazonia.egin_runtime import _usage_deltas
+    from amazonia.egin_step import _usage_deltas
     assert _usage_deltas({"input_tokens": 100}, {"input_tokens": 130,
                                                  "output_tokens": 15}) == {
         "input_tokens": 30, "output_tokens": 15}

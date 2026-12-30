@@ -43,7 +43,6 @@ import stat
 import sys
 from pathlib import Path
 
-from .inspect_policy import _NAMES, _PAIRS, _SUFFIXES, _WORDS  # noqa: F401 - re-exported
 from .inspect_policy import _inside, _too_wide, denied_name, denied_parts
 from .inspect_roots import extra_roots
 from .storage import ident

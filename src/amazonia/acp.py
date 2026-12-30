@@ -32,12 +32,10 @@ import uuid
 from contextlib import ExitStack
 
 from . import __version__
-from .auto_continue import status as continuation_status
+from .auto_continue import route_status
 from .acp_approvals import ApprovalsMixin
-from .acp_protocol import (APPROVAL_POLL, APPROVAL_WAIT_DEFAULT, APPROVAL_WAIT_MAX, BUSY, INTERNAL,  # noqa: F401
-                           INVALID_PARAMS, MAX_APPROVALS_PER_PROMPT, METHOD_NOT_FOUND, PARSE_ERROR,
-                           PROTOCOL_VERSION, READ_TOOLS, RpcError, prompt_text, text_content as _text_content,
-                           tool_kind, tool_title)
+from .acp_protocol import (APPROVAL_POLL, BUSY, INTERNAL, INVALID_PARAMS, METHOD_NOT_FOUND, PARSE_ERROR,
+                           PROTOCOL_VERSION, RpcError, prompt_text)
 from .acp_render import RenderMixin
 from .chat_engine import ChatEngine
 from .events import EventBus, turn_warnings
@@ -47,8 +45,8 @@ from .storage import Blocked
 def _default_agent(home, egin_session, model, session, actions):
     from .core_tools import create_tools
     from .egin_runtime import EginSession
-    return EginSession(home.store, egin_session, model, "", create_tools(home, actions, session),
-                       local_session=True)
+    tools = create_tools(home, actions, session, route_status=route_status(home.store, model))
+    return EginSession(home.store, egin_session, model, "", tools, local_session=True)
 
 
 class AcpSession:
@@ -193,7 +191,6 @@ class AcpServer(RenderMixin, ApprovalsMixin):
             raise RpcError(INTERNAL, str(exc)) from None
         actions = Actions(self.home)
         self.home.active_model = self.model
-        self.home.continuation_status = continuation_status
         agent = self.make_agent(self.home, egin_session, self.model, sid, actions)
         self.sessions[sid] = AcpSession(sid, stack, ChatEngine(self.home, agent, actions, sid), actions, agent)
         return {"sessionId": sid}
@@ -246,7 +243,8 @@ class AcpServer(RenderMixin, ApprovalsMixin):
     def _continues(self, sess):
         """True when a spent budget goes on by itself, so the first slice does not end the turn."""
         from . import auto_continue as ac
-        limits = ac.default_limits(self.home.store, sess.id)
+        from .autonomy import default_limits
+        limits = default_limits(self.home.store, sess.id)
         return limits is not None and ac.allowed(self.home.store, self.model, limits)[0]
 
     def _continue(self, sess, bus, exc, started):
@@ -256,8 +254,9 @@ class AcpServer(RenderMixin, ApprovalsMixin):
         --all-sessions`. `session/cancel` stops the loop between slices.
         """
         from . import auto_continue as ac
+        from .autonomy import default_limits
         from .chat_engine import TurnOutcome
-        limits = ac.default_limits(self.home.store, sess.id)
+        limits = default_limits(self.home.store, sess.id)
         if limits is None:
             self.message(sess, f"AMAZONIA: {exc}. " + self._commands(None))
             return None
@@ -285,7 +284,8 @@ class AcpServer(RenderMixin, ApprovalsMixin):
     def _commands(self, limits):
         """The exact terminal commands that let this route continue by itself."""
         from . import auto_continue as ac
-        limits = limits or ac.ContinuationLimits(5, 2)
+        from .autonomy import ContinuationLimits
+        limits = limits or ContinuationLimits(5, 2)
         text = (f"To continue automatically, run in a terminal: amazonia autonomy continue --slices "
                 f"{limits.slices} --hours {limits.hours:g} --all-sessions")
         if not ac.covered_routes.free_route(self.model):
