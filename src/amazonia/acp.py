@@ -264,8 +264,16 @@ class AcpServer(RenderMixin, ApprovalsMixin):
             self.message(sess, f"AMAZONIA: {exc}. " + self._commands(None))
             bus.emit("turn_finished", text="", stop="budget", warnings=[])
             return None
-        reply, reason, _ = ac.continue_turn(sess.agent, limits, store=self.home.store, session=sess.id,
-                                            model=self.model, bus=bus, should_stop=sess.cancel.is_set)
+        try:
+            reply, reason, _ = ac.continue_turn(sess.agent, limits, store=self.home.store, session=sess.id,
+                                                model=self.model, bus=bus, should_stop=sess.cancel.is_set)
+        except (OSError, KeyError, TypeError, ValueError) as failure:
+            from .events import GrammarError
+            if isinstance(failure, GrammarError):
+                raise
+            self.message(sess, f"AMAZONIA: {type(failure).__name__}: {failure}")
+            bus.emit("turn_finished", text="", stop="blocked", warnings=[])
+            return None
         if reply is None:
             if reason == "pending_proposal":
                 outcome = TurnOutcome({"text": "", "turn_events": []})

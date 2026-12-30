@@ -477,7 +477,7 @@ Terminal chat, ACP and `amazonia run` use the same sanitized provider refusal me
 
 #### Event grammar
 
-The grammar is data in `src/amazonia/events.py` (`SCHEMA`, `OPTIONAL`, `RULES`); this table is `events.render_grammar()` and a test fails when it differs. `EventBus` records every violation in `bus.violations` and raises `GrammarError` inside `events.strict()`, which the tests switch on.
+The grammar is data in `src/amazonia/events.py` (`SCHEMA`, `OPTIONAL`, `RULES`); this table is `events.render_grammar()` and a test fails when it differs. `EventBus` advances the grammar independently of display delivery, counts sink failures, records every violation in `bus.violations`, and raises `GrammarError` inside `events.strict()`, which the tests switch on. Explicit continuation starts compaction validation from the saved checkpoint for that session. An operational failure during a resumed slice closes that slice and the logical turn while retaining the checkpoint; the failed dispatch is never retried automatically.
 
 <!-- events-grammar:begin -->
 | Event | Required fields | Optional fields |

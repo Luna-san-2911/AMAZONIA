@@ -29,15 +29,28 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
     model = getattr(agent, "selection", None) or getattr(home, "active_model", None)
     with terminal.activity("Continuing the turn") as progress:
         if bus is None:
-            bus = EventBus(session, TerminalSink(progress))
+            from .context_window import compaction_count
+            internal_session = getattr(agent, "session", session)
+            project = getattr(agent, "context_project", "")
+            legacy_focus = getattr(agent, "legacy_focus", "")
+            baseline = compaction_count(home.store, internal_session, project, legacy_focus)
+            bus = EventBus(session, TerminalSink(progress), compactions=baseline)
             bus.emit("turn_started", text="Continue unfinished turn")
             bus.emit("slice_ended", reason="budget")
         else:
             bus.sink = MultiSink(bus.sink, TerminalSink(progress))
-        reply, reason, _ = auto_continue.continue_turn(
-            agent, limits, store=home.store, session=session, model=model, bus=bus,
-            steps_per_slice=steps,
-            announce=lambda k, n: terminal.line(f"Continuing (slice {k} of {n})...", style="dim"))
+        try:
+            reply, reason, _ = auto_continue.continue_turn(
+                agent, limits, store=home.store, session=session, model=model, bus=bus,
+                steps_per_slice=steps,
+                announce=lambda k, n: terminal.line(f"Continuing (slice {k} of {n})...", style="dim"))
+        except (OSError, KeyError, TypeError, ValueError) as failure:
+            from .events import GrammarError
+            if isinstance(failure, GrammarError):
+                raise
+            terminal.line(f"AMAZONIA: {type(failure).__name__}: {failure}", style="yellow")
+            bus.emit("turn_finished", text="", stop="blocked", warnings=[])
+            return None
     if reply is not None:
         bus.emit("turn_finished", text=reply.get("text", ""), stop="end_turn", warnings=turn_warnings(reply))
         _display_turn(home, session, reply, None, actions, terminal)

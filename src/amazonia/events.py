@@ -342,13 +342,16 @@ class EventBus:
         try:
             event = validate({"type": kind, "session": self.session, "seq": next_seq(),
                               "at": round(time.time(), 3), **fields})
-            if self.sink is not None:
-                self.sink(event)
         except Exception:  # noqa: BLE001 - display must never fail a turn
             self.sink_errors += 1
             return None
         problems = self.grammar.feed(event)
         self.violations += problems
+        if self.sink is not None:
+            try:
+                self.sink(event)
+            except Exception:  # noqa: BLE001 - one broken sink must not starve the others
+                self.sink_errors += 1
         if problems and (STRICT if self.strict is None else self.strict):
             raise GrammarError("; ".join(f"{rule}: {text}" for rule, text in problems))
         return event

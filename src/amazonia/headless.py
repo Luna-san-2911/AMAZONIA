@@ -120,7 +120,15 @@ def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours
         print(f"AMAZONIA: {exc}", file=err)
         bus.emit("turn_finished", text="", stop="budget", warnings=[])
         return BUDGET
-    reply, reason, _ = continue_turn(agent, limits, store=home.store, session=session, model=model, bus=bus)
+    try:
+        reply, reason, _ = continue_turn(agent, limits, store=home.store, session=session, model=model, bus=bus)
+    except (OSError, KeyError, TypeError, ValueError) as failure:
+        from .events import GrammarError
+        if isinstance(failure, GrammarError):
+            raise
+        print(f"AMAZONIA: {type(failure).__name__}: {failure}", file=err)
+        bus.emit("turn_finished", text="", stop="blocked", warnings=[])
+        return FAILED
     if reply is None:
         print(f"AMAZONIA: continuation stopped ({reason}). " + stop_text(reason, home.store, model, limits),
               file=err)

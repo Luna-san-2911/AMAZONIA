@@ -38,9 +38,10 @@ class ContinuationReason(str):
     render a final provider response can inspect ``provider_error`` and its ``as_dict()``.
     """
 
-    def __new__(cls, value, provider_error=None):
+    def __new__(cls, value, provider_error=None, denial_message=None):
         result = super().__new__(cls, value)
         result.provider_error = provider_error
+        result.denial_message = denial_message
         return result
 
 def declare_command(model, limits, steps_per_slice=STEPS_PER_SLICE):
@@ -122,14 +123,15 @@ def run(turn, limits, *, bus=None, clock=time.time, should_stop=lambda: False, r
             return None, "slices", used
         if clock() - started >= limits.hours * 3600:
             return None, "hours", used
-        if cap is not None and step_usage(store, session) + steps_per_slice > cap:
-            _emit(bus, "error", message="The declared model-step cap is spent.")
-            return None, "steps", used
         if route is not None:
             ok, why = route()
             if not ok:
                 _emit(bus, "error", message=why)
-                return None, "route", used
+                return None, ContinuationReason("route", denial_message=why), used
+        current_cap = cap() if callable(cap) else cap
+        if current_cap is not None and step_usage(store, session) + steps_per_slice > current_cap:
+            _emit(bus, "error", message="The declared model-step cap is spent.")
+            return None, "steps", used
         if announce is not None:
             announce(used + 1, limits.slices)
         _emit(bus, "turn_started")
@@ -150,6 +152,15 @@ def run(turn, limits, *, bus=None, clock=time.time, should_stop=lambda: False, r
                 fields["http_status"] = exc.http_status
             _emit(bus, "error", **fields)
             return None, ContinuationReason("blocked", exc if isinstance(exc, ProviderRefused) else None), used
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            from .events import GrammarError
+            if isinstance(exc, GrammarError):
+                raise
+            used += 1
+            _count(store, session, steps_per_slice)
+            _emit(bus, "slice_ended", reason="blocked")
+            _emit(bus, "error", message=f"{type(exc).__name__}: {str(exc)[:500]}")
+            raise
         else:
             used += 1
             _count(store, session, steps_per_slice)
@@ -180,7 +191,7 @@ def continue_turn(agent, limits, *, store, session, model, bus=None, should_stop
                clock=clock, should_stop=should_stop,
                route=lambda: allowed(store, model, limits, steps_per_slice=steps_per_slice),
                pending=pending, store=store, session=session, steps_per_slice=steps_per_slice,
-               cap=step_cap(store, model), announce=announce)
+               cap=lambda: step_cap(store, model), announce=announce)
 
 
 def stop_text(reason, store, model, limits, steps_per_slice=STEPS_PER_SLICE):
@@ -188,6 +199,9 @@ def stop_text(reason, store, model, limits, steps_per_slice=STEPS_PER_SLICE):
     provider_error = getattr(reason, "provider_error", None)
     if provider_error is not None:
         return str(provider_error)
+    denial_message = getattr(reason, "denial_message", None)
+    if denial_message is not None:
+        return denial_message
     return {"slices": "The continuation limits are spent (slices). Type /continue N [HOURS] to go on.",
             "hours": "The continuation limits are spent (hours). Type /continue N [HOURS] to go on.",
             "steps": "The declared model-step cap is spent. To raise it, run in a terminal: "
