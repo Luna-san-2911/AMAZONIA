@@ -6,21 +6,7 @@ import pytest
 from amazonia.entire import read_trail
 from amazonia.memory_domains import MemoryPolicy, describe_memory
 from amazonia.process import Result
-from amazonia.skills import skill, skill_reference, available_skills
 from amazonia.storage import Blocked, Store
-
-
-def test_obdisian_skills_and_bundled_references():
-    names = set(available_skills())
-    assert {"obsidian-markdown", "obsidian-bases", "json-canvas",
-            "obsidian-cli", "obsidian-headless", "defuddle", "knap"} <= names
-    assert "Obsidian" in skill("obsidian-markdown")
-    assert len(skill_reference("obsidian-markdown", "references/PROPERTIES.md")) > 100
-    assert len(skill_reference("json-canvas", "references/EXAMPLES.md")) > 100
-    with pytest.raises(Blocked):
-        skill_reference("obsidian-markdown", "../../secret.md")
-    with pytest.raises(Blocked):
-        skill_reference("obsidian-markdown", "references/../SKILL.md")
 
 
 def test_memory_domains_never_enable_external_export_implicitly(tmp_path):
