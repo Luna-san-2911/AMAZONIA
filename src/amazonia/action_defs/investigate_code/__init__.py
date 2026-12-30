@@ -37,6 +37,33 @@ def prepare(home, store, parameters, session):
     return prepare_investigation(store, parameters, session, selected_model(home, store, parameters))
 
 
+def assess(params, result):
+    from ...outcomes import record
+
+    if not params.get("acceptance"):
+        return record("investigate_code", [("independent outcome", True, None)])
+    summary = result.get("synthesis", {})
+    return record("candidate_review", [
+        ("batch completed", "completed", result.get("status")),
+        ("inspected independent patches", "reviewed", summary.get("review")),
+        ("selected candidate", True, bool(summary.get("selected_worktree")))],
+        next_step="Review the selected patch, failed tasks and outstanding evidence before publication.")
+
+
+def recheck(store, record, result):
+    from ...investigation_review import summarize
+    from ...outcomes import record as outcome_record
+
+    if not (record["parameters"].get("acceptance") and result.get("status") in {"completed", "partial"}):
+        return {}
+    latest = summarize(store, record["parameters"], result["findings"])
+    updates = {"result": {**result, "synthesis": latest}}
+    if latest.get("review") == "incomplete_or_stale":
+        updates["verification"] = outcome_record("candidate_review", [("current evidence", True, False)],
+                                                 next_step="Recheck candidate patches before relying on review.")
+    return updates
+
+
 ACTION = ActionDef(
     name="investigate_code",
     effect_class="local-write",
@@ -57,5 +84,7 @@ ACTION = ActionDef(
         ),
         internal=("source_revision",),
     ),
+    assess=assess,
+    recheck=recheck,
     prepare=prepare,
 )

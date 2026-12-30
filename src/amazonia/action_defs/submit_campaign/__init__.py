@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...action_defs.definition import ActionDef, Params, field_names
 from ...action_defs.shared_preflight import refuse
+from ...action_defs.shared_outcome import scheduled
 from ...effects import require
 from ...storage import PreconditionFailed, ident
 
@@ -91,5 +92,6 @@ ACTION = ActionDef(
         internal=("fingerprint",),
         notes=("nested_step_fields", "nested_resource_fields"),
     ),
+    assess=scheduled("campaign"),
     prepare=prepare,
 )

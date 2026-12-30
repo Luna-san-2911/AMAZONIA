@@ -27,6 +27,12 @@ def prepare(home, store, parameters, session):
     return {"recipe": normalize(parameters["recipe"])}
 
 
+def assess(params, result):
+    from ...outcomes import software_record
+
+    return software_record(result)
+
+
 ACTION = ActionDef(
     name="install_software",
     effect_class="local-exec",
@@ -35,5 +41,6 @@ ACTION = ActionDef(
     preflight=preflight,
     dispatch=dispatch,
     params=Params(required=("recipe",)),
+    assess=assess,
     prepare=prepare,
 )

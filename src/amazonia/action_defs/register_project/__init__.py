@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import directory
+from ...action_defs.shared_outcome import repository
 from ...effects import require
 from ...storage import PreconditionFailed, ident
 
@@ -35,4 +36,5 @@ ACTION = ActionDef(
     preflight=preflight,
     dispatch=dispatch,
     params=Params(required=("project", "directory")),
+    assess=repository,
 )

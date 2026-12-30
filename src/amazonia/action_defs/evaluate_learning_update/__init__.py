@@ -40,6 +40,14 @@ def prepare(home, store, parameters, session):
     return prepare_evaluation(store, parameters)
 
 
+def assess(params, result):
+    from ...outcomes import record
+
+    return record("paired_learning", [("no regressions", 0, result.get("regressions")),
+                  ("held-out improvement", True, bool(result.get("held_out_gains"))),
+                  ("paired evaluation", True, result.get("passed"))])
+
+
 ACTION = ActionDef(
     name="evaluate_learning_update",
     effect_class="cost",
@@ -50,5 +58,6 @@ ACTION = ActionDef(
     params=Params(
         required=("update", "model", "timeout", "cases"), internal=("candidate_sha256", "case_digest")
     ),
+    assess=assess,
     prepare=prepare,
 )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import host_known
+from ...action_defs.shared_outcome import scheduled
 
 
 CONTRACT = {"host": "id", "id": "campaign"}
@@ -22,4 +23,5 @@ ACTION = ActionDef(
     preflight=host_known,
     dispatch=dispatch,
     params=Params(required=("host", "id")),
+    assess=scheduled("campaign"),
 )

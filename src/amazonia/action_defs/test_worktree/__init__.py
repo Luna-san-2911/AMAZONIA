@@ -24,6 +24,34 @@ def dispatch(home, store, action, p):
     return test_worktree(store, **p)
 
 
+def assess(params, result):
+    from ...outcomes import record
+
+    return record("code", [("exit code", 0, result.get("exit_code")),
+                           ("stable candidate", True, result.get("worktree_unchanged_during_tests"))],
+                  failure="application" if result.get("passed") is False else None)
+
+
+def recheck(store, record, result):
+    from pathlib import Path
+
+    from ...action_defs.shared_outcome import stale_code
+    from ...coding_checks import require_current
+    from ...git_worktrees import git
+    from ...storage import Blocked
+
+    if not result.get("passed"):
+        return {}
+    try:
+        work = store.get("worktrees", record["parameters"]["key"])
+        if not work:
+            raise Blocked("Worktree unavailable")
+        require_current(Path(work["path"]), result, git)
+    except (Blocked, OSError):
+        return stale_code(result)
+    return {}
+
+
 ACTION = ActionDef(
     name="test_worktree",
     effect_class="local-write",
@@ -32,4 +60,6 @@ ACTION = ActionDef(
     preflight=preflight,
     dispatch=dispatch,
     params=Params(required=("key", "argv"), optional=("timeout",)),
+    assess=assess,
+    recheck=recheck,
 )

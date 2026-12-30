@@ -35,6 +35,26 @@ def prepare(home, store, parameters, session):
     return prepare_browser(store, parameters)
 
 
+def assess(params, result):
+    from ...outcomes import record
+
+    views = result.get("viewports", [])
+    return record("web", [("approved files", params["hashes"], result.get("hashes")),
+                          ("desktop and mobile", [1280, 390], [r["width"] for r in views
+                           if r.get("passed") is True and r.get("sha256")]),
+                          ("interaction", True, result.get("passed"))],
+                  failure=None if result.get("passed") else "browser")
+
+
+def recheck(store, record, result):
+    from ...browser_check import receipt_verification
+
+    if not result.get("passed"):
+        return {}
+    verification = receipt_verification(store, record, result)
+    return {"verification": verification} if verification else {}
+
+
 ACTION = ActionDef(
     name="browser_check",
     effect_class="read",
@@ -47,5 +67,7 @@ ACTION = ActionDef(
         optional=("worktree",),
         internal=("hashes",),
     ),
+    assess=assess,
+    recheck=recheck,
     prepare=prepare,
 )
