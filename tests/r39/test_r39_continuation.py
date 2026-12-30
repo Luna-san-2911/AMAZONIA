@@ -399,7 +399,7 @@ def test_specs_digest_is_unchanged(home):
 
 
 def test_continued_run_refuses_tests_an_earlier_run_wrote(home, repo, scripted, monkeypatch):
-    # The reviewer's probe: run 0 writes tests/test_x.py; run 1 with approved tests must not
+    # Run 0 writes tests/test_x.py; run 1 with approved tests must not
     # report checks_passed on a test the model wrote.
     monkeypatch.setattr(worker, "test_runtime_available", lambda store: True)
     ran = []
@@ -511,7 +511,7 @@ def test_without_a_proposal_the_r38_refusal_stays(home, repo, scripted):
     assert objectives(scripted) == ["Alpha first step"]
 
 
-# --- Round 4: backstop refusals end `failed`; labels never lock on a refusal ---------------
+# --- Backstop refusals end `failed`; labels never lock on a refusal ---------------
 
 def _backstop_only(monkeypatch):
     """Skip the preflight continuation checks, so run_worker's own backstop decides."""
@@ -567,7 +567,7 @@ def test_each_backstop_refusal_ends_failed(home, repo, scripted, monkeypatch, bi
 
 
 def test_hand_edited_test_refuses_b_then_c_runs_after_revert(home, repo, scripted, monkeypatch, binary):
-    # The reviewer's probe: preflight's stored list misses a later hand edit; the backstop
+    # Preflight's stored list misses a later hand edit; the backstop
     # refuses B cleanly, so B does not lock the label, and C runs once the edit is reverted.
     _model(monkeypatch)
     _passing_tests(monkeypatch)

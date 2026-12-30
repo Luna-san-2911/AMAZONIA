@@ -1,6 +1,6 @@
 """The serialized prompt prefix stays byte-identical between steps and turns.
 
-Provider prefix caches (baseline before this change: 9% cached tokens) only hit when system + earlier rows are
+Provider prefix caches only hit when system + earlier rows are
 byte-for-byte the same on the next request. prepare_step is the one place that rewrites the rows
 Egin sends, so these tests drive it through several steps and two turns with fakes and compare the
 serialized messages. A prefix may legitimately change only when the step reports a compaction, a

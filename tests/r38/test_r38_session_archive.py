@@ -314,7 +314,7 @@ def test_an_interrupted_archive_finishes_on_a_rerun_and_restores(home, seeded, m
 
 
 def test_a_hub_post_or_queue_tick_while_pending_is_refused_and_the_rerun_finishes(home, seeded, monkeypatch):
-    """The re-review's H1 reproduction: a name-keyed write while pending must not wedge the chat."""
+    """A name-keyed write while pending must not wedge the chat."""
     name = "r37-generic-inflight"
     home.store.put("hub_steering", name, {"id": "x", "pending": False, "observed_at": 1})
     undo = crash_after(monkeypatch, 0).undo
@@ -336,7 +336,7 @@ def test_a_hub_post_or_queue_tick_while_pending_is_refused_and_the_rerun_finishe
 
 
 def test_a_crash_between_entry_and_marker_is_finished_once(home, seeded, monkeypatch):
-    """The re-review's M2: the re-run reuses the pending entry (deterministic ID)."""
+    """The re-run reuses the pending entry (deterministic ID)."""
     name = "r37-generic-inflight"
     undo = crash_on_put(monkeypatch, home.store, lambda category, value: category == ARCHIVE_MARKERS)
     with pytest.raises(OSError):
@@ -369,7 +369,7 @@ def test_an_archive_interrupted_after_the_last_removal_finishes(home, seeded, mo
 
 
 def test_a_crash_during_restore_never_hands_the_old_checkpoint_to_a_new_chat(home, seeded, monkeypatch):
-    """The re-review's M1."""
+    """A restore that stops at its first write leaves the entry `restoring`; the name opens a fresh chat."""
     name = "pr33-generic-paused"
     entry, = archive(home.store, name, yes=True)["archived"]
     real = session_archive.write
@@ -509,7 +509,7 @@ def test_a_queued_chat_that_cannot_migrate_stops_visibly(home, seeded, slices, c
     assert set(home.store.get(ARCHIVE, result["archive_id"])["records"]) == {"turn_queue", "interactive_sessions"}
 
 
-# Round 4: every write of two archive rounds and their restores can crash
+# Every write of two archive rounds and their restores can crash
 
 
 class Crash(Exception):
@@ -600,7 +600,7 @@ def test_a_crash_at_any_write_of_two_rounds_always_finishes_on_a_rerun(home, see
 
 
 def test_a_second_round_crash_before_its_marker_reruns_and_restores(home, seeded, monkeypatch):
-    """The round-3 review's H1 probe: round 1's entry written, its marker not."""
+    """Archive round 1's entry is written, its marker not."""
     name = "pr33-generic-paused"
     first, = archive(home.store, name, yes=True)["archived"]
     restore(home.store, first["archive_id"], yes=True)
@@ -618,7 +618,7 @@ def test_a_second_round_crash_before_its_marker_reruns_and_restores(home, seeded
 
 
 def test_a_restore_crash_before_the_interactive_record_leaves_nothing_to_inherit(home, seeded, monkeypatch):
-    """The round-3 review's M1 probe: restore writes the interactive record first."""
+    """Restore writes the interactive record first."""
     name = "r37-generic-inflight"
     for category, record in NAMED.items():
         home.store.put(category, name, record)
@@ -658,7 +658,7 @@ def test_a_restore_crash_after_the_interactive_record_refuses_until_restored(hom
 
 
 def test_a_hub_post_racing_an_archive_is_refused_under_the_inbox_lock(home, seeded, monkeypatch):
-    """The round-3 review's L1 probe: the chat is archived between the first check and the lock."""
+    """The chat is archived between the first check and the lock."""
     import contextlib
     name = "r37-generic-inflight"
     real = hub._inbox_lock
@@ -709,7 +709,7 @@ def test_rounds_are_counted_from_entry_files_and_an_existing_entry_is_never_over
         session_archive._write_new(home.store, {"archive_id": taken, "session": name})
 
 
-# Proposals of an archived chat in a fresh chat under the same name (round-3 review's M2)
+# Proposals of an archived chat in a fresh chat under the same name
 
 
 PROPOSAL = "p-fe18b4e65a2645a399d1df1d97ebf967"  # proposed by the stored uncertain chat before it died
@@ -820,11 +820,11 @@ def test_a_restored_chat_owns_its_proposals_again(home, successor):
     assert home.store.get(ARCHIVE, fresh["archive_id"])["proposals"] == []
 
 
-# Round 5: --force frees a name for a restore; code tasks; unavailable definitions
+# --force frees a name for a restore; code tasks; unavailable definitions
 
 
 def test_an_archived_chat_is_never_stranded_by_a_reused_name(home, successor):
-    """The round-4 review's H1 probe: the refusal names the exact commands, and they work."""
+    """The refusal names the exact commands, and they work."""
     name, entry, key = successor
     hint = f"amazonia sessions --archive {name} --force --yes"
     _, attention = chat_resume.survey(home.store, name, key)
@@ -846,7 +846,7 @@ def test_an_archived_chat_is_never_stranded_by_a_reused_name(home, successor):
 
 
 def test_a_restore_crash_then_a_new_chat_recovers_with_force(home, seeded, monkeypatch):
-    """The round-4 review's crash variant: the restoring entry finishes once the name is freed."""
+    """The restoring entry finishes once the name is freed."""
     name = "pr33-generic-paused"
     home.store.put("session_focus", name, {"project": "old"})
     before = {c: home.store.get(c, name) for c in session_archive.NAME_KEYED}
@@ -902,7 +902,7 @@ def test_cli_force_goes_with_a_named_archive(home, seeded, monkeypatch, capsys):
 
 
 def test_a_fresh_chats_code_task_never_meets_the_archived_chats(home, successor):
-    """The round-4 review's M1: worktrees and worker runs are keyed by the derived task ID."""
+    """Worktrees and worker runs are keyed by the derived task ID."""
     from amazonia.session_registry import code_task_scope, scoped_code_task_id
     name, entry, key = successor
     assert code_task_scope(home.store, name) == key
@@ -916,7 +916,7 @@ def test_a_fresh_chats_code_task_never_meets_the_archived_chats(home, successor)
 
 
 def test_a_missing_previous_definition_is_reported_not_raised(home, seeded, slices, monkeypatch):
-    """The round-4 review's L1."""
+    """Status and the queue name the unavailable definition and keep the remaining budget."""
     from amazonia import home_migration
 
     def missing(entry):
@@ -934,13 +934,13 @@ def test_a_missing_previous_definition_is_reported_not_raised(home, seeded, slic
 
 
 def test_the_hub_shows_an_archived_chats_pending_approval(home, successor):
-    """The round-4 review's L4."""
+    """The approval row names the archived chat that proposed it."""
     name, entry, _ = successor
     row, = [row for row in hub.snapshot(home.store)["approvals"] if row["id"] == PROPOSAL]
     assert row["archived_chat"] == entry["archive_id"] and row["session"] == name
 
 
-# Round 6: an in-flight chat under the current binding; re-judging an interrupted forced archive
+# An in-flight chat under the current binding; re-judging an interrupted forced archive
 
 
 def make_current_uncertain(home, key):
@@ -953,7 +953,7 @@ def make_current_uncertain(home, key):
 
 
 def test_a_current_binding_chat_in_flight_is_archivable_so_nothing_is_stranded(home, successor):
-    """The round-5 review's H1 probe."""
+    """It is refused while open, archived by name with a warning, and restored later."""
     name, entry, key = successor
     make_current_uncertain(home, key)
     assert statuses(home.store)[name] == "in_flight_uncertain_current"
@@ -970,7 +970,7 @@ def test_a_current_binding_chat_in_flight_is_archivable_so_nothing_is_stranded(h
 
 
 def test_a_rerun_of_an_interrupted_forced_archive_judges_the_chat_again(home, seeded, monkeypatch):
-    """The round-5 review's M1 probe: the chat ran (and died in flight) between the two runs."""
+    """The chat ran (and died in flight) between the two runs."""
     from amazonia.session_registry import uncertain_predecessors
     name, key = "r37-generic-settled", seeded["r37-generic-settled"]
     agent(home, key, "ollama-local:fixture", []).turn("Next?", max_steps=2)
@@ -1007,7 +1007,7 @@ def test_a_rerun_of_a_forced_archive_refuses_a_chat_that_became_busy(home, seede
 
 
 def test_unreadable_packaged_specs_are_blocked(monkeypatch, tmp_path):
-    """The round-5 review's L1."""
+    """A frozen specs file that is not valid JSON text raises Blocked, not a decode error."""
     from amazonia import home_migration
     bad = tmp_path / "previous"
     bad.mkdir()
@@ -1018,18 +1018,18 @@ def test_unreadable_packaged_specs_are_blocked(monkeypatch, tmp_path):
 
 
 def test_no_code_task_under_an_archived_name_without_a_chat(home, seeded):
-    """The round-5 review's L2."""
+    """The archived chat's task IDs must not be reused before a fresh chat is opened."""
     from amazonia.session_registry import code_task_scope
     archive(home.store, "r37-generic-inflight", yes=True)
     with pytest.raises(Blocked, match="no current chat"):
         code_task_scope(home.store, "r37-generic-inflight")
 
 
-# Round 7: a current chat in flight is archived only by name; restore_pending gives the command
+# A current chat in flight is archived only by name; restore_pending gives the command
 
 
 def test_a_current_chat_in_flight_is_never_bulk_archived(home, seeded):
-    """The round-6 review's M1."""
+    """Only an explicit name archives it, because /resume can still finish the turn."""
     from amazonia.session_status import next_step
     name, key = "r37-generic-settled", seeded["r37-generic-settled"]
     agent(home, key, "ollama-local:fixture", []).turn("Next?", max_steps=2)
@@ -1046,7 +1046,7 @@ def test_a_current_chat_in_flight_is_never_bulk_archived(home, seeded):
 
 
 def test_a_chat_with_an_unfinished_restore_is_given_the_restore_command(home, seeded, monkeypatch):
-    """The round-6 review's L1."""
+    """Archiving again is refused, with or without force, naming the restore to finish."""
     name = "pr33-generic-paused"
     entry, = archive(home.store, name, yes=True)["archived"]
     seen, undo = every_write(monkeypatch, home.store, 3)

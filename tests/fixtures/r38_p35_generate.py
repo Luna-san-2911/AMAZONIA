@@ -5,9 +5,10 @@ Run each release's own code from a `git archive` of its commit, never the curren
     git archive 61a2ebf src | tar -x -C <dir>/r37    # source used to create the checked-in records
     git archive 746ccda src | tar -x -C <dir>/r36    # source with the prompt stored in the matching records
     git archive def6b7b src | tar -x -C <dir>/pr33   # PR #33 merge
-    The first argument is a key of PROMPTS and must match the archived source: the script refuses
-    to write records when the running prompt hash differs. For the archive of 61a2ebf the key is
-    the uppercased name of its archive directory:
+
+The first argument is a key of PROMPTS and COMMITS and must match the archived source: the script
+refuses to write records when the running prompt hash differs. The key is the uppercased name of
+the archive directory, for example for 61a2ebf:
 
     SOURCE_RELEASE=$(basename <dir>/r37 | tr a-z A-Z)
     PYTHONPATH=<dir>/r37/src python tests/fixtures/r38_p35_generate.py "$SOURCE_RELEASE" tests/fixtures/r38-p35-r37-home.json
