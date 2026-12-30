@@ -24,68 +24,24 @@ a terminal, this process picks it up and streams the model's follow-up turn in t
 from __future__ import annotations
 
 import json
-import os
 import queue
 import sys
 import threading
 import time
 import uuid
-from collections import deque
 from contextlib import ExitStack
 
 from . import __version__
 from .auto_continue import status as continuation_status
-from .chat_engine import ChatEngine, needs_terminal
-from .events import WARNING_TEXT, EventBus, turn_warnings
+from .acp_approvals import ApprovalsMixin
+from .acp_protocol import (APPROVAL_POLL, APPROVAL_WAIT_DEFAULT, APPROVAL_WAIT_MAX, BUSY, INTERNAL,  # noqa: F401
+                           INVALID_PARAMS, MAX_APPROVALS_PER_PROMPT, METHOD_NOT_FOUND, PARSE_ERROR,
+                           PROTOCOL_VERSION, READ_TOOLS, RpcError, prompt_text, text_content as _text_content,
+                           tool_kind, tool_title)
+from .acp_render import RenderMixin
+from .chat_engine import ChatEngine
+from .events import EventBus, turn_warnings
 from .storage import Blocked
-
-PROTOCOL_VERSION = 1
-MAX_APPROVALS_PER_PROMPT = 10
-APPROVAL_WAIT_DEFAULT, APPROVAL_WAIT_MAX, APPROVAL_POLL = 1800.0, 86400.0, 2.0
-INVALID_PARAMS, METHOD_NOT_FOUND, INTERNAL, PARSE_ERROR, BUSY = -32602, -32601, -32603, -32700, -32000
-# Home capability names that only read; every other call is `other` (no edit/fetch kinds exist in Home).
-READ_TOOLS = frozenset({"inspect_status", "action_history", "action_schema", "read_context",
-                        "software_context", "skill_library"})
-
-
-class RpcError(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
-def tool_kind(name):
-    return "read" if name in READ_TOOLS else "other"
-
-
-def tool_title(name, arguments, limit=90):
-    """The tool name and a short summary of simple arguments, for a client's list."""
-    parts = []
-    for key, value in (arguments or {}).items():
-        if isinstance(value, (str, int, float, bool)) and value != "":
-            parts.append(f"{key}={str(value)[:30]}")
-        if len(parts) == 2:
-            break
-    title = name + (" " + " ".join(parts) if parts else "")
-    return title if len(title) <= limit else title[:limit - 1] + "…"
-
-
-def prompt_text(blocks):
-    """The user message from a prompt's text and resource_link blocks; other blocks are not offered."""
-    if not isinstance(blocks, list):
-        raise RpcError(INVALID_PARAMS, "prompt must be a list of content blocks")
-    parts = []
-    for block in blocks:
-        if not isinstance(block, dict):
-            continue
-        if block.get("type") == "text" and isinstance(block.get("text"), str):
-            parts.append(block["text"])
-        elif block.get("type") == "resource_link" and isinstance(block.get("uri"), str):
-            parts.append(f"Linked resource: {block.get('name') or block['uri']} ({block['uri']})")
-    text = "\n\n".join(p for p in parts if p.strip()).strip()
-    if not text:
-        raise RpcError(INVALID_PARAMS, "The prompt has no text")
-    return text
 
 
 def _default_agent(home, egin_session, model, session, actions):
@@ -107,7 +63,7 @@ class AcpSession:
         self.picked = set()  # proposals whose terminal approval this process followed up
 
 
-class AcpServer:
+class AcpServer(RenderMixin, ApprovalsMixin):
     def __init__(self, home, model, inp, out, *, make_agent=None):
         self.home, self.model, self.inp, self.out = home, model, inp, out
         self.make_agent = make_agent or _default_agent
@@ -336,179 +292,6 @@ class AcpServer:
             text += ". This route is paid, so also run: " + ac.declare_command(self.model, limits)
         return text
 
-    def message(self, sess, text):
-        self.update(sess, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
-
-    def _render(self, sess, event):
-        """Map one engine event to session/update notifications; never raises into a turn."""
-        kind = event["type"]
-        if kind == "assistant_text":
-            sess.streamed.add(event["text"])
-            self.message(sess, event["text"])
-        elif kind == "tool_started":
-            sess.counter += 1
-            call_id = f"call-{sess.counter}"
-            sess.open_calls.setdefault(event["name"], deque()).append(call_id)
-            self.update(sess, {"sessionUpdate": "tool_call", "toolCallId": call_id,
-                               "title": tool_title(event["name"], event["arguments"]),
-                               "kind": tool_kind(event["name"]), "status": "in_progress",
-                               "rawInput": event["arguments"]})
-        elif kind == "tool_finished":
-            pending = sess.open_calls.get(event["name"])
-            ok = event["ok"]
-            if pending:
-                self.update(sess, {"sessionUpdate": "tool_call_update", "toolCallId": pending.popleft(),
-                                   "status": "completed" if ok else "failed",
-                                   "content": _text_content(event["excerpt"])})
-            else:  # refused before dispatch: it never started, so report it as one failed call
-                sess.counter += 1
-                self.update(sess, {"sessionUpdate": "tool_call", "toolCallId": f"call-{sess.counter}",
-                                   "title": tool_title(event["name"], {}), "kind": tool_kind(event["name"]),
-                                   "status": "failed", "content": _text_content(event["excerpt"])})
-        elif kind == "compacted":
-            self.update(sess, {"sessionUpdate": "agent_thought_chunk",
-                               "content": {"type": "text", "text": "Context compacted to stay within the model window."}})
-        elif kind == "turn_finished":
-            if event["text"] and event["text"] not in sess.streamed:
-                self.message(sess, event["text"])
-            notes = [WARNING_TEXT[code] for code in event.get("warnings", ()) if code in WARNING_TEXT]
-            if notes:
-                self.message(sess, "Note: " + " ".join(notes))
-        # model_waiting, step_committed, context, proposal, approval_result, error: no client noise.
-
-    # -- approvals (D1) ----------------------------------------------------------------------
-
-    @staticmethod
-    def approval_wait():
-        """Seconds a prompt waits for a terminal approval: AMAZONIA_ACP_APPROVAL_WAIT, default 1800, at most 86400."""
-        try:
-            value = float(os.environ.get("AMAZONIA_ACP_APPROVAL_WAIT", ""))
-        except ValueError:
-            return APPROVAL_WAIT_DEFAULT
-        return min(value, APPROVAL_WAIT_MAX) if value > 0 else APPROVAL_WAIT_DEFAULT
-
-    def _pick_up(self, sess, bus):
-        """Stream the follow-up of terminal approvals of this chat; return the proposals they made."""
-        proposals = []
-        for outcome in sess.engine.pick_up(bus, surface="acp"):
-            sess.picked.add(outcome.id)
-            self.message(sess, f"Picked up approval {outcome.id} from the terminal.")
-            if outcome.error:
-                self.message(sess, f"AMAZONIA: {outcome.error}")
-            proposals.extend(outcome.proposals)
-        return proposals
-
-    def _approvals(self, sess, bus, proposals):
-        queue_, handled, waiting = list(proposals), 0, []
-        while queue_ or waiting:
-            if sess.cancel.is_set():
-                return "cancelled"
-            if not queue_:
-                resolved = self._wait_terminal(sess, bus, waiting)
-                if resolved is None:
-                    return "cancelled" if sess.cancel.is_set() else "end_turn"
-                queue_.extend(resolved)
-                continue
-            rec = queue_.pop(0)
-            if needs_terminal(rec):
-                self.message(sess, (
-                    f"Waiting for terminal approval: run `amazonia approve {rec['id']}` in a terminal "
-                    f"(fingerprint {rec['fingerprint'][:12]})."))
-                waiting.append(rec)
-                continue
-            handled += 1
-            if handled > MAX_APPROVALS_PER_PROMPT:
-                self.message(sess, f"Proposal {rec['id']} stays pending: too many approvals in one prompt.")
-                continue
-            decision = self._ask(sess, rec)
-            if decision == "cancelled":
-                return "cancelled"
-            if decision == "reject":
-                sess.engine.reject(rec["id"], bus)
-                self.message(sess, f"Rejected {rec['action']} {rec['id']}.")
-                continue
-            try:
-                outcome = sess.engine.approve(rec["id"], rec["fingerprint"], bus)
-            except Blocked as exc:
-                self.message(sess, f"AMAZONIA: {exc}")
-                queue_.extend(self._pick_up(sess, bus))  # approved in a terminal meanwhile
-                continue
-            except Exception as exc:  # noqa: BLE001 - a failed follow-up must not hide the receipt
-                self.message(sess, f"AMAZONIA: {type(exc).__name__}: {str(exc)[:300]}")
-                continue
-            self.update(sess, {"sessionUpdate": "tool_call_update", "toolCallId": "approval-" + rec["id"],
-                               "status": "completed" if outcome.status == "executed" else "failed"})
-            if outcome.status != "executed":
-                self.message(sess, f"Proposal {rec['id']}: {outcome.status.replace('_', ' ')}.")
-            queue_.extend(outcome.proposals)
-            queue_.extend(self._pick_up(sess, bus))
-        return "end_turn"
-
-    def _wait_terminal(self, sess, bus, waiting):
-        """Poll the proposals waiting for `amazonia approve` until a follow-up has run for one.
-
-        Returns the proposals the picked-up follow-ups made (possibly none once nothing waits any
-        more), or None when the prompt is cancelled or the wait ran out: the proposals then stay
-        pending. This process never approves anything itself."""
-        from .proposal_expiry import shown_status
-        deadline = time.monotonic() + self.approval_wait()
-        while True:
-            made = self._pick_up(sess, bus)
-            for rec in list(waiting):
-                try:
-                    status = shown_status(self.home.store, sess.actions.get(rec["id"], sess.id))
-                except Exception:  # noqa: BLE001 - unreadable just now; keep waiting
-                    continue
-                if status in ("pending", "executing"):
-                    continue  # still the owner's decision, or the terminal is running it
-                waiting.remove(rec)
-                if status == "rejected":
-                    self.message(sess, f"Proposal {rec['id']} was rejected in the terminal.")
-                elif status in ("completed", "failed", "needs_reconciliation"):
-                    if rec["id"] not in sess.picked:
-                        self.message(sess, f"Proposal {rec['id']} was approved in the terminal; "
-                                           "its follow-up was already handled.")
-                else:
-                    self.message(sess, f"Proposal {rec['id']} is {status} and was not approved.")
-            if made or not waiting:
-                return made
-            if sess.cancel.wait(self.approval_poll) or self.closed.is_set():
-                return None
-            if time.monotonic() >= deadline:
-                ids = ", ".join(rec["id"] for rec in waiting)
-                self.message(sess, f"Stopped waiting for terminal approval of {ids}; they stay pending. "
-                                   "Approve with `amazonia approve <id>`; the follow-up runs at the "
-                                   "next prompt.")
-                return None
-
-    def _ask(self, sess, rec):
-        """Offer one client proposal; return allow, reject or cancelled. Anything unclear is not allow."""
-        from .presentation import describe
-        fingerprint = rec["fingerprint"]
-        call_id = "approval-" + rec["id"]
-        record = describe(rec) + "\nExact approval fingerprint: " + fingerprint
-        title = f"Approve {rec['action'].replace('_', ' ')} ({rec['id']})"
-        self.update(sess, {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title,
-                           "kind": "other", "status": "pending", "content": _text_content(record),
-                           "rawInput": rec["parameters"]})
-        allow, reject = "allow_once:" + fingerprint, "reject_once:" + fingerprint
-        answer = self.request(sess, "session/request_permission", {
-            "sessionId": sess.id,
-            "toolCall": {"toolCallId": call_id, "title": title, "kind": "other", "status": "pending",
-                         "content": _text_content(record)},
-            "options": [{"optionId": allow, "name": "Allow once", "kind": "allow_once"},
-                        {"optionId": reject, "name": "Reject", "kind": "reject_once"}]})
-        outcome = ((answer or {}).get("result") or {}).get("outcome") or {}
-        if answer is None or outcome.get("outcome") == "cancelled":
-            decision = "cancelled"
-        elif outcome.get("outcome") == "selected" and outcome.get("optionId") == allow:
-            decision = "allow"
-        else:
-            decision = "reject"  # a reject, an error, or an answer without this fingerprint
-        self.update(sess, {"sessionUpdate": "tool_call_update", "toolCallId": call_id,
-                           "status": "in_progress" if decision == "allow" else "failed"})
-        return decision
-
     def close(self):
         for sess in self.sessions.values():
             sess.cancel.set()
@@ -517,10 +300,6 @@ class AcpServer:
         for sess in self.sessions.values():
             sess.stack.close()
         self.sessions.clear()
-
-
-def _text_content(text):
-    return [{"type": "content", "content": {"type": "text", "text": text}}]
 
 
 def serve(home, *, model, stdin=None, stdout=None):

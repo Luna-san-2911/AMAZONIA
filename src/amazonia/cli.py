@@ -182,202 +182,191 @@ def _inspect(args):
     return cli(Store(args.state), args)
 
 
+def _run_terminal(args):
+    """Commands that need only a Store, plus the terminal-only grant and queue tools."""
+    if args.command == "model-check":
+        from .model_probe import probe
+        result = probe(Store(args.state), args.model, allow_external=args.allow_external)
+        print(json.dumps(result, indent=2))
+        return 0 if result["status"] == "verified" else 1
+    if args.command == "inspect-artifact":
+        from .artifact_inspection import inspect_file
+        print(json.dumps(inspect_file(args.path.expanduser(), page=args.page, preview=args.preview,
+                                      include_text=args.text), indent=2))
+        return 0
+    if args.command == "hub":
+        from .hub import serve
+        if not 0 <= args.port <= 65535:
+            raise ValueError("Choose a port between 0 and 65535")
+        return serve(Store(args.state), args.port)
+    if args.command in {"sessions", "trace"}:
+        return _inspect(args)
+    if args.command == "cancel-investigation":
+        from .investigation_plan import cancel
+        print(json.dumps(cancel(Store(args.state), args.session, args.proposal)))
+        return 0
+    if args.command == "supervise-campaign":
+        from .campaign_watch import supervise
+        from .home import Home
+        from .installation import vault_path
+        home = Home(args.state, vault_path(args.state))
+        try:
+            print(json.dumps(supervise(home, args.campaign, args.polls)))
+            return 0
+        finally:
+            home.ssh_sessions.close()
+    if args.command == "approve":
+        from .approve_cli import approve_command
+        return approve_command(args)
+    if args.command == "acp" and args.env_file:
+        from .env_file import load
+        loaded = load(args.env_file)  # before anything reads the environment; values are never printed
+        if loaded["rejected"]:
+            print(f"AMAZONIA: ignored {loaded['rejected']} line(s) of the env file that are not credentials.",
+                  file=sys.stderr)
+        if not args.model:
+            args.model = os.environ.get("AMAZONIA_MODEL")
+    if args.command == "autonomy":
+        from . import autonomy as workspace, class_grants
+        store = Store(args.state)
+        if args.operation == "continue":
+            return workspace.continue_cli(args, store)
+        if args.operation != "show" and not args.classes:
+            workspace.set_workspace(store, args.operation == "grant")
+        return class_grants.cli(args, store)
+    if args.command == "covered-route":
+        from .covered_routes import cli as covered_route
+        return covered_route(args)
+    if args.command == "turn-queue":
+        from .turn_queue import cli
+        return cli(args)
+    if args.command == "resume-turn":
+        from .home import Home
+        from .installation import vault_path
+        from .turn_continuation import resume
+        home = Home(args.state, vault_path(args.state))
+        try:
+            result = resume(home, args.session, steps=args.steps, seconds=args.seconds)
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        finally:
+            home.ssh_sessions.close()
+    return _run_projects(args)
+
+
+def _run_projects(args):
+    """Project plans, project listing, installation and SSH onboarding."""
+    if args.command == "project-plan":
+        from .project_plan_cli import project_plan_command
+        return project_plan_command(args)
+    if args.command == "projects":
+        from .home import Home
+        from .installation import vault_path
+        home = Home(args.state, vault_path(args.state))
+        try:
+            rows = home.projects(refresh=args.refresh, connect=args.refresh)
+            print(json.dumps(rows, indent=2))
+        finally:
+            home.ssh_sessions.close()
+        return int(any("refresh_error" in row for row in rows))
+    if args.command == "install":
+        from .installation import install
+        return install(args.state, with_evolution=args.with_evolution)
+    if args.command == "install-egin":
+        from .remote_egin import cli_install
+        return cli_install(args)
+    if args.command == "ssh":
+        from .ssh_onboarding import check_remote, setup_remote
+        if args.check is not None:
+            return check_remote(args.state, args.check)
+        return setup_remote(args.state, python=args.python)
+    return _run_session(args)
+
+
+def _run_session(args):
+    """Setup, model selection and the interactive, headless and ACP front ends."""
+    if args.command in {"setup", "chat", "run", "acp", "sandbox-check", "models", "use-model"}:
+        from .onboarding import setup, load_home
+        if args.command == "sandbox-check":
+            from .sandbox import inspect
+            print(json.dumps(inspect()))
+            return 0
+        if args.command == "setup":
+            if args.component == "sandbox":
+                from .setup_steps import DOCKER_HINT, prepare_sandbox
+                if not prepare_sandbox(Store(args.state)):
+                    raise Blocked(DOCKER_HINT)
+                print("Offline test sandbox prepared")
+                return 0
+            from .account_setup import all_accounts, obsidian, github, entire, summary
+            if args.component == "model":
+                result = setup(args.state)
+                if result:
+                    return result
+                from .onboarding import verify_runtime
+                return verify_runtime(args.state, probe_provider=True)
+            if args.component == "obsidian":
+                return 0 if obsidian(args.state) in {"local-only", "connected: sync not enabled"} else 1
+            if args.component == "github":
+                return 0 if github(args.state) == "connected" else 1
+            if args.component == "entire":
+                return 0 if entire(args.state) == "login completed; project not enabled" else 1
+            if args.component == "status":
+                summary(args.state)
+                return 0
+            return all_accounts(args.state)
+        if args.command == "models":
+            from .onboarding import model_list
+            return model_list(args.state, args.provider)
+        if args.command == "use-model":
+            from .onboarding import switch_model
+            return switch_model(args.state, args.model)
+        args.model = load_home(args.state, args.model)
+    if args.command == "run":
+        from .chat import _tolerant_output
+        from .headless import read_prompt, run_turn
+        from .home import Home
+        from .installation import vault_path
+        prompt = read_prompt(args.prompt or "", sys.stdin)
+        _tolerant_output()
+        home = Home(args.state, vault_path(args.state))
+        try:
+            return run_turn(home, model=args.model, session=args.session, prompt=prompt,
+                            out=sys.stdout, err=sys.stderr, continue_slices=args.continue_slices,
+                            continue_hours=args.hours)
+        finally:
+            home.ssh_sessions.close()
+    if args.command == "acp":
+        from .acp import serve
+        from .home import Home
+        from .installation import vault_path
+        home = Home(args.state, vault_path(args.state))
+        try:
+            return serve(home, model=args.model)
+        finally:
+            home.ssh_sessions.close()
+    if args.command == "chat":
+        from .home import Home
+        from .chat import chat
+        from .installation import vault_path
+        home = Home(args.state, args.vault or vault_path(args.state))
+        if args.new_session:
+            from .session_registry import new_session_id
+            args.session = new_session_id()
+            print("AMAZONIA session ID: " + args.session)
+        elif args.session is None:
+            args.session = "default"
+        try:
+            return chat(home, model=args.model, session=args.session, plain=args.plain)
+        finally:
+            home.ssh_sessions.close()
+    return _internal_command(args)
+
+
 def main():
     args = parse()
     try:
-        if args.command == "model-check":
-            from .model_probe import probe
-            result = probe(Store(args.state), args.model, allow_external=args.allow_external)
-            print(json.dumps(result, indent=2))
-            return 0 if result["status"] == "verified" else 1
-        if args.command == "inspect-artifact":
-            from .artifact_inspection import inspect_file
-            print(json.dumps(inspect_file(args.path.expanduser(), page=args.page, preview=args.preview,
-                                          include_text=args.text), indent=2))
-            return 0
-        if args.command == "hub":
-            from .hub import serve
-            if not 0 <= args.port <= 65535:
-                raise ValueError("Choose a port between 0 and 65535")
-            return serve(Store(args.state), args.port)
-        if args.command in {"sessions", "trace"}:
-            return _inspect(args)
-        if args.command == "cancel-investigation":
-            from .investigation_plan import cancel
-            print(json.dumps(cancel(Store(args.state), args.session, args.proposal)))
-            return 0
-        if args.command == "supervise-campaign":
-            from .campaign_watch import supervise
-            from .home import Home
-            from .installation import vault_path
-            home = Home(args.state, vault_path(args.state))
-            try:
-                print(json.dumps(supervise(home, args.campaign, args.polls)))
-                return 0
-            finally:
-                home.ssh_sessions.close()
-        if args.command == "approve":
-            from .approve_cli import approve_command
-            return approve_command(args)
-        if args.command == "acp" and args.env_file:
-            from .env_file import load
-            loaded = load(args.env_file)  # before anything reads the environment; values are never printed
-            if loaded["rejected"]:
-                print(f"AMAZONIA: ignored {loaded['rejected']} line(s) of the env file that are not credentials.",
-                      file=sys.stderr)
-            if not args.model:
-                args.model = os.environ.get("AMAZONIA_MODEL")
-        if args.command == "autonomy":
-            from . import autonomy as workspace, class_grants
-            store = Store(args.state)
-            if args.operation == "continue":
-                return workspace.continue_cli(args, store)
-            if args.operation != "show" and not args.classes:
-                workspace.set_workspace(store, args.operation == "grant")
-            return class_grants.cli(args, store)
-        if args.command == "covered-route":
-            from .covered_routes import cli as covered_route
-            return covered_route(args)
-        if args.command == "turn-queue":
-            from .turn_queue import cli
-            return cli(args)
-        if args.command == "resume-turn":
-            from .home import Home
-            from .installation import vault_path
-            from .turn_continuation import resume
-            home = Home(args.state, vault_path(args.state))
-            try:
-                result = resume(home, args.session, steps=args.steps, seconds=args.seconds)
-                print(json.dumps(result, ensure_ascii=True))
-                return 0
-            finally:
-                home.ssh_sessions.close()
-        if args.command == "project-plan":
-            from .actions import Actions
-            from .home import Home
-            from .installation import vault_path
-            from .project_plan import MAX_PLAN_BYTES, plan_view, save_plan
-            if (args.apply is None) != (args.expect is None):
-                raise ValueError("Use --apply and --expect together")
-            if (args.handoff and args.apply) or (args.include_notes and not args.handoff):
-                raise ValueError("Use --handoff independently of --apply and --include-notes only with --handoff")
-            home = Home(args.state, vault_path(args.state))
-            try:
-                actions = Actions(home)
-                if args.handoff:
-                    from .project_handoff import handoff
-                    print(handoff(actions, args.project, include_notes=args.include_notes), end="")
-                    return 0
-                if args.apply:
-                    with args.apply.open("rb") as source:
-                        raw = source.read(MAX_PLAN_BYTES + 1)
-                    if len(raw) > MAX_PLAN_BYTES:
-                        raise ValueError("Project plan file exceeds the byte limit")
-                    result = save_plan(actions, args.project, json.loads(raw.decode("utf-8-sig")),
-                                       expected=args.expect)
-                else:
-                    result = plan_view(actions, args.project)
-                print(json.dumps(result, indent=2))
-                return 0
-            finally:
-                home.ssh_sessions.close()
-        if args.command == "projects":
-            from .home import Home
-            from .installation import vault_path
-            home = Home(args.state, vault_path(args.state))
-            try:
-                rows = home.projects(refresh=args.refresh, connect=args.refresh)
-                print(json.dumps(rows, indent=2))
-            finally:
-                home.ssh_sessions.close()
-            return int(any("refresh_error" in row for row in rows))
-        if args.command == "install":
-            from .installation import install
-            return install(args.state, with_evolution=args.with_evolution)
-        if args.command == "install-egin":
-            from .remote_egin import cli_install
-            return cli_install(args)
-        if args.command == "ssh":
-            from .ssh_onboarding import check_remote, setup_remote
-            if args.check is not None:
-                return check_remote(args.state, args.check)
-            return setup_remote(args.state, python=args.python)
-        if args.command in {"setup", "chat", "run", "acp", "sandbox-check", "models", "use-model"}:
-            from .onboarding import setup, load_home
-            if args.command == "sandbox-check":
-                from .sandbox import inspect
-                print(json.dumps(inspect()))
-                return 0
-            if args.command == "setup":
-                if args.component == "sandbox":
-                    from .setup_steps import DOCKER_HINT, prepare_sandbox
-                    if not prepare_sandbox(Store(args.state)):
-                        raise Blocked(DOCKER_HINT)
-                    print("Offline test sandbox prepared")
-                    return 0
-                from .account_setup import all_accounts, obsidian, github, entire, summary
-                if args.component == "model":
-                    result = setup(args.state)
-                    if result:
-                        return result
-                    from .onboarding import verify_runtime
-                    return verify_runtime(args.state, probe_provider=True)
-                if args.component == "obsidian":
-                    return 0 if obsidian(args.state) in {"local-only", "connected: sync not enabled"} else 1
-                if args.component == "github":
-                    return 0 if github(args.state) == "connected" else 1
-                if args.component == "entire":
-                    return 0 if entire(args.state) == "login completed; project not enabled" else 1
-                if args.component == "status":
-                    summary(args.state)
-                    return 0
-                return all_accounts(args.state)
-            if args.command == "models":
-                from .onboarding import model_list
-                return model_list(args.state, args.provider)
-            if args.command == "use-model":
-                from .onboarding import switch_model
-                return switch_model(args.state, args.model)
-            args.model = load_home(args.state, args.model)
-        if args.command == "run":
-            from .chat import _tolerant_output
-            from .headless import read_prompt, run_turn
-            from .home import Home
-            from .installation import vault_path
-            prompt = read_prompt(args.prompt or "", sys.stdin)
-            _tolerant_output()
-            home = Home(args.state, vault_path(args.state))
-            try:
-                return run_turn(home, model=args.model, session=args.session, prompt=prompt,
-                                out=sys.stdout, err=sys.stderr, continue_slices=args.continue_slices,
-                                continue_hours=args.hours)
-            finally:
-                home.ssh_sessions.close()
-        if args.command == "acp":
-            from .acp import serve
-            from .home import Home
-            from .installation import vault_path
-            home = Home(args.state, vault_path(args.state))
-            try:
-                return serve(home, model=args.model)
-            finally:
-                home.ssh_sessions.close()
-        if args.command == "chat":
-            from .home import Home
-            from .chat import chat
-            from .installation import vault_path
-            home = Home(args.state, args.vault or vault_path(args.state))
-            if args.new_session:
-                from .session_registry import new_session_id
-                args.session = new_session_id()
-                print("AMAZONIA session ID: " + args.session)
-            elif args.session is None:
-                args.session = "default"
-            try:
-                return chat(home, model=args.model, session=args.session, plain=args.plain)
-            finally:
-                home.ssh_sessions.close()
-        return _internal_command(args)
+        return _run_terminal(args)
     except (Blocked, ValueError, KeyError, TypeError, OSError, __import__("subprocess").SubprocessError) as exc:
         print(f"AMAZONIA: {exc}", file=sys.stderr)
         return 1
