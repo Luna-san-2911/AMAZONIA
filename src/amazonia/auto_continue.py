@@ -1,4 +1,4 @@
-"""Automatic continuation of a Home turn across bounded slices (R40 P4): policy and loop, no UI.
+"""Automatic continuation of a Home turn across bounded slices: policy and loop, no UI.
 
 A turn that spends its step or time budget leaves a checkpoint (TurnBudgetExhausted). A person
 continues it with /resume; this module continues it for them, within limits only the trusted

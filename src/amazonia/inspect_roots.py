@@ -1,4 +1,4 @@
-"""Owner-managed extra `inspect_local` roots (R39 F1.3).
+"""Owner-managed extra `inspect_local` roots.
 
 `amazonia inspect add-root|remove-root|list` is terminal-only: no tool, action or schema
 can change these roots. They are kept in the Home store (`inspect_roots/extra`). Until

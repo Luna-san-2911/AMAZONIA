@@ -1,8 +1,8 @@
-"""R39 F2.2: per-class grants, the generalisation of the local inspection grant.
+"""Per-class grants generalize local inspection grants with bounded execution rules.
 
 A grant lets a fresh proposal in a granted, non-floor effect class (action_effects) run right
 after `propose`, through `Actions.execute` with the same fingerprint and receipt as a terminal
-y/N. Inside execute's approvals transaction, after the F1.5 expiry check, the grant is checked
+y/N. Inside execute's approvals transaction, after proposal expiry is checked, the grant is checked
 again (`_gate`) and `approved_under: {grant, digest}` is written with pending -> executing.
 A refusal there leaves the proposal pending with no `approved_under`: it waits for a y/N.
 
@@ -15,13 +15,13 @@ A refusal there leaves the proposal pending with no `approved_under`: it waits f
   made under another effect table (action_effects.table_digest) is stale and not honoured.
 - Never auto-run: floor classes, unknown actions and action_effects.NEVER_AUTO, even from a
   hand-edited record. grant_conditions adds execution-time checks (free model route, offline
-  test sandbox, and for `egress-query` (F2.3) a conservative check of every outgoing query).
-- F2.3 taint: once an egress-query action has run in a user turn (user_turn.tainted, its own record), nothing
+  test sandbox, and for `egress-query` a conservative check of every outgoing query).
+- Taint rule: once an egress-query action has run in a user turn (user_turn.tainted, its own record), nothing
   auto-runs in that session until the next user message; proposals wait for a y/N.
 - `project-setup`: only register_project and register_remote_project can auto-run, and only
-  after the F1.4 request gate at propose.
+  after the request gate at propose.
 - At most user_turn.AUTO_RUNS_PER_TURN auto-runs per user turn per session; only
-  user_turn.CAP_EXEMPT (inspect_local) is not counted (F3.4).
+  user_turn.CAP_EXEMPT (inspect_local) is not counted.
 - Home only. Remotes have no proposals; nothing here is sent by `Home.sync` or any Remote
   request, and the grant collection is not part of any export.
 - Legacy `/mode inspect` records (autonomy.local_inspection_grant) are honoured until they
@@ -40,7 +40,7 @@ from .tool_errors import ToolError
 
 COLLECTION = "action_grants"
 DEFAULT_DAYS, MAX_DAYS = 30, 90
-NOT_YET: dict[str, str] = {}  # F2.3 lifted the egress-query refusal; kept for future deferrals
+NOT_YET: dict[str, str] = {}  # Reserved for actions deferred from automatic execution.
 def never_automatic() -> str:
     """One line shared by /auto (EXPLAIN) and inspect_status overview."""
     return ("Never automatic, even with a grant: floor classes (" + ", ".join(sorted(FLOOR))
@@ -153,7 +153,7 @@ def find(store, action, session, parameters=None, home=None, now=None):
     if not session or not isinstance(action, str) or action in NEVER_AUTO:
         return None
     from .user_turn import tainted
-    if tainted(store, session):  # F2.3: fetched text this turn; any doubt asks
+    if tainted(store, session):  # Fetched text taints this turn; any doubt requires approval.
         return None
     if action == "inspect_local":
         try:  # looked up on the module at call time, so tests may replace it
@@ -210,7 +210,7 @@ PENDING = "Proposed only. Wait for the terminal approval."
 
 
 def pending_note(actions, rec, session) -> str:
-    """F3.4: the propose message for a proposal left pending: why a grant did not run it,
+    """The propose message for a proposal left pending: why a grant did not run it,
     and any identical pending proposal, so the model does not propose it again."""
     from .user_turn import AUTO_RUNS_PER_TURN, CAP_EXEMPT, auto_runs_left, tainted
     note = PENDING

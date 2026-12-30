@@ -162,7 +162,7 @@ class Slurm:
                 f"--mem={resources.memory_mb}M", f"--time={resources.minutes}",
                 f"--partition={resources.partition}", f"--chdir={cwd}",
                 f"--output={log}", f"--error={log}", "--no-requeue",
-                # Only the variables the generated script sets reach the job (P5.1).
+                # Only the variables the generated script sets reach the job.
                 "--export=NONE"]
         if resources.account:
             argv.append(f"--account={resources.account}")

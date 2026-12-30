@@ -1,4 +1,4 @@
-"""Evaluator shim for ShinkaEvolve candidates (R38 P5.7).
+"""Evaluator shim for ShinkaEvolve candidates.
 
 ShinkaEvolve runs this file in place of the approved ``evaluate.py``. It runs
 the approved evaluator (and so the model-generated candidate it loads) with

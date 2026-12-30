@@ -1,4 +1,4 @@
-"""Researcher commands on the cluster login node: remote-status and remote-answer (R38 P5.4).
+"""Researcher commands on the cluster login node: remote-status and remote-answer.
 
 They run from the Remote's own installation, in a plain SSH or Open OnDemand shell, as
 the account that owns it; Home is not involved. remote-status only reads the Remote

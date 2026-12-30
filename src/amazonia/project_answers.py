@@ -1,4 +1,4 @@
-"""The researcher's answer to a project's open scientific question (R38 P5.3).
+"""The researcher's answer to a project's open scientific question.
 
 A project owner asks with request_scientific_decision and stops in `waiting_science`.
 The answer arrives only through the authenticated Home RPC after a trusted terminal
@@ -25,7 +25,7 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 AUTHORITY = ("Researcher answer to one question; the approved grant, its fingerprint and its "
              "scope are unchanged. A method or scope change still needs a new grant.")
 # Who wrote and who approved an answer, by channel. Home's answer is drafted in chat and
-# approved at the Home terminal; a login-node answer is typed by the account owner (P5.4).
+# approved at the Home terminal; a login-node answer is typed by the account owner.
 HOME = MappingProxyType({"drafted_by": "model", "approved_by": "researcher",
                          "via": "trusted Home terminal approval"})
 LOGIN_NODE = MappingProxyType({"drafted_by": "researcher", "approved_by": "researcher",

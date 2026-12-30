@@ -1,4 +1,4 @@
-"""Standalone R14 benchmark fixture and grader. Uses only the standard library."""
+"""Standalone benchmark fixture and grader. Uses only the standard library."""
 import argparse
 import hashlib
 import json

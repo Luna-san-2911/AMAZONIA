@@ -19,7 +19,7 @@ def _review_input(user, home, session, agent, actions, terminal):
     pending = actions.pending(session)
     selection = None
     own = [rec for rec in pending if not rec.get("archived_chat")]
-    # F3.4: a bare "y" too (dogfood r39-coder sent it to the model three times). The exact
+    # This includes a bare "y"; the exact record is still shown and needs the confirmation below.
     # record is still shown and needs the [y/N] below.
     if user.lower() in _BARE_YES and len(pending) == 1 and own:
         selection = pending[0]["id"]

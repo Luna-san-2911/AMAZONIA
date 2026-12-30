@@ -1,4 +1,4 @@
-"""Continue a code_task in its own worktree (R39 F3.4).
+"""Continue a code_task in its own worktree.
 
 A code_task whose task ID already has a worktree and a *different* contract (a new objective
 or new options) starts the next run in that same worktree, on top of its current files.
@@ -10,11 +10,10 @@ Each run keeps its own record: the worker_runs row holds the current run (`run`,
 `objective_excerpt`, `start`: the worktree digest and Git HEAD when it began) and `history`,
 one entry per earlier run (index, proposal, contract, digests, a 200-character excerpt,
 status), at most MAX_RUNS - 1 entries. Run 0 of an older release has none of these fields
-and reads as run 0 with no proposal. Limit: R38 stored neither the objective text nor its
-as-proposed digest, only the digest of the objective with guidance appended, so repeating an
-R38 run 0's objective is caught only when that full digest or the contract matches.
+and reads as run 0 with no proposal. Older records stored only the digest of the objective with
+guidance appended, so repeating a run 0 objective is caught only when that digest or contract matches.
 
-Only an approved proposal (`_proposal`) continues; any other caller keeps the R38 refusal
+Only an approved proposal (`_proposal`) continues; callers without one receive the refusal
 "Existing worker contract differs; choose a new task ID". Continuation is refused, with a
 structured error naming the run, when:
 - the dispatch is a resume (`_resume`): a resume only ever finishes its own contract;
@@ -22,7 +21,7 @@ structured error naming the run, when:
 - the objective as proposed, or the contract, equals an earlier run's (A -> B -> A);
 - MAX_RUNS runs exist, so the history stays complete for that check;
 - the worktree is published or being published, its branch has an upstream, or its HEAD
-  moved from the recorded base (R38 published by committing and pushing; no mark exists);
+  moved from the recorded base (a changed branch indicates publication because there is no separate mark);
 - the worktree or, after a completed run, its record was removed;
 - the task is a batch candidate.
 - a continued run's protected or approved-test paths differ from the base.
@@ -192,7 +191,7 @@ def preflight(store, p):
     The previous run having the same objective is a repeat unless the previous proposal had the
     very same parameters (then run_worker returns its result). Skipped, so run_worker decides
     under the lock, for a resume, a call without a proposal, no previous run, or a previous run
-    without an objective digest (R38 and direct calls store only the full objective's digest).
+    without an objective digest (older records and direct calls store only the full objective's digest).
     """
     intent, proposal = p.get("_intent"), p.get("_proposal")
     if p.get("_resume") or not proposal or not intent:

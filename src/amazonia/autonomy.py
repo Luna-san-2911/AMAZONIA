@@ -93,7 +93,7 @@ def local_inspection_grant(store: Store, now=None) -> dict | None:
 
 
 def set_local_inspection(store: Store, enabled: bool, session: str = "") -> dict:
-    """Write or clear a legacy local inspection record. Since F2.2 no product path calls this to
+    """Write or clear a legacy local inspection record. Since no product path calls this to
     install one (/mode inspect only explains `amazonia autonomy grant --class read`); existing
     records are honoured until they expire, and tests use it to create one."""
     if type(enabled) is not bool or not isinstance(session, str):
@@ -139,7 +139,7 @@ def stop_if_stalled(store, key, cursor, receipt, index, rounds):
     cursor["last_failure"] = failure
 
 
-# Automatic continuation (R40 P4): the default limits of `amazonia autonomy continue`. They live
+# Automatic continuation defaults of `amazonia autonomy continue`. They live
 # here, beside the other terminal-installed records, and are written only by this module's CLI path.
 LIMITS = "continuation_limits"
 SLICES_MAX, HOURS_MIN, HOURS_MAX = 50, 0.1, 24

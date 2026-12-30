@@ -1,4 +1,4 @@
-"""A deterministic, bounded ledger of what a long task asked, did, lacks and tripped over (R40 P2).
+"""A deterministic, bounded ledger of what a long task asked, did, lacks and tripped over.
 
 The capsule written by compaction carries it, so the objective survives however many times the
 messages are cut. It is derived from the checkpoint only (no model call), never raises on a

@@ -133,7 +133,7 @@ def configure(module, competition, *, baseline, steps, executions, wall_seconds)
 
 
 def frozen_context():
-    """(route_context, storage) of the frozen source, or (None, None) before R38 P3.1."""
+    """(route_context, storage) of the frozen source, or (None, None) if either module is absent."""
     try:
         found = importlib.util.find_spec("amazonia.route_context")
     except ModuleNotFoundError:
@@ -273,7 +273,7 @@ def freeze(args, scripts=SCRIPTS):
     lib.assert_frozen(source)
     changed = {}
     if like:
-        # --new-scripts <files>: only the named benchmark scripts may differ (e.g. R38 P3.6);
+        # --new-scripts <files>: only the named benchmark scripts may differ;
         # every other digest must match. The change is listed in differences_from_like.
         named = set(args.new_scripts or ())
         old_scripts = like.get("scripts_sha256") or {}

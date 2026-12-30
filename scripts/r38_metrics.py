@@ -1,4 +1,4 @@
-"""Summarise Egin checkpoints into aggregate R38 reliability metrics, read-only.
+"""Summarise Egin checkpoints into aggregate reliability metrics, read-only.
 
 Paths with a component starting with pytest or test_ (relative to a root) are pytest fixtures and
 are skipped unless --include-fixtures is given. egin_markers_in_context is a lower bound: it sees

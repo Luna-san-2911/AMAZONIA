@@ -8,7 +8,7 @@ from pathlib import Path
 from .storage import Blocked, ident
 
 
-# Privacy-safe refusal reasons (R39 deep fix 1): redact paths, the home directory, user and
+# Privacy-safe refusal reasons: redact paths, the home directory, user and
 # host names, addresses, URLs and secret-shaped values, and bound the length.
 # Precompiled regex patterns
 _CONTROL_CHARS = re.compile(r'[\x00-\x1f\x7f]')

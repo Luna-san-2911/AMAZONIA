@@ -1,4 +1,4 @@
-"""R37 live trials: autonomous self-checking repair and verify-before-reply chat.
+"""Bounded trials for autonomous repair and verify-before-reply chat.
 
 worker: a synthetic repository hides a second defect behind the first. With
 terminal-granted workspace autonomy the model must experiment in the offline

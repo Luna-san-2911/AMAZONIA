@@ -84,7 +84,7 @@ def register_qc_contract(store: Store, config: dict, payload: dict) -> dict:
     """Persist QC requirements as part of the one-time campaign approval.
 
     It intentionally does NOT execute or hash the validator on the login
-    node. The actual independent QC will be measured on a compute allocation.
+    node. The actual independent QC will be performed on a compute allocation.
     """
     plan = QCPlan.load(payload)
     campaign = load_contract(store, plan.campaign)

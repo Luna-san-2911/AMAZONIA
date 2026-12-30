@@ -1,4 +1,4 @@
-"""Model key delivery to SLURM compute nodes (P5.1).
+"""Model key delivery to SLURM compute nodes.
 
 Jobs are submitted with ``sbatch --export=NONE``; the generated script sets only the
 non-secret variables below, plus ``AMAZONIA_IN_JOB=1``. On that batch path the model

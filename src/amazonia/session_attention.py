@@ -104,7 +104,7 @@ def _resume(store, row, flag, flags):
 
 
 def _expired(store, row, flags):
-    """Expired pending proposals (F1.5): reject-only, typed in the chat; the record stays."""
+    """Expired pending proposals: reject-only, typed in the chat; the record stays."""
     from .proposal_expiry import UNKNOWN_AGE, state, window
     limit = window(store)
     for rec in store.items("proposals"):

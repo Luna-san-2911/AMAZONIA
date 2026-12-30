@@ -1,4 +1,4 @@
-"""Known previous Home definitions, and the migration of checkpoints saved under them (R38 P3.5).
+"""Known previous Home definitions, and the migration of checkpoints saved under them.
 
 A Home checkpoint's binding is digest([*identity, instructions, specs]), where identity is
 the Egin revision, the binary digest, the selection and the settings. A release that changes
@@ -15,7 +15,7 @@ its original Environment section, the binding is replaced and the old one is kep
 Changing the Home instructions (instructions.md, REPORTING_GUIDANCE, a profile) or the Home
 specs (a capability, its docstring or parameters, or an action name in action_names) is
 binding-breaking: freeze the old specs here, add a row, and test it on checkpoints generated
-by the previous release (tests/fixtures/r38_p35_generate.py).
+by the older saved state (tests/fixtures/r38_p35_generate.py).
 """
 from __future__ import annotations
 
@@ -30,13 +30,13 @@ from .storage import Blocked, digest
 # sha256(prompt + "\n") of each previous Home prompt, as the system message carries it.
 PR33_HOME_PROMPT_SHA256 = "c2c040cb68d111452745d749eaf40cc906edb4f85bcfb345072240bf83c60202"
 R36_HOME_PROMPT_SHA256 = "f4ab6c42e1cd66c7567eb3118c2743c7b367397af2ce21208d3bb2dfd3b174b0"
-# R37: instructions.md alone, for every model (its guidance rode on each user message).
+# instructions.md alone, for every model (its guidance was supplied in each user message).
 R37_HOME_PROMPT_SHA256 = "6de103879ed659fd8a8d03642cbb9499f50fbd19f5b898b523ce6fb2b06dfba6"
-# The Home specs of PR #33 (def6b7b), R36 (746ccda) and R37 (61a2ebf): identical, one copy.
+# These historical Home specs are identical, so they share one frozen copy.
 SPECS_FC5AB395 = ("home_specs_fc5ab395.json",
                   "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab")
-# R39 (536bd42): the Home prompt differs per model family (model_profiles), so one sha256 per family.
-# The specs are the R39 ones, frozen before R40 added literature_search_plan to the action enum.
+# The Home prompt differs per model family (model_profiles), so one sha256 is stored per family.
+# The frozen specs predate the addition of literature_search_plan to the action enum.
 R39_HOME_PROMPT_SHA256 = (
     "f1f49e574d2c6c6cb3832e58c2f208d341fd2155ca95a32c945fb0f3bd900f69",  # generic
     "d2824d797b4cbc24f4298afa22b3ce9e161968efa70624157da22a62d30b4754",  # nemotron

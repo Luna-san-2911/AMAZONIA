@@ -1,4 +1,4 @@
-"""Pin the Egin release assets of one tag into src/amazonia/egin_prebuilt.py (R38 P4.5).
+"""Pin the Egin release assets of one tag into src/amazonia/egin_prebuilt.py.
 
 Step two of the release (docs/DEPLOYMENT.md, "Prebuilt Egin binaries"): after the
 egin-binaries workflow has uploaded the assets of TAG, download them with `gh`, verify each

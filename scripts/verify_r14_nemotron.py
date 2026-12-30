@@ -1,4 +1,4 @@
-"""Collect bounded live R14 responses. Run the standalone grader separately."""
+"""Collect bounded live responses. Run the standalone grader separately."""
 import argparse
 import hashlib
 import json
