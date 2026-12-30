@@ -39,10 +39,10 @@ Each rule names the gate or source file that enforces it and the test that prove
 | Each user turn allows at most `AUTO_RUNS_PER_TURN` auto-runs | `src/amazonia/user_turn.py` | `tests/r39/test_r39_class_grants.py::test_at_most_three_auto_runs_per_user_turn` |
 | The mode and the grants appear in the `inspect_status` overview | `src/amazonia/grant_status.py` | `tests/r39/test_r39_status.py::test_grants_for_this_session_and_all_sessions_are_listed` |
 | No history in comments or docstrings | gate `history` | `tests/r41/test_r41_repo_checks.py::test_history_check_fails_on_the_replayed_phase_comment` |
-| No re-export shims, module size limits and no import cycles | gates `shims`, `architecture` | `tests/r41/test_r41_boundaries.py::test_reexport_gate_replays_usage_deltas_patch_point` |
+| No re-export shims, module size limits and no import cycles | gates `shims`, `architecture` | `tests/r41/test_r41_boundaries.py::test_reexport_gate_replays_usage_deltas_patch_point`, `tests/r41/test_r41_gate_rejections.py::test_architecture_gate_rejects_an_oversized_module`, `tests/r41/test_r41_gate_rejections.py::test_architecture_gate_rejects_an_oversized_function`, `tests/r41/test_r41_gate_rejections.py::test_architecture_gate_rejects_an_import_cycle` |
 | Capability code raises typed errors, not bare `ValueError` or `Blocked` | `tests/r39/test_r39_bare_raises.py` | `tests/r41/test_r41_boundaries.py::test_bare_raise_ratchet_names_typed_errors` |
 | The event stream follows the closed grammar in `events.py` | `src/amazonia/events.py` | `tests/r41/test_r41_events_grammar.py::test_a_field_the_grammar_does_not_list_is_a_violation` |
-| Code compiles and has no undefined names | gates `compileall`, `ruff` | `tests/r40/test_r40_ci_parity.py::test_ci_gates_pass_as_in_ci` |
+| Code compiles and has no undefined names | gates `compileall`, `ruff` | `tests/r40/test_r40_ci_parity.py::test_ci_gates_pass_as_in_ci`, `tests/r41/test_r41_gate_rejections.py::test_compileall_gate_rejects_a_syntax_error`, `tests/r41/test_r41_gate_rejections.py::test_ruff_gate_rejects_an_undefined_name` |
 | CI and local runs use one gate list | `scripts/ci_gates.py` | `tests/r40/test_r40_ci_parity.py::test_ci_workflow_calls_the_gate_script` |
 | Each packaged skill's folder, front-matter name and one-line description match | `src/amazonia/skills.py` | `tests/test_agent_runtime.py::test_packaged_skill_metadata_and_progressive_reads` |
 

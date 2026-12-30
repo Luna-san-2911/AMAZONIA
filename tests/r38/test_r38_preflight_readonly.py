@@ -346,7 +346,10 @@ PARAMETERS = {
 
 
 def test_every_check_has_passing_and_failing_parameters():
-    assert set(PARAMETERS) == set(action_preflight._CHECKS)
+    checks = set(action_preflight._CHECKS)
+    missing = sorted(checks - set(PARAMETERS))
+    assert set(PARAMETERS) == checks, (
+        f"add a passing and a failing case to PARAMETERS for: {', '.join(missing or sorted(set(PARAMETERS) - checks))}")
 
 
 @pytest.mark.parametrize("outcome", ["passes", "fails"])

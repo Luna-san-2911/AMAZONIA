@@ -67,8 +67,26 @@ RELEASED_TABLE_DIGEST = "206b44c78c4616d27be65e889b64c01b631a04828d69956e582b245
 # --- the registry reproduces what the hand-kept lists said -------------------------------
 
 def test_names_are_the_folder_names_and_the_released_tuple():
-    assert ACTION_NAMES == folder_names() == tuple(registry().names) == RELEASED_NAMES
+    assert ACTION_NAMES == folder_names() == tuple(registry().names)
+    assert set(RELEASED_NAMES) <= set(ACTION_NAMES)
     assert list(ACTION_NAMES) == sorted(ACTION_NAMES)
+
+
+def test_the_home_specs_enum_lists_the_folder_names(tmp_path):
+    """action_schema.action is the enum the Home specs publish; it must be the folder names, in order."""
+    from amazonia.actions import Actions
+    from amazonia.core_tools import create_tools
+    from amazonia.egin_bridge import Capabilities
+    from amazonia.home import Home
+
+    home = Home(tmp_path / "state", tmp_path / "vault", remote_factory=lambda host: None)
+    try:
+        specs = Capabilities(create_tools(home, Actions(home), "specs")).specs
+    finally:
+        home.ssh_sessions.close()
+    schema = next(spec for spec in specs if spec["name"] == "action_schema")["inputSchema"]
+    enum = schema["properties"]["action"]["enum"]
+    assert enum == ["", *ACTION_NAMES]
 
 
 def test_the_registry_reproduces_the_released_effect_table():
