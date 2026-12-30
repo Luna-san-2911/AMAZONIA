@@ -138,7 +138,10 @@ def test_long_session_stays_within_budget_and_keeps_requests(tmp_path, budget, s
         compacted = compacted or state["context_usage"]["compactions"] > 0
         if compacted:
             assert "fixture_pending_criterion" in text and "receipt-fixture-2" in text, index
-    assert state["context_usage"]["compactions"] >= (3 if budget < 100_000 else 1)
+    usage = state["context_usage"]
+    # R40: tier 1 (clearing old tool output) may take the place of a capsule compaction.
+    assert usage["compactions"] >= (3 if budget < 100_000 else 0)
+    assert usage["compactions"] + usage["tier1_clears"] >= 1
 
 
 @SESSIONS

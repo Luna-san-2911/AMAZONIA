@@ -20,7 +20,7 @@ from .storage import Blocked, Store, ident
 TOKENS = ("prompt_tokens", "cached_tokens", "completion_tokens", "reasoning_tokens")
 NATIVE = ("elided", "summarised", "model_timeouts", "model_stalls")
 CONTEXT = ("compacted", "messages_before", "messages_after", "bytes_before", "bytes_after", "omitted_observations",
-           "reasoning_stripped", "reasoning_bytes_removed", "bytes_stripped", "exchanges_dropped")
+           "reasoning_stripped", "reasoning_bytes_removed", "bytes_stripped", "exchanges_dropped", "tier1_clears")
 RECONSTRUCTED = "reconstructed from checkpoint: Egin model-call and tool times only, no step wall times"
 OUTAGE = ("during a 429 or 5xx outage Egin keeps retrying for up to 600 s: a step whose deadline is shorter "
           "ends as process_timeout with no status, otherwise as native_error with the final status")

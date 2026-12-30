@@ -1,0 +1,4 @@
+{"total": 1, "data": [{"paperId": "abc123", "title": "Alpha Forest Carbon Flux.", "year": 2020, "venue": "J. Forests",
+  "authors": [{"name": "Ana Silva"}], "externalIds": {"DOI": "10.1234/ALPHA", "PubMed": "111", "ArXiv": null},
+  "abstract": "A longer abstract about forest carbon flux measurements.", "citationCount": 45,
+  "openAccessPdf": {"url": "https://example.org/s2alpha.pdf"}}]}

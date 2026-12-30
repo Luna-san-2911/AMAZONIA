@@ -128,6 +128,14 @@ def _agent_folder(directory, settings, instructions):
         AGENT.joinpath("connections", "amazonia.toml").read_bytes())
 
 
+def _announce_first_compaction(progress, state, seen):
+    """Report a compaction that prepare_task made, which run_steps' own baseline would miss."""
+    now = (state.get("context_usage") or {}).get("compactions", 0)
+    if type(now) is int and type(seen) is int and now > seen:
+        from .events import emit_event
+        emit_event(progress, "compacted", compactions=now)
+
+
 class TurnBudgetExhausted(Blocked):
     """A committed running turn has exhausted its bounded step or time budget."""
 
@@ -230,8 +238,10 @@ class EginSession:
                                      guidance=lambda: _turn_guidance(self.selection, max_steps))
             log = StepLog(self.store, self.session, tools=caps.functions, ignored=caps.ignored_arguments,
                           output_limit=state.get(OUTPUT_PIN))
+            seen = (state.get("context_usage") or {}).get("compactions", 0)  # before prepare_task
             prepared = prepare_task(self, state, message, timeout=timeout, max_steps=max_steps, window=window,
                                     observe=log.context)
+            _announce_first_compaction(progress, state, seen)
             caps.task = state["task"]
             with ExitStack() as connection, tempfile.TemporaryDirectory(prefix="amazonia-egin-") as tmp:
                 url, token = connection.enter_context(bridge(caps, defer=True))

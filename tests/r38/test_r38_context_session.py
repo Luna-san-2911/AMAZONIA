@@ -100,8 +100,16 @@ def units(rows):
     return found
 
 
+def unstub(rows, before):
+    """R40 tier 1 archives old tool results behind a stub; compare them as they were."""
+    full = {r.get("tool_call_id"): r for r in before if r.get("role") == "tool"}
+    return [full[r["tool_call_id"]] if r.get("role") == "tool" and r["content"].startswith(("[archived ", "[tool output archived"))
+            else r for r in rows]
+
+
 def check_chain(before, rows, added):
     """The request, every note with its reply and the latest reply stay; only the oldest others go."""
+    rows = unstub(rows, before)
     start = last_real(before)
     chain, kept = units(before[start + 1:]), units(rows[last_real(rows) + 1:])
     assert rows[last_real(rows)] == before[start]

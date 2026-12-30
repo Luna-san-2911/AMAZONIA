@@ -112,7 +112,7 @@ PREVIOUS_HOME_SPECS_SHA256 = "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56fa
 # P3.2 (phase 3, binding-breaking by design) lists action names and per-scope fields in the specs;
 # P4.6 adds inspect_local and P5.3 answer_project to the action enum (R38 unreleased, so no
 # migration rows for 8b272f41 or 0aec9172).
-HOME_SPECS_SHA256 = "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9"
+HOME_SPECS_SHA256 = "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
 # The R37 Home prompt (instructions.md alone), frozen in fixtures/home_prompt_r37.md for P3.5.
 PREVIOUS_HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
 # P3.3 (phase 3, binding-breaking by design) adds the reporting rules and the family profile;

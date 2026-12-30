@@ -16,6 +16,7 @@ def payload(source):
     required = {"egin_runtime.py", "egin_install.py", "egin_bridge.py", "core_tools.py",
                 "project_worker.py", "agent/agent.toml", "agent/instructions.md", "agent/profiles/generic.md",
                 "agent/previous/home_specs_fc5ab395.json",
+                "agent/previous/home_specs_49b2fc4c.json",
                 "hub_ui/index.html", "hub_ui/hub.js", "hub_ui/hub.css",
                 "patches/egin-no-runtime-download.patch"}
     for name in required:

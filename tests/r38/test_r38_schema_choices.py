@@ -86,6 +86,8 @@ UNKNOWN = [("ssh_connect", None, True), ("connect_ssh", None, True), ("registerh
 @pytest.mark.parametrize("tool", ["action_schema", "propose"])
 def test_an_unknown_action_gets_the_same_curated_error_from_both_tools(core_call, home, tool):
     for value, suggestion, ssh in UNKNOWN:
+        if tool == "action_schema" and suggestion in ACTIONS and value not in ACTIONS and "ssh" not in value:
+            continue  # R40: an enum value differing only by separators is repaired before validation
         arguments = {"action": value} if tool == "action_schema" else {"action": value, "parameters": {}}
         failed, error = core_call(tool, arguments)
         assert failed and error["code"] == "INVALID_ARGUMENTS" and error["field"] == "action", error

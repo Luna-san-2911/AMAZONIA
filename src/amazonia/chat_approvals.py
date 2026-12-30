@@ -5,9 +5,9 @@ from a tool, and result data never authorizes a further action.
 """
 from __future__ import annotations
 
+from .chat_engine import ChatEngine
 from .chat_display import _acknowledge_behavior, _display_proposals, _display_turn, render
 from .storage import Blocked
-from .tool_errors import ToolError
 
 
 _BARE_YES = {"y", "yes", "approve", "proceed"}
@@ -49,7 +49,11 @@ def _review_input(user, home, session, agent, actions, terminal):
     return True
 
 
-def _approve(selection, home, session, agent, actions, terminal):
+def review_and_confirm(selection, home, session, actions, terminal):
+    """Show the exact record and fingerprint and ask [y/N]; return (rec, archived_chat) or None.
+
+    Shared by the chat and `amazonia approve`: one display, one question. None means the
+    owner declined (nothing runs). Raises Blocked for a non-pending or expired proposal."""
     from .presentation import describe, trusted_qc_review
     from .session_registry import predecessor_proposals
     rec = actions.get(selection, session)
@@ -69,7 +73,15 @@ def _approve(selection, home, session, agent, actions, terminal):
         terminal.line(f"From archived chat {archived_chat}, not proposed in this chat.", style="yellow")
     if input(f"Authorize {rec['action']} ({selection})? [y/N] ").strip().lower() != "y":
         print("Not executed.")
+        return None
+    return rec, archived_chat
+
+
+def _approve(selection, home, session, agent, actions, terminal):
+    reviewed = review_and_confirm(selection, home, session, actions, terminal)
+    if reviewed is None:
         return
+    rec, archived_chat = reviewed
     follow_up = _execute(rec, selection, session, actions, terminal)
     if follow_up is None:  # expired before it started: no receipt, no model turn
         return
@@ -81,33 +93,26 @@ def _approve(selection, home, session, agent, actions, terminal):
     _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal)
 
 
-def _execute(rec, selection, session, actions, terminal):
-    """Run the approved action once; return the follow-up request for the model."""
-    try:
-        with terminal.activity("Running approved action " + rec["action"].replace("_", " ")):
-            result = actions.execute(selection, session, rec["fingerprint"])
-    except ToolError as exc:
-        if not exc.details.get("state", "").startswith("expired"):
-            raise
+def _execute(rec, selection, session, actions, terminal, via="terminal"):
+    """Run the approved action once through the shared engine; return the follow-up request.
+
+    `via` is the approving surface recorded in the receipt (`terminal-cli` for amazonia approve)."""
+    done = ChatEngine(None, None, actions, session).execute_approved(
+        rec, selection, activity=terminal.activity, via=via)
+    if done.status == "expired":
         # It expired while the y/N was open: execute refused before any change.
         terminal.line(f"Proposal {selection} expired before it started; nothing ran. "
                       "Reject it and ask again.", style="bold yellow")
         return None
-    except Exception:
-        receipt = actions.receipt(selection, session)
-        if receipt["status"] == "failed":
-            terminal.line("Action failed before any effect; nothing was executed", style="bold yellow")
-            terminal.json(render(receipt))
-            return (f"Approved proposal {selection} failed before any effect, so nothing was executed. "
-                    "Read its action_history result. Correct the reported precondition and "
-                    "propose a new action only if it is still needed.")
-        if receipt["status"] != "needs_reconciliation":
-            raise
+    if done.status == "failed":
+        terminal.line("Action failed before any effect; nothing was executed", style="bold yellow")
+        terminal.json(render(done.receipt))
+        return done.follow_up
+    if done.status == "needs_reconciliation":
         terminal.line("Action needs reconciliation", style="bold yellow")
-        terminal.json(render(receipt))
-        return (f"Approved proposal {selection} needs reconciliation. Read its action_history result. "
-                "Choose safe checks to learn what happened before proposing a recovery. "
-                "Never replay a potentially applied effect.")
+        terminal.json(render(done.receipt))
+        return done.follow_up
+    result = done.result
     terminal.line("Action receipt", style="bold green")
     if rec["action"] == "browser_check":
         for item in result["viewports"]:
@@ -117,42 +122,33 @@ def _execute(rec, selection, session, actions, terminal):
                 terminal.line("  " + item["screenshot"], style="dim")
     else:
         terminal.json(render(result))
-    outcome = actions.receipt(selection, session).get("verification", {})
+    outcome = done.receipt.get("verification", {})
     if outcome:
         terminal.line("Verification " + outcome["status"] + "  |  " + outcome["domain"])
         if outcome.get("next_step"):
             terminal.line(outcome["next_step"])
-    return (f"A trusted terminal executed proposal {selection}. "
-            "Retrieve its recorded result with action_history. "
-            "Continue within the approved scope; propose new effects for review. "
-            "If the result provides a reusable verified lesson, inspect learning evidence.")
+    return done.follow_up
 
 
 def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal):
-    # The immutable action receipt is saved before any continuation.
-    # Result data cannot authorize a further action.
-    from .project_memory import action_scope
-    from .learning import session_guidance
-    scope = action_scope(home.store, rec["action"], rec["parameters"])
-    project = scope[0] if scope else ""
-    learned, learning_receipt = session_guidance(
-        home.store, session, "core", project, rec["action"])
-    agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
-    agent.context_project = project or agent.legacy_focus
-    agent.user_request = follow_up
-    # The approved action ran before this turn: its receipt is the turn's first execution
-    # outcome, so a reply after a failed action is flagged like one after a failed run.
-    from .task_runtime import execution_failed
-    failed = execution_failed(actions.receipt(rec["id"], session))
-    agent.prior_execution = None if failed is None else {"tool": rec["action"], "failed": failed}
-    try:
-        with terminal.activity("Preparing the action follow-up") as progress:
-            outcome = agent.turn(
-                follow_up
-                + ("\n\n<reviewed-behavior-reference>\n" + learned +
-                   "\n</reviewed-behavior-reference>" if learned else ""),
-                progress=progress)
-    finally:
-        agent.prior_execution = None
+    if not actions.claim_follow_up(rec["id"], session, "terminal"):
+        return  # another process already runs this proposal's follow-up
+    with terminal.activity("Preparing the action follow-up") as progress:
+        outcome, learning_receipt = ChatEngine(home, agent, actions, session).follow_up_turn(rec, follow_up, progress)
     _acknowledge_behavior(home, session, learning_receipt)
     _display_turn(home, session, outcome, None, actions, terminal)
+
+
+def _pick_up(engine, home, session, actions, terminal):
+    """Run the follow-up of approvals made with `amazonia approve` since the last look, once each."""
+    from .events import EventBus, TerminalSink
+    if not engine.pickable():
+        return
+    with terminal.activity("Picking up an approval from the terminal") as progress:
+        outcomes = engine.pick_up(EventBus(session, TerminalSink(progress)), surface="terminal")
+    for outcome in outcomes:
+        terminal.line(f"Picked up approval {outcome.id} from the terminal", style="dim")
+        if outcome.error:
+            terminal.line("AMAZONIA: " + outcome.error, style="yellow")
+        elif outcome.reply is not None:
+            _display_turn(home, session, outcome.reply, None, actions, terminal)

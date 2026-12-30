@@ -11,8 +11,10 @@ import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Union, get_args, get_origin, get_type_hints
 from .deferred_calls import DeferredCalls, log_traceback
+from .events import emit_event, excerpt
 from .storage import Blocked, digest, ident
 from .task_runtime import observe_tool, repeated_read
+from .argument_repair import repair
 from .tool_arguments import check_arguments, ignored_arguments
 from .tool_errors import ToolError, hint, public_error
 
@@ -93,6 +95,13 @@ def _note_ignored(name, result):
     return {**result, "arguments_ignored": f"{name} takes no parameters; the arguments were ignored and it ran with none."}
 
 
+def _note_repaired(result, repairs):
+    """Tell the model which argument shapes were mended: one fixed key holding closed codes only."""
+    if not repairs or not isinstance(result, dict) or "arguments_repaired" in result:
+        return result
+    return {**result, "arguments_repaired": repairs}
+
+
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
     def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
@@ -165,6 +174,10 @@ class Capabilities:
             if ignored is not None:
                 # Downstream (loop detection, receipts, progress) this is the call with {}.
                 args = {}
+            repairs = []
+            if ignored is None:
+                # Before the loop check and validation: downstream this is the repaired call.
+                args, repairs = repair(schema, args)
             failure = (self.task or {}).get("last_failure", {})
             if failure.get("count", 0) >= 2 and failure["key"] == digest([name, args]):
                 advice = "or change the arguments" if schema["properties"] else "before calling it again"
@@ -179,6 +192,8 @@ class Capabilities:
                 # last call was invalid ends blocked (finish_turn), not completed.
                 if self.task is not None:
                     observe_tool(self.task, name, args, error=exc.details["code"])
+                emit_event(self.progress, "tool_finished", name=name, ok=False,
+                           error_code=exc.details["code"], excerpt=excerpt(str(exc)))
                 raise
             if not replay_safe:
                 self._unsafe_calls += 1
@@ -186,6 +201,7 @@ class Capabilities:
                     self.before_unsafe()
             ticket = self.receipt(name, digest(args)) if self.receipt else None
             notify_progress(self.progress, "tool_started", name)
+            emit_event(self.progress, "tool_started", name=name, arguments=args)
             try:
                 result = fn(**bound.arguments)
             except BaseException as exc:
@@ -196,6 +212,9 @@ class Capabilities:
                 if ticket:
                     ticket("failed", public_error(exc)["code"])
                 notify_progress(self.progress, "tool_failed", name)
+                failure = public_error(exc)
+                emit_event(self.progress, "tool_finished", name=name, ok=False,
+                           error_code=failure["code"], excerpt=excerpt(failure.get("message", str(exc))))
                 raise
             if self.task is not None:
                 observe_tool(self.task, name, args, result=result)
@@ -204,16 +223,20 @@ class Capabilities:
                     if ticket:
                         ticket("failed", "NO_PROGRESS")
                     notify_progress(self.progress, "tool_failed", name)
+                    emit_event(self.progress, "tool_finished", name=name, ok=False,
+                               error_code="NO_PROGRESS", excerpt=excerpt(READ_NUDGE))
                     raise ToolError("NO_PROGRESS", READ_NUDGE, suggested_tools=tuple(
                         n for n in ("edit_code", "search_code") if n in self.functions))
             if ticket:
                 # The receipt digests the tool's own result, the same as for a call with {}.
                 ticket("returned", digest(result))
             notify_progress(self.progress, "tool_finished", name)
+            emit_event(self.progress, "tool_finished", name=name, ok=True, error_code="",
+                       excerpt=excerpt(result))
             if ignored is not None:
                 self.ignored_arguments.append(ignored)
                 result = _note_ignored(name, result)
-            return result
+            return _note_repaired(result, repairs)
 
 
 def rpc(capabilities, req):

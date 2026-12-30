@@ -13,6 +13,7 @@ import time
 from dataclasses import asdict, dataclass
 
 from .storage import Blocked, Store, digest
+from .tool_errors import ArgumentError
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,7 @@ def set_local_inspection(store: Store, enabled: bool, session: str = "") -> dict
 def status(store: Store) -> dict:
     limits, grant = workspace_limits(store)
     return {"mode": "workspace" if grant else "supervised", "grant": grant, "limits": asdict(limits),
+            "continuation": shown(store),
             "unchanged": ["cluster submissions", "research data access", "paid model calls",
                           "publication"]}
 
@@ -135,3 +137,100 @@ def stop_if_stalled(store, key, cursor, receipt, index, rounds):
         raise Blocked("Stalled: the independent check failed identically twice; evidence at "
                       + str(receipt["evidence"]))
     cursor["last_failure"] = failure
+
+
+# Automatic continuation (R40 P4): the default limits of `amazonia autonomy continue`. They live
+# here, beside the other terminal-installed records, and are written only by this module's CLI path.
+LIMITS = "continuation_limits"
+SLICES_MAX, HOURS_MIN, HOURS_MAX = 50, 0.1, 24
+DEFAULT_DAYS, MAX_DAYS = 30, 90
+ALL = "all"
+
+
+@dataclass(frozen=True)
+class ContinuationLimits:
+    slices: int
+    hours: float
+
+    def __post_init__(self):
+        if type(self.slices) is not int or not 1 <= self.slices <= SLICES_MAX:
+            raise ArgumentError("slices", f"Use 1-{SLICES_MAX} continuation slices")
+        if (isinstance(self.hours, bool) or not isinstance(self.hours, (int, float))
+                or not HOURS_MIN <= self.hours <= HOURS_MAX):
+            raise ArgumentError("hours", f"Use {HOURS_MIN}-{HOURS_MAX} hours for continuation")
+
+
+def _digest(record):
+    return digest(["continue", record.get("slices"), record.get("hours"), record.get("session"),
+                   record.get("granted_at"), record.get("expires_at")])
+
+
+def set_default(store, limits, *, session="", all_sessions=False, days=DEFAULT_DAYS, now=None):
+    """Terminal-only: store the default continuation limits for one session or every session."""
+    if bool(session) == bool(all_sessions):
+        raise ArgumentError("limits", "Give exactly one of --session <id> or --all-sessions")
+    if type(days) is not int or not 1 <= days <= MAX_DAYS:
+        raise ArgumentError("limits", f"--days must be a whole number from 1 to {MAX_DAYS}")
+    if not isinstance(limits, ContinuationLimits):
+        raise ArgumentError("limits", "limits must be ContinuationLimits")
+    granted = time.time() if now is None else now
+    record = {"mode": "continue", "slices": limits.slices, "hours": limits.hours,
+              "session": ALL if all_sessions else session, "granted_at": granted,
+              "expires_at": granted + days * 86_400}
+    record["digest"] = _digest(record)
+    store.put(LIMITS, record["session"], record)
+    return record
+
+
+def revoke_default(store, *, session="", all_sessions=False):
+    if bool(session) == bool(all_sessions):
+        raise ArgumentError("limits", "Give exactly one of --session <id> or --all-sessions")
+    key = ALL if all_sessions else session
+    had = store.get(LIMITS, key) is not None
+    store.put(LIMITS, key, {"mode": "revoked", "session": key})
+    return {"revoked": [key] if had else []}
+
+
+def _current(record, now):
+    try:
+        return (isinstance(record, dict) and record.get("mode") == "continue"
+                and record.get("digest") == _digest(record) and now < record["expires_at"]
+                and ContinuationLimits(record["slices"], record["hours"]) is not None)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def default_limits(store, session, now=None):
+    """The unexpired terminal-set limits for this session (its own, else the all-sessions one), or None."""
+    moment = time.time() if now is None else now
+    for key in (session, ALL):
+        record = store.get(LIMITS, key) if key else None
+        if _current(record, moment):
+            return ContinuationLimits(record["slices"], record["hours"])
+    return None
+
+
+def shown(store, now=None):
+    """The current default limits, for `amazonia autonomy` status."""
+    moment = time.time() if now is None else now
+    return [{"session": r["session"], "slices": r["slices"], "hours": r["hours"],
+             "expires_at": r["expires_at"], "digest": r["digest"]}
+            for r in store.items(LIMITS) if _current(r, moment)]
+
+
+def continue_cli(args, store):
+    """`amazonia autonomy continue --slices N --hours H [--session S | --all-sessions] [--revoke]`."""
+    import json
+    try:
+        if args.revoke:
+            changed = revoke_default(store, session=args.session or "", all_sessions=args.all_sessions)
+        elif args.slices is None or args.hours is None:
+            raise ArgumentError('limits', "Give --slices and --hours, or --revoke")
+        else:
+            changed = set_default(store, ContinuationLimits(args.slices, args.hours),
+                                  session=args.session or "", all_sessions=args.all_sessions, days=args.days)
+    except ValueError as exc:
+        print("Refused: " + str(exc))
+        return 2
+    print(json.dumps({**status(store), "changed": changed}, indent=2))
+    return 0

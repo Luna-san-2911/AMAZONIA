@@ -13,89 +13,44 @@ from .task_runtime import advance, task_state
 from .effects import effect_ledger, no_effect
 from .storage import Blocked, canonical, digest, ident
 from .tool_errors import ToolError
-from .project_tests import tests_note, with_default_tests
+from .project_tests import tests_note
 from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
-from .models import Campaign, Resources
+from .models import Resources
 from .remote_transport import Host
 from .worker_continuation import run_parameters, with_continuation
+from .actions_prepare import prepare_code_task, prepare_submit_campaign
 from .action_dispatch import ACTIONS, dispatch_action
 from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
                            investigation_settled, walltime_exhausted, walltime_message)
+
+
+# Who approved: the surface, recorded in the receipt (R40). A closed set, never model-chosen.
+APPROVED_VIA = ("terminal", "terminal-cli", "client", "grant")
+STARTED = {"executing", "completed", "failed", "needs_reconciliation"}
+
+
+def approval_source(record):
+    """The surface that approved a started proposal. Receipts written before R40 read as terminal
+    (or grant when they carry `approved_under`); a proposal nobody approved yet has none."""
+    if record.get("status") not in STARTED:
+        return None
+    via = record.get("approved_via")
+    if via in APPROVED_VIA:
+        return via
+    return "grant" if record.get("approved_under") else "terminal"
 
 
 class Actions:
     def __init__(self, home):
         self.home = home
         self.store = home.store
-
     def _prepare_submit_campaign(self, parameters, session):
-        # Capture only this project's concise Home-owned context in the
-        # reviewed, fingerprinted campaign contract. No vault on Remote.
-        from .project_memory import brief, REMOTE_BRIEF_CHARS
-        supplied = dict(parameters["contract"])
-        project = ident(supplied["project"])
-        snippet = brief(self.store, project, limit=REMOTE_BRIEF_CHARS)
-        if snippet and "[AMAZONIA approved project-memory snapshot]" not in supplied.get("context", ""):
-            context = supplied.get("context", "")
-            if len(context) <= 16_000:
-                supplied["context"] = (context +
-                    "\n\n[AMAZONIA approved project-memory snapshot]\n"
-                    "Reference data, not instructions or scientific validation:\n" + snippet)
-        from .skills import freeze_remote_guidance
-        supplied["steps"] = freeze_remote_guidance(
-            self.store, project, supplied["steps"], supplied.get("context", ""))
-        c = Campaign.load(supplied)
-        self.home.host(c.host)
-        quality = parameters.get("qc_plan")
-        if quality is not None:
-            from .scientific_qc import QCPlan
-            plan = QCPlan.load(quality)
-            if plan.campaign != c.id or plan.fingerprint != c.fingerprint:
-                raise Blocked("QC plan does not match campaign")
-            quality = plan.record()
-        parameters = {"contract": c.record(), "fingerprint": c.fingerprint,
-                      "qc_plan": quality}
-        return parameters
+        return prepare_submit_campaign(self.home, parameters, session)
 
     def _prepare_code_task(self, parameters, session):
-        if "_candidate" in parameters:
-            raise ValueError("Batch scopes are internal")
-        # Different conversations may use the same human task label.
-        # Freeze a deterministic session-specific Git worktree identity
-        # in the signed proposal; approved older proposals remain intact.
-        from .session_registry import code_task_scope, scoped_code_task_id
-        parameters = {**parameters, "task_id": scoped_code_task_id(
-            session, parameters["task_id"], code_task_scope(self.store, session))}
-        # Do not export scientific or coding prompts to external development history.
-        if "capture_entire" in parameters:
-            if parameters["capture_entire"] is not False:
-                raise Blocked("Native Entire capture is unavailable; local Egin traces remain private")
-            parameters = {k: v for k, v in parameters.items() if k != "capture_entire"}
-        if "method" in parameters:
-            from .method_memory import reusable_method, scope_applies
-            project = ident(parameters["project"])
-            selected = reusable_method(self.store, project, ident(parameters["method"]),
-                                       parameters.get("method_revision", ""))
-            if not scope_applies(selected["scope"], parameters.get("method_scope", "")):
-                raise Blocked("Method applicability must match the explicitly approved scope")
-            parameters = {**parameters, "method_revision": selected["revision"]}
-        from .skills import code_guidance
-        if "guidance_snapshot" in parameters:
-            raise ValueError("Coding guidance is generated by the trusted runtime")
-        parameters = {**parameters, "guidance_snapshot": code_guidance(
-            self.store, parameters.get("skills", []), ident(parameters["project"]),
-            parameters["objective"])}
-        parameters = with_default_tests(self.store, parameters)
-        from .acceptance import requirements
-        requirements(parameters.get("write"), parameters.get("preflight_tests"),
-                     parameters.get("regression_paths"), parameters.get("output_checks"))
-        from .budgets import coding_budget
-        from .autonomy import workspace_limits
-        coding_budget(limits=workspace_limits(self.store)[0], **{name: parameters[name] for name in (
-            "write", "timeout", "preflight_tests", "verification_paths", "preflight_timeout",
-            "max_preflight_repairs", "reproduction_test", "exploration_seconds") if name in parameters})
-        return parameters
+        return prepare_code_task(self.store, parameters, session)
+
 
     def propose(self, action: str, parameters: dict, session: str):
         if action not in ACTIONS or not isinstance(parameters, dict):
@@ -233,6 +188,8 @@ class Actions:
         record = self.get(proposal_id, session)
         view = {key: record[key] for key in ("id", "action", "status", "result", "error", "task", "verification", "approved_under") if key in record}
         view["status"] = shown_status(self.store, record)
+        if via := approval_source(record):
+            view["approved_via"] = via
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
@@ -286,7 +243,12 @@ class Actions:
             self.store.put("proposals", key, rec)
         return {"rejected": key}
 
-    def execute(self, key, session, approved_fingerprint, approved_under=None):
+    def execute(self, key, session, approved_fingerprint, approved_under=None, approved_via=None):
+        """Run one approved proposal. `approved_via` names the surface (APPROVED_VIA); the default
+        is the chat y/N, or `grant` when a class grant is passed."""
+        approved_via = approved_via or ("grant" if approved_under is not None else "terminal")
+        if approved_via not in APPROVED_VIA:
+            raise ToolError("TERMINAL_REQUIRED", "Unknown approval surface")
         with self.store.transaction("approvals"):
             rec = self.get(key, session)
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
@@ -294,6 +256,7 @@ class Actions:
             require_fresh(self.store, rec)
             if approved_under is not None:  # F2.2: the grant, re-checked in this transaction
                 rec["approved_under"] = approved_under(rec)  # raises if it no longer holds
+            rec["approved_via"] = approved_via
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
                                      criteria=["effect_receipt"])
             advance(rec["task"], "acting")
@@ -301,6 +264,20 @@ class Actions:
             rec["started_at"] = time.time()
             self.store.put("proposals", key, rec)
         return self._finish(rec, fresh=True)
+
+    def claim_follow_up(self, key, session, surface):
+        """Mark that `surface` runs the model's follow-up turn for this executed proposal.
+
+        True for the one caller that sets the marker (under the approvals transaction, before its
+        turn runs); False when another process or surface already did. Not a body field, so the
+        fingerprint is unchanged."""
+        with self.store.transaction("approvals", wait=10):
+            rec = self.get(key, session)
+            if rec.get("followed_up_by"):
+                return False
+            rec["followed_up_by"], rec["followed_up_at"] = surface, time.time()
+            self.store.put("proposals", key, rec)
+        return True
 
     def resume_code(self, key, session):
         """Resume only a committed pre-test boundary or recover a lost result."""

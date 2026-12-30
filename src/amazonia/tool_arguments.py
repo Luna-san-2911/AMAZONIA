@@ -6,10 +6,12 @@ unknown parameter name, which is the model's own key: it is echoed as the field
 only when it is a short identifier (at most 32 characters). A tool without
 parameters ignores stray arguments instead (ignored_arguments).
 """
+import json
 import re
 
 from .tool_errors import MAX_ALLOWED, ArgumentError
 
+MAX_MESSAGE = 400
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 _KINDS = {"string": "a string", "boolean": "true or false", "integer": "an integer",
           "null": "null", "array": "a list", "object": "a JSON object"}
@@ -43,6 +45,27 @@ def expected(schema):
     if items and schema.get("type") == "array":
         return kind + " of " + expected(items).removeprefix("an ").removeprefix("a ") + "s"
     return kind
+
+
+def example(schema):
+    """One valid value built from a schema: the first enum member, else a minimal value of the type."""
+    if "anyOf" in schema:
+        options = [o for o in schema["anyOf"] if o.get("type") != "null"] or schema["anyOf"]
+        return example(options[0])
+    if "enum" in schema:
+        return schema["enum"][0]
+    kind = schema.get("type")
+    if kind == "array":
+        return [example(schema["items"])] if schema.get("items") else []
+    return {"string": "text", "boolean": True, "integer": 1, "null": None, "object": {}}.get(kind)
+
+
+def _example_text(field, schema):
+    return f' Example: {{"{field}": {json.dumps(example(schema))}}}'
+
+
+def _bounded(message, limit=MAX_MESSAGE):
+    return message if len(message) <= limit else message[:limit - 3].rstrip() + "..."
 
 
 def _choices(schema):
@@ -92,7 +115,9 @@ def check_arguments(tool, sig, schema, args, *, invalid=None):
     missing = [key for key in schema["required"] if key not in args]
     if missing:
         field = missing[0]
-        raise ArgumentError(field, f"{tool} requires the parameter {field}.", parameters=accepted,
+        raise ArgumentError(field, _bounded(f"{tool} requires the parameter {field} ("
+                            f"{expected(schema['properties'][field])})."
+                            + _example_text(field, schema["properties"][field])), parameters=accepted,
                             allowed=_choices(schema["properties"][field]))
     for key, value in args.items():
         rule = schema["properties"][key]
@@ -101,8 +126,9 @@ def check_arguments(tool, sig, schema, args, *, invalid=None):
             if custom is not None:
                 raise custom
             quoted = isinstance(value, str) and "integer" in expected(rule)
-            message = (f"Parameter {key} of {tool} must be {expected(rule)}"
-                       + (" (send a JSON number, not a quoted string)." if quoted else "."))
+            message = _bounded(f"Parameter {key} of {tool} must be {expected(rule)}"
+                               + (" (send a JSON number, not a quoted string)." if quoted else ".")
+                               + _example_text(key, rule))
             raise ArgumentError(key, message, allowed=_choices(rule), value=value,
                                 expected=expected(rule))
     return sig.bind(**args)

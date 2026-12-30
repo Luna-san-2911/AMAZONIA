@@ -259,6 +259,9 @@ class World:
         return {"project": "repo-1", "question": "q", "queries": ["a"], "scope": "",
                 "depth": "targeted" if ok else "broad"}
 
+    def literature_search_plan(self, ok):
+        return {"project": "repo-1", "question": "q", "plan": {"queries": ["a"] if ok else []}}
+
     def search(self, ok):
         return {"query": "variant calling" if ok else " ", "limit": 8}
 
@@ -324,6 +327,7 @@ PARAMETERS = {
     "register_input": lambda w, ok: w.host(ok, key="k", path="/x", resources={}),
     "register_project": World.register_project,
     "register_remote_project": lambda w, ok: w.host(ok, project="repo-1", directory="/srv/x"),
+    "literature_search_plan": World.literature_search_plan,
     "research_dossier": World.research_dossier,
     "resume_campaign": lambda w, ok: w.host(ok, id="c-1"),
     "resume_project": lambda w, ok: w.host(ok, project="repo-1"),

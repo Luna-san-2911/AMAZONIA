@@ -25,7 +25,7 @@ from amazonia.tool_errors import ToolError
 from amazonia.worker_continuation import MAX_RUNS, auto_ran
 from r38.conftest import binary  # noqa: F401 - placeholder Egin binary fixture
 
-HOME_SPECS_SHA256 = "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9"
+HOME_SPECS_SHA256 = "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
 HINT = "To continue this work, propose code_task with task_id=fix-1 and a new objective."
 R38 = json.loads((Path(__file__).parent / "fixtures" / "r38_worker_records.json").read_text(encoding="utf-8"))
 

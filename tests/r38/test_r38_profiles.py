@@ -33,7 +33,7 @@ OTHER_ROUTE = byok_selection("chat-completions", "https://gw.example.org/v1", "n
 NEMOTRON_IN_URL = byok_selection("chat-completions", "https://nemotron.example.org/v1", "model-x")
 GENERIC = "ollama-local:fixture"
 # The current Home specs: P3.2's, plus inspect_local (P4.6) and answer_project (P5.3) in the action enum.
-HOME_SPECS_SHA256 = "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9"
+HOME_SPECS_SHA256 = "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
 # The previous release's (R37) Home prompt: instructions.md alone, as bound (stripped) and as
 # _upgrade_home_prompt hashes a system message (prompt + "\n"). Frozen for P3.5.
 R37_PROMPT = (Path(__file__).parent / "fixtures" / "home_prompt_r37.md").read_text(encoding="utf-8").strip()

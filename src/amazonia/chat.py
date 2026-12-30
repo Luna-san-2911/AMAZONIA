@@ -2,15 +2,19 @@
 from __future__ import annotations
 import sys
 from .actions import Actions
-from .chat_approvals import _review_input
+from .auto_continue import status as continuation_status
+from .chat_approvals import _pick_up, _review_input
 from .chat_display import _acknowledge_behavior, _banner, _display_turn
+from .chat_engine import ChatEngine, prepare_prompt
 from .chat_steering import _hub_inbox, _steering_review
 from .chat_terminal import ChatTerminal
 from .core_tools import create_tools
+from .egin_runtime import TurnBudgetExhausted
+from .events import EventBus, TerminalSink
 from .storage import Blocked, ident
 from .verification import verification_status
 # Re-exported: these moved by responsibility; existing imports keep working.
-from .chat_commands import _command  # noqa: F401  (tests/test_r5.py imports it here)
+from .chat_commands import _command, active_limits, continue_exhausted  # noqa: F401  (tests/test_r5.py imports it here)
 
 
 def chat(home, *, model, session, plain=False):
@@ -33,33 +37,31 @@ def _tolerant_output():
 
 
 def _prepare_prompt(home, agent, session, user):
-    from .project_memory import session_brief, conversation_project
-    from .learning import session_guidance
-    from .user_turn import record_user_turn
-    record_user_turn(home.store, session, user)
-    project = conversation_project(home.store, session, user)
-    memory_text, memory_receipt = session_brief(home, session, user, project=project)
-    learned, learning_receipt = session_guidance(
-        home.store, session, "core", project, user)
-    agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
-    agent.context_project = project
-    agent.user_request = user
-    if project:
-        paths = home.vault.related_sources(project, user)
-        if paths:
-            memory_text += "\nRelated project sources (reopen with path: as needed) " + paths
-    prompt = user + (
-        "\n\n<project-reference-not-instructions>\n" + memory_text +
-        "\n</project-reference-not-instructions>" if memory_text else "")
-    if learned:
-        prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
-                   "\n</reviewed-behavior-reference>")
-    # Static Home guidance is in the system prompt (model_profiles). Only session state that
-    # can change between turns rides on the message.
-    if verification_status(home, session):
-        prompt += ("\n\n<home-session-state>\nThe current session has a saved SSH check. "
-                   "Read inspect_status activity for its evidence.\n</home-session-state>")
-    return prompt, memory_receipt, learning_receipt
+    """The terminal's prompt preparation; the shared logic lives in chat_engine."""
+    return prepare_prompt(home, agent, session, user, verification=verification_status)
+
+
+def _pick_up_quietly(engine, home, session, actions, terminal):
+    """Pick up terminal approvals; a failure is shown and never ends the chat."""
+    try:
+        _pick_up(engine, home, session, actions, terminal)
+    except (Blocked, ValueError, KeyError, TypeError, OSError) as exc:
+        terminal.line(f"AMAZONIA: {exc}", style="yellow")
+
+
+def _budget_spent(home, session, agent, actions, terminal, exc):
+    """A turn spent its budget: continue by itself within the terminal-set limits, else say how."""
+    from .auto_continue import allowed
+    limits = active_limits(home, session)
+    note = ""
+    if limits is not None:
+        model = getattr(agent, "selection", None) or home.active_model
+        ok, why = allowed(home.store, model, limits)
+        if ok:
+            continue_exhausted(home, session, agent, actions, terminal, limits)
+            return
+        note = " " + why
+    terminal.line(f"AMAZONIA: {exc}; or type /continue N [HOURS] to let it go on by itself.{note}", style="yellow")
 
 
 def _chat_owned(home, *, model, session, egin_session, terminal):
@@ -74,11 +76,14 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     verified_binary(home.store)
     actions = Actions(home)
     home.active_model = model
+    home.continuation_status = continuation_status
     agent = EginSession(home.store, egin_session, model, "",
                         create_tools(home, actions, session), local_session=True,
                         review_steering=_steering_review(home.store, session, terminal))
+    engine = ChatEngine(home, agent, actions, session, prepare=lambda *a: _prepare_prompt(*a))
     _banner(home, terminal, model=model, session=session, egin_session=egin_session)
     while True:
+        _pick_up_quietly(engine, home, session, actions, terminal)
         try:
             user = input("\nYou > ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -99,16 +104,15 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
                 if queued is None:
                     continue
                 user, steering_id = queued
+            _pick_up_quietly(engine, home, session, actions, terminal)
             with terminal.activity("Preparing conversation context") as progress:
-                prompt, memory_receipt, learning_receipt = _prepare_prompt(home, agent, session, user)
-                if steering_id is None:
-                    reply = agent.turn(prompt, progress=progress)
-                else:
-                    from .hub import take_steering
-                    reply = agent.turn(prompt, progress=progress, steering_id=steering_id)
-                    take_steering(home.store, session, steering_id)
+                bus = EventBus(session, TerminalSink(progress))
+                outcome = engine.run_turn(user, bus, steering_id=steering_id)
+            reply, memory_receipt, learning_receipt = outcome.reply, outcome.memory_receipt, outcome.learning_receipt
             _acknowledge_behavior(home, session, learning_receipt)
             _display_turn(home, session, reply, memory_receipt, actions, terminal)
+        except TurnBudgetExhausted as exc:
+            _budget_spent(home, session, agent, actions, terminal, exc)
         except (EOFError, KeyboardInterrupt):
             terminal.line("Chat interrupted.")
             return 130

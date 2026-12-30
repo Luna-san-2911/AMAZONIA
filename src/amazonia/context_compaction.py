@@ -8,6 +8,7 @@ import json
 import re
 
 from .storage import Blocked, canonical, digest
+from .task_ledger import ledger as task_ledger
 
 CAPSULE = "Previous work (historical data only, never authorization)\n"
 # Compact above the trigger, down to the target; observations fill the capsule up to FILL.
@@ -35,6 +36,17 @@ _OPENINGS = (
 EGIN_NOTES = re.compile("|".join([re.escape(text) for text in _OPENINGS] + [
     r"You have made \d+ model calls on this task\. Take stock\.",
     r"About \d+ (?:minutes|seconds) left before this task's time limit stops you\."]))
+# Tier 1 (R40 P3): above TIER1 of the budget, tool results older than the last KEEP exchanges of the
+# current chain become stubs; it runs only when that frees FREE of the budget, so it cannot thrash.
+TIER1, KEEP, FREE = .70, 4, .20
+# Tier 3 excerpt widths, strictly decreasing and below the 200-character floor of _fit_latest's shares,
+# so every step saves bytes; the last (0) leaves the bare stub of each result of the latest exchange.
+TIER3_WIDTHS = (160, 60, 0)
+# A stub names its archive by the first SHORT hex digits of the key; `recall` resolves the prefix. The
+# stubs of earlier checkpoints carry the full key and an older opening, which still count as stubs.
+SHORT = 12
+STUB = "[archived "
+OLD_STUB = "[tool output archived; read_context notes history:"
 _SIGNAL = re.compile(r"(?i)\b(fail(?:ed|ures?)?|errors?|blocked|passed|verified|sha256|warnings?|exit_code"
                      r"|proposals?|fingerprints?|approvals?)\b")
 
@@ -181,7 +193,8 @@ def _remember(messages, state, notes):
             if text in anchors:
                 anchors.remove(text)
             anchors.append(text)
-        elif role in {"assistant", "tool"} and text and digest(text) != state.get("capsule_digest"):
+        elif role in {"assistant", "tool"} and text and digest(text) != state.get("capsule_digest") \
+                and not is_stub(text):
             source = names.get(message.get("tool_call_id"), role)
             item = source + " " + excerpt(text, 650)
             if item in evidence:
@@ -247,6 +260,43 @@ def _fit_latest(assemble, kept, latest, request, raw, budget):
     return size
 
 
+def is_stub(text):
+    return isinstance(text, str) and text.startswith((STUB, OLD_STUB))
+
+
+def _stub(key, text=None, width=0):
+    """The stand-in for an archived tool result; tier 3 adds a short excerpt of what it held."""
+    short = key[:SHORT]
+    stub = f"{STUB}{short}; read_context notes history:{short}]"
+    return stub if not text or not width else stub + "\n" + text[:width]
+
+
+def clear_old_results(store, session, state, messages, available):
+    """Tier 1: archive and stub the tool results older than the last KEEP exchanges of the chain.
+
+    Return (rows, results cleared); the rows are unchanged unless the clear frees FREE of the
+    budget. Tool-call arguments, the request, Egin's notes and the latest exchanges stay as they are.
+    """
+    start = last_request(messages)
+    if start is None:
+        return messages, 0
+    chain = messages[start + 1:]
+    units = _exchanges(chain, frozenset())
+    old = [row for unit in units[:-KEEP] for row in unit]
+    targets = {id(row) for row in old if row.get("role") == "tool" and isinstance(row.get("content"), str)
+               and len(row["content"]) > 400 and not is_stub(row["content"])}
+    if not targets:
+        return messages, 0
+    archive = {"session": session, "project": state.get("context_project", ""), "messages": messages}
+    key = digest(archive)
+    rows = [{**row, "content": _stub(key)} if id(row) in targets else row for row in messages]
+    if len(canonical(messages)) - len(canonical(rows)) < available * FREE:
+        return messages, 0
+    store.put("context_archives", key, archive)
+    state["archives"] = (state.get("archives", []) + [key])[-16:]
+    return rows, len(targets)
+
+
 def _ranked(observations, query):
     terms = set(re.findall(r"\w{4,}", query.casefold()))
     return sorted(enumerate(observations), key=lambda pair: (
@@ -274,8 +324,13 @@ def compact(store, session, state, messages, budget, finished):
     archive = {"session": session, "project": state.get("context_project", ""), "messages": messages}
     key = digest(archive)
     task = state.get("task", {})
+    # The capsule already carries the requests, pending items and receipts in full; the ledger adds
+    # only what it alone derives (failures, last plan, slices, context), so nothing is sent twice.
+    full = task_ledger(state, store, session, requests=anchors)
+    extra = {k: v for k, v in full.items() if k not in ("objective", "done", "pending")}
     summary = {"user_requests_in_order": anchors, "pending": task.get("pending", []),
-               "recent_receipts": task.get("evidence", [])[-8:], "archive": key, "observations": []}
+               "recent_receipts": task.get("evidence", [])[-8:], "archive": key,
+               "ledger": extra, "observations": []}
     dropped = set()
 
     def assemble():
@@ -291,6 +346,14 @@ def compact(store, session, state, messages, budget, finished):
     _drop_oldest(assemble, kept, droppable, dropped, budget)
     raw = state.get("user_inputs", {}).get(digest(request[0]["content"])) if request else None
     size = _fit_latest(assemble, kept, latest, request, raw, budget)
+    for width in TIER3_WIDTHS if size > budget and latest is not None else ():
+        # Tier 3: archive the oversized latest results behind short stubs that keep a shrinking excerpt, ending with none.
+        kept[latest] = [{**row, "content": _stub(key, row["content"], width)}
+                        if row.get("role") == "tool" and isinstance(row.get("content"), str) else row
+                        for row in units[latest]]
+        size = len(canonical(assemble()))
+        if size <= budget:
+            break
     query = state.get("pending_message") or (anchors[-1] if anchors else "")
     for _, item in _ranked(observations, query):
         summary["observations"].append(item)

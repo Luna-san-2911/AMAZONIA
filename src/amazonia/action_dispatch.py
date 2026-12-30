@@ -218,6 +218,13 @@ def _research_dossier(home, store, action, p):
     return dossier(store, home.vault.root, **p)
 
 
+def _literature_search_plan(home, store, action, p):
+    from .research import literature_dossier
+    # Only these three reach the search: fetch and config never come from parameters.
+    return literature_dossier(store, home.vault.root, project=p["project"], question=p["question"],
+                              plan=p["plan"])
+
+
 def _search_literature(home, store, action, p):
     from .scout import search_literature
     return search_literature(**p)
@@ -271,6 +278,7 @@ _HANDLERS = {
     "investigate_code": _investigate,
     "investigate_dossier": _investigate,
     "learn_instinct": _learn_instinct,
+    "literature_search_plan": _literature_search_plan,
     "pause_campaign": _campaign_directive,
     "pause_project": _project_directive,
     "answer_project": _project_directive,
