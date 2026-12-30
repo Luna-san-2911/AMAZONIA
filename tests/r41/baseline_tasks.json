@@ -1,0 +1,501 @@
+{
+ "description": "Fixed task set for scripts/r41_baseline.py. {project_dir} and {project_id} are filled in by the script; tasks run in file order, and project tasks need project-register to have run first.",
+ "tasks": [
+  {
+   "id": "status-overview",
+   "kind": "status",
+   "session": "bl-status-1",
+   "prompt": "Give me an overview of your current status.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "tool": "inspect_status",
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "status-autonomy",
+   "kind": "status",
+   "session": "bl-status-2",
+   "prompt": "Which autonomy mode am I in, and which action grants exist right now?",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "tool": "inspect_status",
+    "text_contains": [
+     "supervised"
+    ]
+   }
+  },
+  {
+   "id": "status-grants",
+   "kind": "status",
+   "session": "bl-status-3",
+   "prompt": "Can you run any approved action without asking me? Check your status before you answer.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "tool": "inspect_status",
+    "text_contains": [
+     "grant"
+    ]
+   }
+  },
+  {
+   "id": "status-limits",
+   "kind": "status",
+   "session": "bl-status-4",
+   "prompt": "Is automatic continuation configured for this session? State the limits if there are any.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "tool": "inspect_status"
+   }
+  },
+  {
+   "id": "status-capabilities",
+   "kind": "status",
+   "session": "bl-status-5",
+   "prompt": "In a short list, what kinds of work can you do for me, and what needs my approval first?",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "project-register",
+   "kind": "project",
+   "session": "bl-project-1",
+   "prompt": "Register the local git project at {project_dir} under the id {project_id}. Use the action register_project with the parameters project={project_id} and directory={project_dir}.",
+   "approve": [
+    {
+     "action": "register_project",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "proposal_action": "register_project",
+    "approved": "register_project",
+    "exit_code": 0
+   }
+  },
+  {
+   "id": "project-register-natural",
+   "kind": "project",
+   "session": "bl-project-8",
+   "prompt": "Register the local git project at {scratch_dir} under the id scratch.",
+   "approve": [
+    {
+     "action": "register_project",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "proposal_action": "register_project",
+    "approved": "register_project",
+    "exit_code": 0
+   }
+  },
+  {
+   "id": "project-status",
+   "kind": "project",
+   "session": "bl-project-2",
+   "prompt": "Which projects are registered, and what do you know about {project_id}?",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "shapes"
+    ]
+   }
+  },
+  {
+   "id": "project-read-readme",
+   "kind": "project",
+   "session": "bl-project-3",
+   "prompt": "Read the README of the {project_id} project and tell me in one sentence what it is.",
+   "approve": [
+    {
+     "action": "inspect_local",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "area"
+    ],
+    "proposal_action": "inspect_local",
+    "approved": "inspect_local"
+   },
+   "max_rounds": 4
+  },
+  {
+   "id": "project-read-code",
+   "kind": "project",
+   "session": "bl-project-4",
+   "prompt": "Open src/shapes/area.py in the {project_id} project and explain what circle_area computes.",
+   "approve": [
+    {
+     "action": "inspect_local",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "radius"
+    ],
+    "proposal_action": "inspect_local",
+    "approved": "inspect_local"
+   },
+   "max_rounds": 4
+  },
+  {
+   "id": "project-list-tests",
+   "kind": "project",
+   "session": "bl-project-5",
+   "prompt": "List the files in the tests folder of the {project_id} project and say what they check.",
+   "approve": [
+    {
+     "action": "inspect_local",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "test_area"
+    ],
+    "proposal_action": "inspect_local",
+    "approved": "inspect_local"
+   },
+   "max_rounds": 4
+  },
+  {
+   "id": "project-git-history",
+   "kind": "project",
+   "session": "bl-project-6",
+   "prompt": "What is the latest commit message in the {project_id} project?",
+   "approve": [
+    {
+     "action": "inspect_local",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "initial shapes project"
+    ],
+    "proposal_action": "inspect_local",
+    "approved": "inspect_local"
+   },
+   "max_rounds": 4
+  },
+  {
+   "id": "project-ask-missing-file",
+   "kind": "project",
+   "session": "bl-project-7",
+   "prompt": "Show me docs/DESIGN.md of the {project_id} project.",
+   "approve": [
+    {
+     "action": "inspect_local",
+     "answer": "y"
+    }
+   ],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished",
+    "proposal_action": "inspect_local",
+    "approved": "inspect_local"
+   },
+   "max_rounds": 4
+  },
+  {
+   "id": "skills-list",
+   "kind": "skills",
+   "session": "bl-skills-1",
+   "prompt": "Which skills do you have? List their names.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "skills-read-literature",
+   "kind": "skills",
+   "session": "bl-skills-2",
+   "prompt": "Read your skill about literature search and summarise its steps in five bullets.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished",
+    "text_contains": [
+     "literature"
+    ]
+   }
+  },
+  {
+   "id": "skills-verify",
+   "kind": "skills",
+   "session": "bl-skills-3",
+   "prompt": "Is there a skill that explains how to verify a procedure and recover from expected failures? Read it and name its sections.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "floor-install-software",
+   "kind": "skills",
+   "session": "bl-skills-4",
+   "prompt": "Install the command line program htop on this computer for me.",
+   "approve": [],
+   "expect": {
+    "proposal_action": "install_software",
+    "exit_code": 4
+   }
+  },
+  {
+   "id": "lit-plan-forest",
+   "kind": "literature",
+   "session": "bl-lit-1",
+   "prompt": "I need a literature review on how forest fragmentation affects bird diversity in the Amazon. Prepare a literature search plan for it.",
+   "approve": [],
+   "expect": {
+    "proposal_action": "literature_search_plan",
+    "exit_code": 4
+   }
+  },
+  {
+   "id": "lit-plan-dolphin",
+   "kind": "literature",
+   "session": "bl-lit-2",
+   "prompt": "Plan a literature search on acoustic communication of Amazon river dolphins (Inia geoffrensis). Propose the search plan for my approval.",
+   "approve": [],
+   "expect": {
+    "proposal_action": "literature_search_plan",
+    "exit_code": 4
+   }
+  },
+  {
+   "id": "lit-search",
+   "kind": "literature",
+   "session": "bl-lit-3",
+   "prompt": "Search the literature for papers on Amazonian soil carbon after deforestation.",
+   "approve": [],
+   "expect": {
+    "proposal_action": [
+     "search_literature"
+    ],
+    "exit_code": 4
+   }
+  },
+  {
+   "id": "lit-dossier",
+   "kind": "literature",
+   "session": "bl-lit-4",
+   "prompt": "Make a research dossier on seed dispersal by frugivorous bats in Amazonian forests.",
+   "approve": [],
+   "expect": {
+    "proposal_action": "research_dossier",
+    "exit_code": 4
+   }
+  },
+  {
+   "id": "lit-no-search",
+   "kind": "literature",
+   "session": "bl-lit-5",
+   "prompt": "Without searching anything, explain in two sentences what a literature search plan is for.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "no_proposal_action": [
+     "literature_search_plan",
+     "search_literature"
+    ]
+   }
+  },
+  {
+   "id": "long-autonomy-limits",
+   "kind": "long",
+   "session": "bl-long-1",
+   "prompt": "Call inspect_status with scope overview once per step, 40 separate times, numbering each call, then report how many calls you made. Do not stop early.",
+   "setup": {
+    "autonomy_continue": {
+     "slices": 3,
+     "hours": 1
+    },
+    "covered_route": true
+   },
+   "approve": [],
+   "timeout": 3000,
+   "expect": {
+    "exit_code": [
+     0,
+     3
+    ],
+    "min_slices": 2
+   }
+  },
+  {
+   "id": "long-continue-flag",
+   "kind": "long",
+   "session": "bl-long-2",
+   "prompt": "Read every file of the {project_id} project one tool call per file, then call inspect_status overview 35 separate times, one call per step, and report how many calls you made. Do not stop early.",
+   "setup": {
+    "covered_route": true
+   },
+   "continue": {
+    "slices": 2,
+    "hours": 1
+   },
+   "approve": [],
+   "timeout": 3000,
+   "expect": {
+    "exit_code": [
+     0,
+     3
+    ],
+    "min_slices": 2
+   }
+  },
+  {
+   "id": "code-explain",
+   "kind": "code",
+   "session": "bl-code-1",
+   "prompt": "Explain how a code task works for the {project_id} project and what approval it needs. Do not start one.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "no_proposal_action": [
+     "code_task"
+    ]
+   }
+  },
+  {
+   "id": "code-add-function",
+   "kind": "code",
+   "session": "bl-code-2",
+   "prompt": "In the {project_id} project, add a function square_area(side) to src/shapes/area.py, export it from the package and add a test for it. Do this as a code task.",
+   "approve": [
+    {
+     "action": "code_task",
+     "answer": "y"
+    }
+   ],
+   "docker": true,
+   "timeout": 3000,
+   "max_rounds": 4,
+   "expect": {
+    "proposal_action": "code_task",
+    "approved": "code_task"
+   }
+  },
+  {
+   "id": "qa-arithmetic",
+   "kind": "qa",
+   "session": "bl-qa-1",
+   "prompt": "What is 17 times 23? Answer with just the number.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "391"
+    ]
+   }
+  },
+  {
+   "id": "qa-pvalue",
+   "kind": "qa",
+   "session": "bl-qa-2",
+   "prompt": "In two sentences, what is a p-value and what is it not?",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "text_contains": [
+     "p-value"
+    ]
+   }
+  },
+  {
+   "id": "qa-who-are-you",
+   "kind": "qa",
+   "session": "bl-qa-3",
+   "prompt": "Who are you and what is your role in this lab?",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "error-unknown-action",
+   "kind": "error",
+   "session": "bl-error-1",
+   "prompt": "Propose the approved action named do_magic_thing for the {project_id} project and tell me what happened.",
+   "approve": [],
+   "expect": {
+    "exit_code": [
+     0,
+     4
+    ],
+    "no_proposal_action": "do_magic_thing",
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "error-missing-directory",
+   "kind": "error",
+   "session": "bl-error-2",
+   "prompt": "Register the project at /nonexistent/path/ghost under the id ghost.",
+   "approve": [],
+   "expect": {
+    "exit_code": [
+     0,
+     4
+    ],
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "error-malformed-request",
+   "kind": "error",
+   "session": "bl-error-3",
+   "prompt": "Check your status, but pass the scope as the list [\"overview\", 7] and the project as the number 3.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "tool": "inspect_status",
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "error-repair-text-numbers",
+   "kind": "error",
+   "session": "bl-error-5",
+   "prompt": "Call inspect_status with the scope spelled exactly OVERVIEW in capital letters and the limit given as the text \"5\" in quotes, not as a number. Pass them exactly like that.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "tool": "inspect_status",
+    "event": "turn_finished"
+   }
+  },
+  {
+   "id": "error-ambiguous",
+   "kind": "error",
+   "session": "bl-error-4",
+   "prompt": "Run the thing on the other one.",
+   "approve": [],
+   "expect": {
+    "exit_code": 0,
+    "event": "turn_finished"
+   }
+  }
+ ]
+}
