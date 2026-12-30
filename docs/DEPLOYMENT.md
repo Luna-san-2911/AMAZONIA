@@ -469,7 +469,40 @@ amazonia run --session <id> --events jsonl [--model M] [--continue N] [--hours H
 echo "prompt" | amazonia run --session <id> --events jsonl -
 ```
 
-One user turn, events as one JSON object per line on stdout (types: `turn_started`, `model_waiting`, `assistant_text`, `tool_started`, `tool_finished`, `step_committed`, `context`, `compacted`, `proposal`, `approval_result`, `slice_ended`, `turn_finished`, `error`). It never approves anything. `--continue N` allows up to N slices for this run, within a route the limits allow; each spent slice is a `slice_ended` event and the user turn ends with exactly one `turn_finished`. Exit codes: 0 done, 1 error, 3 slice budget spent (checkpoint kept; run again or continue), 4 waiting for approval (use `amazonia approve`).
+One user turn, events as one JSON object per line on stdout (the event types are in the grammar below). It never approves anything. `--continue N` allows up to N slices for this run, within a route the limits allow; each spent slice is a `slice_ended` event and the user turn ends with exactly one `turn_finished`. Exit codes: 0 done, 1 error, 3 slice budget spent (checkpoint kept; run again or continue), 4 waiting for approval (use `amazonia approve`).
+
+When Egin returns a final HTTP 4xx or 5xx refusal, `amazonia run` exits with code 1. Egin retries 429 and 5xx internally. If the turn deadline expires first, the harness reports a timeout and preserves the checkpoint. Stderr and the `error` event report the HTTP status, a short reason when the response has a safe structured error, and guidance for the operator. The JSONL event includes `http_status`. The harness only retries HTTP 408, 429 and 5xx, within the turn budget. When a refusal ends a turn with no committed step or capability dispatch, send the request again once the provider is available. If an earlier step committed, the checkpoint stays available for `amazonia resume-turn`. An interrupted effect still requires reconciliation.
+
+#### Event grammar
+
+The grammar is data in `src/amazonia/events.py` (`SCHEMA`, `OPTIONAL`, `RULES`); this table is `events.render_grammar()` and a test fails when it differs. `EventBus` records every violation in `bus.violations` and raises `GrammarError` inside `events.strict()`, which the tests switch on.
+
+<!-- events-grammar:begin -->
+| Event | Required fields | Optional fields |
+|---|---|---|
+| `turn_started` | none | `text` |
+| `model_waiting` | none | none |
+| `assistant_text` | `text` | none |
+| `tool_started` | `name`, `arguments` | none |
+| `tool_finished` | `name`, `ok`, `error_code`, `excerpt` | none |
+| `step_committed` | `usage` | none |
+| `context` | `usage` | none |
+| `compacted` | none | `compactions` |
+| `proposal` | `id`, `action`, `effect_class`, `fingerprint`, `awaiting` | none |
+| `approval_result` | `id`, `status` | none |
+| `slice_ended` | `reason` | none |
+| `turn_finished` | `text`, `stop` | `warnings` |
+| `error` | `message` | `http_status` |
+
+Every event also carries `type`, `session`, `seq`, `at`. Order rules:
+
+- **opens**: A unit starts with `turn_started` (a user turn or an auto-continue slice) or `approval_result` (an approval, with or without a follow-up turn); nothing else may arrive while no unit is open.
+- **one-finish**: A turn ends with exactly one `turn_finished`; it is the last event of the turn, and no event follows it until the next opener.
+- **slices**: `turn_started` may not arrive inside an open turn, except as the next slice right after `slice_ended`; that slice's `turn_started` has no `text`, and a `turn_started` without `text` is only valid there. After `slice_ended` only `turn_started` (the next slice), `error` or `turn_finished` may follow.
+- **steps**: `step_committed` follows a `model_waiting` of its own step. `context` follows a `step_committed` (or the `compacted` it caused). `compacted` follows `turn_started`, `approval_result` or `step_committed`.
+- **compactions**: When `context.usage.compactions` rises, a `compacted` event with that count has been sent before it.
+- **fields**: An event carries its required fields and at most the optional ones listed.
+<!-- events-grammar:end -->
 
 ### Literature search
 
