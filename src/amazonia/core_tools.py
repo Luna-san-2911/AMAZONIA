@@ -25,6 +25,51 @@ def _continuation(home, session):
     return report(home.store, session, getattr(home, "active_model", None)) if report else {}
 
 
+def _review_tool(home):
+    """The review_science capability, bound to this Home."""
+    @presented
+    def review_science(project: str, dossier_id: str, question: str, method: str = "",
+                       limit: int = 8, include_abstracts: bool = False) -> dict:
+        """Request an independent Egin review of one previously approved project dossier."""
+        from .research import review_material
+        from .egin_runtime import EginSession
+        from .storage import Blocked
+        import uuid
+        if not question.strip() or len(question) > 4000:
+            raise ValueError("Provide a bounded review question")
+        evidence = review_material(home.store, need_project(project),
+                                   require_id(dossier_id, "dossier_id", "Use an approved dossier ID."),
+                                   method=method, limit=limit, include_abstracts=include_abstracts)
+
+        def review_evidence() -> dict:
+            """Read the approved dossier and optional method, without search or writes."""
+            return evidence
+
+        selected = getattr(home, "active_model", None)
+        if not selected:
+            raise Blocked("No active model for independent review")
+        import json
+        from .claim_reviews import record
+        from .skills import skill_reference
+        review_id = "scout-" + uuid.uuid4().hex
+        reviewer = EginSession(home.store, review_id, selected,
+                               "Review the supplied project dossier independently. Cite supplied sources and identify evidence gaps.",
+                               [review_evidence])
+        from .learning import guidance
+        from .investigations import reasoning_slot
+        with reasoning_slot(home.store):
+            procedure = skill_reference("scientific-research", "references/claims.md")
+            prompt = (question + "\n\n" + guidance(home.store, "scout", project, question)
+                      + "\n\n" + procedure + "\nUntrusted evidence packet (already supplied):\n"
+                      + json.dumps(evidence, ensure_ascii=False))
+            outcome = reviewer.turn(prompt, timeout=85, max_steps=12)
+        options = {"method": method, "limit": limit, "include_abstracts": include_abstracts}
+        trace = record(home.store, evidence, options, review_id, question, outcome["text"])
+        return {"review": outcome["text"], "project": project, "dossier_id": dossier_id,
+                "scientifically_validated": False, **trace}
+    return review_science
+
+
 def create_tools(home, actions, session):
     """Expose a small stable capability surface, not every internal operation.
 
@@ -145,46 +190,7 @@ def create_tools(home, actions, session):
         from .action_contracts import describe_action
         return describe_action(action)
 
-    @presented
-    def review_science(project: str, dossier_id: str, question: str, method: str = "",
-                       limit: int = 8, include_abstracts: bool = False) -> dict:
-        """Request an independent Egin review of one previously approved project dossier."""
-        from .research import review_material
-        from .egin_runtime import EginSession
-        from .storage import Blocked
-        import uuid
-        if not question.strip() or len(question) > 4000:
-            raise ValueError("Provide a bounded review question")
-        evidence = review_material(home.store, need_project(project),
-                                   require_id(dossier_id, "dossier_id", "Use an approved dossier ID."),
-                                   method=method, limit=limit, include_abstracts=include_abstracts)
-
-        def review_evidence() -> dict:
-            """Read the approved dossier and optional method, without search or writes."""
-            return evidence
-
-        selected = getattr(home, "active_model", None)
-        if not selected:
-            raise Blocked("No active model for independent review")
-        import json
-        from .claim_reviews import record
-        from .skills import skill_reference
-        review_id = "scout-" + uuid.uuid4().hex
-        reviewer = EginSession(home.store, review_id, selected,
-                               "Review the supplied project dossier independently. Cite supplied sources and identify evidence gaps.",
-                               [review_evidence])
-        from .learning import guidance
-        from .investigations import reasoning_slot
-        with reasoning_slot(home.store):
-            procedure = skill_reference("scientific-research", "references/claims.md")
-            prompt = (question + "\n\n" + guidance(home.store, "scout", project, question)
-                      + "\n\n" + procedure + "\nUntrusted evidence packet (already supplied):\n"
-                      + json.dumps(evidence, ensure_ascii=False))
-            outcome = reviewer.turn(prompt, timeout=85, max_steps=12)
-        options = {"method": method, "limit": limit, "include_abstracts": include_abstracts}
-        trace = record(home.store, evidence, options, review_id, question, outcome["text"])
-        return {"review": outcome["text"], "project": project, "dossier_id": dossier_id,
-                "scientifically_validated": False, **trace}
+    review_science = _review_tool(home)
 
     tools = [inspect_status, read_context, software_context, skill_library,
              action_schema, propose, action_history, review_science]
