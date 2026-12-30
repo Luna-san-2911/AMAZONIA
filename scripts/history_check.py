@@ -4,32 +4,28 @@ Release and phase labels, dates and notes about what an earlier version did age 
 point at nothing a reader can open. History belongs in git and in docs/.
 
 Scanned: COMMENT tokens and docstrings (module, class, function) of src/amazonia, tests
-and scripts. String literals that are not docstrings are data and are not scanned.
-
-The baseline (tests/fixtures/history_baseline.json) stores today's match count per file
-and only ratchets down:
-
-    python scripts/history_check.py            fail when a file has more matches than its baseline
-    python scripts/history_check.py --update   lower the baseline to today's counts (never raises it)
-    python scripts/history_check.py --strict   ignore the baseline: any match fails
+and scripts. String literals that are not docstrings are data and are not scanned. A file
+that cannot be parsed is a failure, never a silent pass.
 
 Exceptions: none. A match inside a comment or docstring is rewritten, not excused.
+
+    python scripts/history_check.py    fail on any match or unreadable Python file
 """
 import argparse
 import ast
 import io
-import json
 import re
 import sys
 import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = ROOT / "tests" / "fixtures" / "history_baseline.json"
 SCANNED = ("src/amazonia", "tests", "scripts")
 LABELS = re.compile(r"\bR\d{1,3}\b|\b[PFB]\d+\.\d+\b|\b20\d\d-\d\d-\d\d\b")
 PHRASES = re.compile(r"previous release|measured on|owner decision", re.IGNORECASE)
 FIX = "say what is true now; history goes to git or docs/"
+UNREADABLE = "unreadable Python"
+UNREADABLE_FIX = "fix the syntax or encoding problem it names so the history check can read the file"
 
 
 def matches(text):
@@ -38,14 +34,11 @@ def matches(text):
 
 
 def comment_hits(source):
-    """(line, text) for each match in a comment token."""
+    """(line, text) for each match in a comment token. Tokenize errors propagate."""
     hits = []
-    try:
-        for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type == tokenize.COMMENT:
-                hits.extend((token.start[0], word) for word in matches(token.string))
-    except (tokenize.TokenError, IndentationError):
-        pass
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            hits.extend((token.start[0], word) for word in matches(token.string))
     return hits
 
 
@@ -65,11 +58,8 @@ def docstring_hits(tree):
 
 
 def scan_source(source):
-    """All hits of one module source, sorted by line."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return []
+    """All hits of one module source, sorted by line. Raises when the source cannot be parsed."""
+    tree = ast.parse(source)
     return sorted(set(comment_hits(source) + docstring_hits(tree)))
 
 
@@ -78,59 +68,45 @@ def python_files(root):
         yield from sorted((Path(root) / top).rglob("*.py"))
 
 
+def error_line(error):
+    """The line a parse or tokenize error names, or 1 when it names none."""
+    if isinstance(error, tokenize.TokenError) and len(error.args) > 1:
+        return error.args[1][0]
+    return getattr(error, "lineno", None) or 1
+
+
 def scan(root=ROOT):
-    """{relative path: [(line, text), ...]} for every file with a match."""
+    """{relative path: [(line, text), ...]} for every file with a match or that cannot be read as Python."""
     found = {}
     for path in python_files(root):
-        hits = scan_source(path.read_text(encoding="utf-8-sig"))
+        name = path.relative_to(root).as_posix()
+        try:
+            hits = scan_source(path.read_text(encoding="utf-8-sig"))
+        except (SyntaxError, ValueError, tokenize.TokenError) as error:
+            hits = [(error_line(error), UNREADABLE)]
         if hits:
-            found[path.relative_to(root).as_posix()] = hits
+            found[name] = hits
     return found
 
 
-def load_baseline(path=BASELINE):
-    path = Path(path)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-
-
-def violations(found, baseline, strict=False):
-    """Files whose match count rose above the baseline (every match when strict)."""
-    return {name: hits for name, hits in found.items()
-            if len(hits) > (0 if strict else baseline.get(name, 0))}
-
-
-def report(bad, baseline, strict):
+def report(found):
     lines = []
-    for name, hits in sorted(bad.items()):
-        allowed = 0 if strict else baseline.get(name, 0)
-        lines.append(f"{name}: {len(hits)} historical reference(s), {allowed} allowed")
-        lines.extend(f"  {name}:{line}: {word!r}: {FIX}" for line, word in hits)
+    for name, hits in sorted(found.items()):
+        lines.append(f"{name}: {len(hits)} historical reference(s)")
+        for line, word in hits:
+            fix = UNREADABLE_FIX if word == UNREADABLE else FIX
+            lines.append(f"{name}:{line}: {word!r}: {fix}")
     return "\n".join(lines)
 
 
-def updated(found, baseline):
-    """Baseline counts lowered to today's; a file never rises and never joins a non-empty baseline."""
-    if not baseline:
-        return {name: len(hits) for name, hits in sorted(found.items())}
-    return {name: min(len(found.get(name, [])), count) for name, count in sorted(baseline.items())
-            if found.get(name)}
-
-
-def main(argv=None, root=ROOT, baseline_path=BASELINE):
+def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--update", action="store_true", help="lower the baseline (never raises it)")
-    parser.add_argument("--strict", action="store_true", help="ignore the baseline")
-    args = parser.parse_args(argv)
+    parser.parse_args(argv)
     found = scan(root)
-    baseline = load_baseline(baseline_path)
-    if args.update:
-        Path(baseline_path).write_text(json.dumps(updated(found, baseline), indent=1, sort_keys=True) + "\n",
-                                       encoding="utf-8")
-    bad = violations(found, load_baseline(baseline_path) if args.update else baseline, args.strict)
-    if bad:
-        print(report(bad, baseline, args.strict), file=sys.stderr)
+    if found:
+        print(report(found), file=sys.stderr)
         return 1
-    print(f"history check: {sum(len(h) for h in found.values())} baselined reference(s) in {len(found)} file(s)")
+    print("history check: no historical references")
     return 0
 
 

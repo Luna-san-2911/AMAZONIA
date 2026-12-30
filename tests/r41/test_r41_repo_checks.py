@@ -31,7 +31,7 @@ TIER_COMMENT = ("# Tier 1 (R40 P3): above TIER1 of the budget, tool results olde
 
 @pytest.fixture
 def tree(tmp_path):
-    """A tmp repo root holding a copy of context_compaction.py and an empty baseline file."""
+    """A tmp repo root holding a copy of context_compaction.py."""
     target = tmp_path / "src" / "amazonia"
     target.mkdir(parents=True)
     (target / "context_compaction.py").write_text(
@@ -42,12 +42,11 @@ def tree(tmp_path):
 
 
 def run(tree, *argv):
-    return history.main(list(argv), root=tree, baseline_path=tree / "baseline.json")
+    return history.main(list(argv), root=tree)
 
 
 def test_history_check_fails_on_the_replayed_phase_comment(tree, capsys):
     module = tree / "src" / "amazonia" / "context_compaction.py"
-    assert run(tree, "--update") == 0
     assert run(tree) == 0
     module.write_text(module.read_text(encoding="utf-8") + "\n" + TIER_COMMENT, encoding="utf-8")
     assert run(tree) == 1
@@ -57,7 +56,6 @@ def test_history_check_fails_on_the_replayed_phase_comment(tree, capsys):
 
 
 def test_history_check_fails_on_a_docstring_label(tree, capsys):
-    run(tree, "--update")
     module = tree / "src" / "amazonia" / "context_compaction.py"
     module.write_text(module.read_text(encoding="utf-8")
                       + '\n\ndef added():\n    """Trims results (R40 D1)."""\n', encoding="utf-8")
@@ -68,48 +66,55 @@ def test_history_check_fails_on_a_docstring_label(tree, capsys):
 @pytest.mark.parametrize("comment", ["# the previous release kept this", "# measured on 3 runs", "# owner decision: skip",
                                      "# changed on 2026-12-30", "# see P3.5", "# fixed in F1.5"])
 def test_history_check_patterns(tree, comment):
-    run(tree, "--update")
     (tree / "tests" / "test_new.py").write_text(comment + "\n", encoding="utf-8")
     assert run(tree) == 1
 
 
 def test_history_check_ignores_data_strings_and_lowercase_words(tree):
-    run(tree, "--update")
     (tree / "tests" / "test_data.py").write_text(
         'NAME = "R39 migration row"\nTEXT = """R40 in a string"""\n# r2 ratio and a P3 label alone\n', encoding="utf-8")
     assert run(tree) == 0
 
 
-def test_history_check_ratchet_only_goes_down(tree):
+def test_a_file_the_baseline_once_allowed_fails(tree, capsys):
     module = tree / "src" / "amazonia" / "context_compaction.py"
-    module.write_text("# R1 one\n# R2 two\n", encoding="utf-8")
-    run(tree, "--update")
-    baseline = tree / "baseline.json"
-    assert json.loads(baseline.read_text(encoding="utf-8")) == {"src/amazonia/context_compaction.py": 2}
-    module.write_text("# R1 one\n", encoding="utf-8")
-    assert run(tree, "--update") == 0
-    assert json.loads(baseline.read_text(encoding="utf-8")) == {"src/amazonia/context_compaction.py": 1}
-    module.write_text("# R1 one\n# R2 two\n# R3 three\n", encoding="utf-8")
-    assert run(tree, "--update") == 1
-    assert json.loads(baseline.read_text(encoding="utf-8")) == {"src/amazonia/context_compaction.py": 1}
-    module.write_text("", encoding="utf-8")
-    run(tree, "--update")
-    assert json.loads(baseline.read_text(encoding="utf-8")) == {}
-
-
-def test_history_check_new_file_and_strict(tree):
-    run(tree, "--update")
-    (tree / "scripts" / "new.py").write_text("# R9 label\n", encoding="utf-8")
+    (tree / "tests" / "fixtures").mkdir()
+    (tree / "tests" / "fixtures" / "history_baseline.json").write_text(
+        json.dumps({"src/amazonia/context_compaction.py": 5}), encoding="utf-8")
+    original = module.read_text(encoding="utf-8")
+    module.write_text(original + "\n" + TIER_COMMENT, encoding="utf-8")
+    expected = len((original + "\n").splitlines()) + 1
     assert run(tree) == 1
-    (tree / "scripts" / "new.py").unlink()
-    (tree / "src" / "amazonia" / "context_compaction.py").write_text("# R9 label\n", encoding="utf-8")
-    assert run(tree, "--update") == 0
-    assert run(tree) == 0
-    assert run(tree, "--strict") == 1
+    assert f"src/amazonia/context_compaction.py:{expected}: 'R40'" in capsys.readouterr().err
 
 
-def test_repo_has_no_more_history_than_its_baseline():
-    assert history.violations(history.scan(ROOT), history.load_baseline()) == {}
+def test_there_is_no_option_that_accepts_history(tree):
+    for option in ("--update", "--strict"):
+        with pytest.raises(SystemExit) as stopped:
+            run(tree, option)
+        assert stopped.value.code == 2
+    assert not (ROOT / "tests" / "fixtures" / "history_baseline.json").exists()
+
+
+def test_unreadable_python_is_reported(tree, capsys):
+    (tree / "scripts" / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+    assert run(tree) == 1
+    assert "scripts/broken.py:1: 'unreadable Python'" in capsys.readouterr().err
+
+
+def test_the_gate_script_runs_the_strict_check(tree, capsys):
+    import io
+    (tree / "scripts" / "history_check.py").write_text(
+        (ROOT / "scripts" / "history_check.py").read_text(encoding="utf-8"), encoding="utf-8")
+    (tree / "tests" / "test_new.py").write_text("# R9 label\n", encoding="utf-8")
+    history_gate = [gate for gate in gates.GATES if gate[0] == "history"]
+    out = io.StringIO()
+    assert gates.run(history_gate, root=tree, out=out) == "history"
+    assert "tests/test_new.py:1" in out.getvalue()
+
+
+def test_repo_has_no_history():
+    assert history.scan(ROOT) == {}
 
 
 def digest_tree(tmp_path, content):
