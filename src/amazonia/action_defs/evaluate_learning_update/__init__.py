@@ -1,0 +1,44 @@
+"""evaluate_learning_update: Evaluate a learning update candidate on reviewed cases."""
+
+from __future__ import annotations
+
+from ...action_defs.definition import ActionDef
+from ...action_defs.shared_preflight import unchanged
+
+
+CONTRACT = {
+    "update": "immutable candidate ID",
+    "model": "configured provider:model",
+    "timeout": "30-600 seconds; at most 24 model steps",
+    "cases": [
+        {
+            "prompt": "synthetic decision task",
+            "expected": "independently reviewed short exact answer",
+            "held_out": "bool; 3-6 cases, include both kinds",
+        }
+    ],
+}
+
+
+def preflight(home, store, p):
+    from ...learning_assets import prepare_evaluation
+
+    unchanged(
+        prepare_evaluation, p, {"candidate_sha256", "case_digest"}, "Evaluation changed after approval", store
+    )
+
+
+def dispatch(home, store, action, p):
+    from ...learning_assets import evaluate_update
+
+    return evaluate_update(store, p)
+
+
+ACTION = ActionDef(
+    name="evaluate_learning_update",
+    effect_class="cost",
+    never_auto=None,
+    contract=CONTRACT,
+    preflight=preflight,
+    dispatch=dispatch,
+)

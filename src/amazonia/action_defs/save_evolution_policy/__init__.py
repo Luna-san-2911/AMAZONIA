@@ -1,0 +1,40 @@
+"""save_evolution_policy: Save an immutable evolution policy."""
+
+from __future__ import annotations
+
+from ...action_defs.definition import ActionDef, field_names
+from ...effects import require
+from ...storage import PreconditionFailed
+
+
+def contract() -> dict:
+    """Field names come from the dataclass, so they cannot drift from what the handler builds."""
+    from ...evolution import EvolutionPolicy
+
+    return {"policy": field_names(EvolutionPolicy)}
+
+
+def preflight(home, store, p):
+    from dataclasses import asdict
+    from ...evolution import EvolutionPolicy
+
+    policy = require(lambda: EvolutionPolicy(**p["policy"]))
+    old = store.get("evolution_policies", policy.id, {})
+    if old and old["policy"] != asdict(policy):
+        raise PreconditionFailed("Evolution policy ID is immutable; create a new approved policy")
+
+
+def dispatch(home, store, action, p):
+    from ...evolution import EvolutionPolicy, save_policy
+
+    return save_policy(store, EvolutionPolicy(**p["policy"]))
+
+
+ACTION = ActionDef(
+    name="save_evolution_policy",
+    effect_class="cost",
+    never_auto=None,
+    contract=contract,
+    preflight=preflight,
+    dispatch=dispatch,
+)

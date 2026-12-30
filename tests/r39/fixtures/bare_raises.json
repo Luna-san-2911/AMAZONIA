@@ -1,6 +1,8 @@
 {
  "acceptance": 14,
- "action_dispatch": 3,
+ "action_defs.code_task": 1,
+ "action_defs.shared_dispatch": 1,
+ "action_dispatch": 1,
  "actions": 24,
  "actions_prepare": 5,
  "artifact_inspection": 11,
