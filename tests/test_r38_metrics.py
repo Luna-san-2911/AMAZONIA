@@ -1,4 +1,4 @@
-"""checkpoint metrics stay aggregate, defensive and read-only."""
+"""Checkpoint metrics stay aggregate, defensive and read-only."""
 import json
 from pathlib import Path
 

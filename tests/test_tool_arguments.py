@@ -1,4 +1,4 @@
-"""helpers: curated argument errors that name the field, never the raw value."""
+"""Helpers for curated argument errors that name the field, never the raw value."""
 import inspect
 import json
 

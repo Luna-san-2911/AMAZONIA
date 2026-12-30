@@ -1,8 +1,8 @@
-"""a per-route output cap (`max_tokens`), truncated outputs, and the model-list guard.
+"""A per-route output cap (`max_tokens`), truncated outputs, and the model-list guard.
 
 A NEW NaviGator Nemotron checkpoint pins `output_limit` = 8,192 and sends it to Egin as
-`max_tokens`, whatever the `model_contexts` record says. A checkpoint without the pin (an older checkpoint,
-or a checkpoint created before output caps were pinned) keeps no `max_tokens` and its exact binding; every
+`max_tokens`, whatever the `model_contexts` record says. A checkpoint without the pin (one created before output caps were pinned)
+ keeps no `max_tokens` and its exact binding; every
 other route is unchanged byte for byte. An output whose reported completion tokens reach the
 cap counts as cut off (without reported usage nothing can be detected). A cut final reply is
 flagged and never reported as complete. Egin refuses a tool call whose arguments are not
@@ -85,7 +85,7 @@ def test_a_new_navigator_session_pins_8192_whatever_the_record(tmp_path, keys, b
         _record(store, NAVIGATOR, record)
     seen = []
     _, state = _turn(store, NAVIGATOR, seen)
-    ceiling = 262144 if record == 262144 else 32768  # current behavior: a new checkpoint pins the reported 262144
+    ceiling = 262144 if record == 262144 else 32768  # A new checkpoint pins the reported 262144
     assert state["output_limit"] == 8192 and state["context_ceiling"] == ceiling
     assert seen[-1]["max_tokens"] == 8192 and "reasoning_effort" not in seen[-1]
     settings = route_context.with_ceiling(model_settings(NAVIGATOR)[0], ceiling)
@@ -111,7 +111,7 @@ def test_other_routes_keep_byte_identical_settings_and_binding(tmp_path, keys, b
 
 
 def test_a_p31_checkpoint_without_an_output_pin_keeps_its_binding(tmp_path, keys, binary, monkeypatch):
-    """A checkpoint created on this branch by context-pin change (context pin, no output pin)."""
+    """A checkpoint with the context pin and no output pin."""
     store = Store(tmp_path / "state")
     _record(store, NAVIGATOR, 262144)
     seen = []

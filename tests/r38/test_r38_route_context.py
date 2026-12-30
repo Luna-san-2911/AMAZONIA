@@ -1,4 +1,4 @@
-"""a per-route context ceiling, pinned per checkpoint.
+"""A per-route context ceiling, pinned per checkpoint.
 
 NaviGator Nemotron gets 131,072 tokens (context_limit and context_focus) in a NEW session
 once its own `/v1/models` reported a context length (`max_input_tokens` or `max_model_len`,
@@ -351,7 +351,7 @@ def test_a_session_keeps_its_pinned_ceiling_when_the_record_changes(tmp_path, ke
 def test_a_checkpoint_without_a_pin_keeps_its_binding(tmp_path, keys, binary, monkeypatch):
     store = Store(tmp_path / "state")
     seen = []
-    # older-checkpoint-shaped: no pin. output-cap change pins an output cap on new sessions too, so create it without one.
+    # A checkpoint without the pin: new sessions also pin an output cap now, so create it without one.
     shipped = route_context.OUTPUT_LIMITS
     monkeypatch.setattr(route_context, "OUTPUT_LIMITS", {})
     state = _turn(store, NAVIGATOR, seen)
@@ -533,7 +533,7 @@ def test_previous_release_navigator_home_checkpoint_keeps_32k(home, keys, binary
     seen = []
     agent = EginSession(home.store, session, NAVIGATOR, "", create_tools(home, Actions(home), "s-fixture"),
                         local_session=True, runner=_runner(seen))
-    # the schema and prompt updates changed the Home specs and prompt; migration code updates this settled checkpoint
+    # The schema and prompt changes altered the Home specs and prompt; migration updates this settled checkpoint
     # (home_migration). Its settings, and so its 32k ceiling without an output cap, are kept.
     assert agent.turn("Fixture follow-up: anything new?", max_steps=2)["text"] == "ready"
     after = home.store.get("egin_sessions", session)

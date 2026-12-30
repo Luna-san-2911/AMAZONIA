@@ -1,9 +1,9 @@
-"""Stage A: context preparation (context preparation) on synthetic checkpoints.
+"""Context preparation on synthetic checkpoints.
 
 Message shapes match recorded Home checkpoints: assistant messages carry
 ``reasoning_content`` and ``tool_calls``; Egin nudges are user-role messages with an
 ``egin_*`` marker key. No model or Egin process is involved. The reasoning, latest-exchange
-and nudge tests were context preparation targets; the others are guards that held before it.
+the nudge tests cover behavior that had to change; the others guard behavior that already held.
 """
 import importlib.util
 import json
@@ -122,7 +122,7 @@ def orphans(rows):
     return problems + [("call-without-result", c) for c in called - answered]
 
 
-# Nudges sit inside the current chain: they now start a new tail.
+# Nudges remain inside the current chain and do not start a new tail.
 SESSIONS = pytest.mark.parametrize("budget,size,nudges", [
     (24_000, 30, {50, 100, 150, 200}), (380_000, 150, {195})], ids=["small-budget", "excerpted-results"])
 

@@ -1,4 +1,4 @@
-"""Stage A guards: redaction, transport faults, call budgets and the phase 1 binding.
+"""Guards for redaction, transport faults, call budgets and the binding inputs.
 
 These hold on main and must keep holding through every phase 1 task. They are plain
 tests (no xfail): a failure means a change broke an invariant, not that a task landed.
@@ -109,7 +109,7 @@ def test_same_failing_call_twice_reports_no_progress(rpc_call):
 # The frozen Home specs are part of the stored checkpoint binding. The fixture lets migration tests recompute that digest.
 PREVIOUS_HOME_SPECS_SHA256 = "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab"
 from specs_digest import HOME_SPECS_SHA256
-# The frozen Home prompt (instructions.md alone), frozen in fixtures/home_prompt_r37.md for migration check.
+# The frozen Home prompt (instructions.md alone), kept in fixtures/home_prompt_r37.md so migration can recompute its digest.
 PREVIOUS_HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
 # The prompt includes the reporting rules and family profile;
 # this is the generic family's Home prompt ("ollama-local:fixture").

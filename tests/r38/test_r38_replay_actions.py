@@ -1,4 +1,4 @@
-"""Stage A: approved-action outcomes (precondition behavior) and readable status (readable status).
+"""Approved-action outcomes after precondition checks and readable status.
 
 Pure Python on a Home with a scripted fake Remote. The dispatcher is replaced only to
 reach a real raise site (``git_worktrees.prepare_worktree``) or to inject a fault
@@ -78,7 +78,7 @@ def test_failure_after_a_possible_effect_still_reconciles(home, monkeypatch, rai
 
 
 def test_worker_contract_conflict_with_an_existing_worktree_fails_cleanly(home, monkeypatch, tmp_path):
-    # The worktree exists and a prior run is recorded under a different contract. worker continuation behavior:
+    # The worktree exists and a prior run is recorded under a different contract.
     # run_worker refuses under the project lock before prepare_worktree, after reads only
     # (effects.reads), so the refusal is a no-effect failure and the proposal ends `failed`.
     # The fake dispatcher skips preflight, so this is run_worker's own backstop.
@@ -89,7 +89,7 @@ def test_worker_contract_conflict_with_an_existing_worktree_fails_cleanly(home, 
         git(repo, *args)
     register_project(home.store, "repo-1", str(repo))
     key = "w-" + digest(["repo-1", "fix-1"])[:40]
-    # worker continuation behavior: a run recorded without its worktree is refused before prepare_worktree; here the
+    # A run recorded without its worktree is refused before prepare_worktree; here the
     # unfinished run's worktree exists, as it would after that run started.
     prepare_worktree(home.store, "repo-1", "fix-1")
     home.store.put("worker_runs", key, {"contract": "0" * 64, "status": "running"})
@@ -115,7 +115,7 @@ EPOCH = re.compile(r"(?<![\w.])1\d{9}(?:\.\d+)?(?![\w.])")
 
 
 def raw_activity(core_call):
-    """Raw records on request; assumes readable status reuses the existing `key` parameter (binding-safe)."""
+    """Raw records on request through the existing `key` parameter, which keeps the binding unchanged."""
     return core_call("inspect_status", {"scope": "activity", "key": "raw"})
 
 

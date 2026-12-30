@@ -1,7 +1,7 @@
 """`amazonia sessions` flags stranded and stuck chats with one exact next command,
 counts them in a summary line and filters them with --stuck. Listing stays read-only.
 
-The chats come from the migration check fixtures (tests/fixtures/r38_p35_generate.py).
+The chats come from the migration fixtures (tests/fixtures/r38_p35_generate.py).
 """
 import json
 import sys
@@ -162,7 +162,7 @@ def test_an_unfinished_restore_names_its_archive(home, seeded, monkeypatch):  # 
 def test_an_archived_uncertain_predecessor_is_flagged_on_the_new_chat(home, seeded, monkeypatch):  # noqa: F811
     from .conftest import pin_clock
     from .test_r38_session_archive import PROPOSAL
-    pin_clock(monkeypatch, home.store, PROPOSAL)  # the stored proposal is not expired here (proposal expiry)
+    pin_clock(monkeypatch, home.store, PROPOSAL)  # the stored proposal is still unexpired at this time
     name = "r37-generic-uncertain"
     archive(home.store, name, yes=True)
     with open_interactive(home.store, name, "ollama-local:fixture"):

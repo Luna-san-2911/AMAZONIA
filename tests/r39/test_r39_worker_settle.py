@@ -1,4 +1,4 @@
-"""round 2: a worker run that spends its Egin turn budget must not strand its task_id.
+"""A worker run that spends its Egin turn budget settles its task instead of stranding its task_id.
 
 Offline: a real Git worktree and the real EginSession with a fake step runner and a placeholder
 binary (no model, no network). The stored state matches the live records of p-03c6cad2 and

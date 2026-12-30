@@ -1,4 +1,4 @@
-"""every preflight check is read-only, on passing and failing parameters.
+"""Every preflight check is read-only, on passing and failing parameters.
 
 "Failed before any effect" relies on the checks in action_preflight._CHECKS never writing.
 The effect ledger only sees Store writes, the subprocess runner and the Remote transport,
@@ -368,7 +368,7 @@ def test_preflight_check_is_read_only(home, monkeypatch, tmp_path, binary, actio
         assert isinstance(raised, PreconditionFailed), f"{action}: {raised!r}"
 
 
-# --- worker continuation behavior: the code_task continuation checks are read-only too -------------------------
+# --- The code_task continuation checks are read-only too -------------------------
 
 @pytest.mark.parametrize("case", ["continues", "repeat_other_model", "same_inputs", "tests_deferred", "open_run"])
 def test_code_task_continuation_preflight_is_read_only(home, monkeypatch, tmp_path, binary, case):

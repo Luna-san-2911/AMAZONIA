@@ -1,4 +1,4 @@
-"""owner-managed extra `inspect_local` roots, Downloads by default."""
+"""Owner-managed extra `inspect_local` roots, Downloads by default."""
 from __future__ import annotations
 
 import os

@@ -1,4 +1,4 @@
-"""readable tool outputs (ISO time plus age) with raw records on request.
+"""Readable tool outputs (ISO time plus age) with raw records on request.
 
 Presentation only: stored records, fingerprints and the telemetry chain never change.
 """

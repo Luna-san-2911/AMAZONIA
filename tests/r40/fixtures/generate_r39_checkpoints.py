@@ -1,6 +1,6 @@
-"""Generate tests/r40/fixtures/r39_checkpoints/<family>.json: Home checkpoints written by fixture generator (536bd42).
+"""Generate tests/r40/fixtures/r39_checkpoints/<family>.json: Home checkpoints written by the code at commit 536bd42.
 
-Run fixture generator's own code from a checkout of its commit, never the current tree (a second worktree of
+Run that commit's own code from a checkout of it, never the current tree (a second worktree of
 commit 536bd42 works):
 
     PYTHONPATH=<r39 checkout>/src python tests/r40/fixtures/generate_r39_checkpoints.py \
@@ -8,11 +8,11 @@ commit 536bd42 works):
 
 Derived from tests/fixtures/r38_p35_generate.py. For every model family in model_profiles.FAMILIES
 plus generic (the Home prompt differs per family) it records a settled ("done") and a paused
-("running", step budget spent) chat, opened through fixture generator's own `open_interactive`. No network,
+("running", step budget spent) chat, opened through that commit's own `open_interactive`. No network,
 model call or Egin process: a fake step runner plays Egin and writes the system message the way
 Egin does (the instructions file it was given, then an Environment section). The binary is a
 placeholder with the same bytes as the tests' `binary` fixture and the key is a dummy value. The
-output is checked for the temporary directory, the home directory and the key. The fixture generator Home specs
+output is checked for the temporary directory, the home directory and the key. The Home specs of that commit
 are written to <out>/home_specs.json, to be frozen in agent/previous/.
 """
 import hashlib

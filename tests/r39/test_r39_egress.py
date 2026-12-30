@@ -1,4 +1,4 @@
-"""egress-query searches auto-run under a grant only with a public-looking query, and
+"""Egress-query searches auto-run under a grant only with a public-looking query, and
 fetched text taints the user turn until the next user message. No network: the search
 backend is a recording fake."""
 from __future__ import annotations

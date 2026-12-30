@@ -1,4 +1,4 @@
-"""Generate tests/fixtures/r38-p31-previous-release-navigator-home.json with the release before context-pin change.
+"""Generate tests/fixtures/r38-p31-previous-release-navigator-home.json with the release before the per-route context pin was added.
 
     mkdir <dir>/head575 && git archive 575dd04 src | tar -x -C <dir>/head575
     PYTHONPATH=<dir>/head575/src python tests/fixtures/r38_p31_generate.py <out.json>

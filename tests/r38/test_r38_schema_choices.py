@@ -1,13 +1,13 @@
-"""the Home schemas list the valid choices instead of leaving them to errors.
+"""The Home schemas list the valid choices instead of leaving them to errors.
 
-Before schema change the model learned the approved action names and the fields each scope needs
+Before the schema change, the model learned the approved action names and the fields each scope needs
 only from failed calls (argument-validation errors). Now `action_schema.action` carries the action names
 as an enum and every scope-based tool states its fields per scope in its description.
 
 This is binding-breaking by design (phase 3): the specs are part of the Egin binding.
-`fixtures/home_specs_r37.json` is the fixture-generating version's Home specs, generated from the
-unchanged source (`git archive` of main and of r38/reliability before schema change, both
-fc5ab395...), so the checkpoint migration (migration check) can recompute old bindings. Only enum and
+`fixtures/home_specs_r37.json` holds the Home specs of the earlier release, generated from the
+unchanged source (`git archive` of main and of r38/reliability before the schema change, both
+fc5ab395...), so the checkpoint migration can recompute old bindings. Only enum and
 description content may change: tool names, parameter names, types, required fields and
 approval fingerprints stay as they were.
 """
@@ -240,7 +240,7 @@ def test_valid_arguments_bind_exactly_as_before(home):
 
 def test_approval_fingerprints_are_unchanged(core_call, home):
     from amazonia.user_turn import record_user_turn
-    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # fixture writer terminal grant policy gate
+    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # records a user request, which the remember gate requires
     failed, proposal = core_call("propose", {"action": "remember",
                                              "parameters": {"project": "project-1",
                                                             "text": "Use the reviewed pipeline."}})
@@ -249,9 +249,9 @@ def test_approval_fingerprints_are_unchanged(core_call, home):
 
 
 def test_the_frozen_specs_reproduce_a_previous_release_binding(home, monkeypatch, tmp_path):
-    """migration check can verify old bindings: a pre-schema change Home checkpoint digests with the frozen specs only.
+    """A stored Home checkpoint from before the schema change verifies against frozen specs only.
 
-    Since prompt change the Home prompt changed too, so the old binding uses the frozen fixture writer prompt.
+    The Home prompt changed as well, so the old binding uses the archived fixture prompt.
     """
     from amazonia import providers
     from amazonia.egin_runtime import EGIN_REVISION, EginSession, model_settings

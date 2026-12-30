@@ -1,4 +1,4 @@
-"""guided setup steps, the summary after verification, and the terminal-only /mode.
+"""Guided setup steps, the summary after verification, and the terminal-only /mode.
 
 No Docker, SSH, network or model calls: Docker readiness, the SSH flow and runtime
 verification are replaced by fakes, and every answer is typed through a mocked input().

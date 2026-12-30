@@ -1,4 +1,4 @@
-"""Shared offline fixtures for the Stage A replay corpus.
+"""Shared offline fixtures for the replay corpus.
 
 No SSH, SLURM, network or model calls: the Home uses a scripted fake Remote,
 Egin steps use a fake runner with a placeholder binary, and every capability

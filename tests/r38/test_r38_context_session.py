@@ -1,4 +1,4 @@
-"""a scripted 200-step session through prepare_step, simulating Egin between steps.
+"""A scripted 200-step session through prepare_step, simulating Egin between steps.
 
 No model or Egin process is involved. Each step prepares the payload, checks it, then appends
 what one `egin step` (one model call) would return: the prepared messages, the pending user
@@ -101,7 +101,7 @@ def units(rows):
 
 
 def unstub(rows, before):
-    """tier 1 archives old tool results behind a stub; compare them as they were."""
+    """Tier 1 archives old tool results behind a stub; compare them as they were."""
     full = {r.get("tool_call_id"): r for r in before if r.get("role") == "tool"}
     return [full[r["tool_call_id"]] if r.get("role") == "tool" and r["content"].startswith(("[archived ", "[tool output archived"))
             else r for r in rows]
@@ -238,7 +238,7 @@ def test_compaction_archives_the_stripped_transcript(tmp_path):
 
 
 def previous_release(name, store=None):
-    """A checkpoint (and the archives it names) written by the fixture-generating version's prepare_step."""
+    """A checkpoint (and the archives it names) written by the earlier release's prepare_step."""
     fixture = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     for key, row in fixture["archives"].items() if store else ():
         store.put("context_archives", key, row)
@@ -266,7 +266,7 @@ def check_restored(rows, state, latest):
 
 def test_a_previous_release_checkpoint_keeps_its_current_chain(tmp_path):
     state = previous_release("r38-p14-previous-release-checkpoint.json")
-    # The fixture-generating version began the kept tail at the last user-role row, here Egin's note.
+    # The earlier release began the kept tail at the last user-role row, here Egin's note.
     assert [m["role"] for m in state["messages"]] == ["system", "assistant", "user", "assistant", "tool"]
     assert "egin_empty_nudge" in state["messages"][2] and "Your last reply was empty." in state["anchors"]
     latest, seen = resume(state, 11, 18), {}
@@ -291,7 +291,7 @@ def test_notes_from_two_previous_release_compactions_never_return_as_the_request
 
 def test_a_previous_release_note_row_without_its_marker_is_not_a_request(tmp_path):
     state = previous_release("r38-p14-previous-release-oversized-fallback.json")
-    # The fixture-generating version's oversized fallback wrote the last "request", here a note, as a plain row.
+    # The earlier release's oversized fallback wrote the last "request", here a note, as a plain row.
     assert [m["role"] for m in state["messages"]] == ["system", "assistant", "user"]
     assert state["messages"][2]["content"].startswith("Your last reply had reasoning") and len(state["messages"][2]) == 2
     latest, seen = resume(state, 30, 38), {}

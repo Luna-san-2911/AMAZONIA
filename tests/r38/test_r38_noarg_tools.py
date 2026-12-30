@@ -1,6 +1,6 @@
-"""tools without parameters ignore stray arguments instead of rejecting the call.
+"""Tools without parameters ignore stray arguments instead of rejecting the call.
 
-Found in parameter validation: Nemotron calls `run_solution` with `{"filename": ""}`, `{"foo": "bar"}` and
+Found in recorded Nemotron sessions: Nemotron calls `run_solution` with `{"filename": ""}`, `{"foo": "bar"}` and
 similar; 1,779 of 1,789 calls were rejected. A tool whose schema has no properties now runs
 with no arguments, the call is indistinguishable from `{}` downstream (loop detection,
 receipts, progress), and the step log records how many keys were ignored without values.

@@ -1,4 +1,4 @@
-"""Stage A: continuation slices, the turn queue (continuation behavior) and binding faults.
+"""Continuation slices, turn queue behavior and binding faults.
 
 Egin steps use a fake runner with a placeholder binary; the runner calls the real
 loopback MCP bridge with the per-turn token, as the native process would.
@@ -81,7 +81,7 @@ def test_continuation_slice_allows_every_replay_safe_read(tmp_path, binary):
 
 
 def declare_covered(home, model, *, steps, hours):
-    """The terminal-only declaration continuation declaration provides (`amazonia covered-route declare` after confirmation)."""
+    """Declare a covered route at the terminal after confirming its step and time limits."""
     covered_routes.declare(home.store, model, max_steps=steps, max_hours=hours)
 
 

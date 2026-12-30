@@ -1,4 +1,4 @@
-"""the model key reaches compute nodes only through a 0600 key file read at step time.
+"""The model key reaches compute nodes only through a 0600 key file read at step time.
 
 Offline: SLURM is a fake runner, the Remote transport is the existing fake SSH runner,
 and Egin is the placeholder binary with a scripted runner.

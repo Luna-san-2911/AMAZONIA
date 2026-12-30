@@ -1,4 +1,4 @@
-"""the researcher answers a project's open scientific question.
+"""The researcher answers a project's open scientific question.
 
 An answer targets one open question by its ID, is recorded as a researcher event the
 project owner sees as untrusted researcher text, and only unblocks that question. It never
@@ -303,7 +303,7 @@ def test_answer_directive_with_missing_fields_is_refused(project, fields):
 
 
 def test_unknown_directive_is_refused_before_any_effect(project):
-    """The pre-project answer behavior refusal path, still in tree: an unknown directive changes nothing."""
+    """An unknown directive is rejected before it changes the project store."""
     store, grant, _ = project
     before = sorted(p.read_bytes() for p in store.root.rglob("*") if p.is_file())
     request = {"protocol": PROTOCOL, "operation": "project_directive",

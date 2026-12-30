@@ -1,6 +1,6 @@
-"""Regenerate r38_worker_records.json with the fixture-generating version (tag v0.1.0a1-r38).
+"""Regenerate r38_worker_records.json from the release tagged v0.1.0a1-r38.
 
-Run from the repository root with the fixture-generating source first on the path, e.g.:
+Run from the repository root with that release's source first on the path, e.g.:
     git archive v0.1.0a1-r38 src | tar -x -C <tmp>
     PYTHONPATH=<tmp>/src python tests/r39/fixtures/generate_r38_worker_records.py
 Offline: a scripted EginSession replaces the model; no provider is called. Paths and the

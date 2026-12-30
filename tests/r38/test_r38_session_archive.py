@@ -2,7 +2,8 @@
 chats that cannot migrate, reversibly and crash-safely; a queued continuation on such a chat
 stops visibly; /resume does not offer a turn this release refuses.
 
-The records come from tests/fixtures/r38_p35_generate.py (written by the fixture-generation procedure and the code for the other stored fixture).
+The records come from tests/fixtures/r38_p35_generate.py, run with archived sources 61a2ebf,
+746ccda and def6b7b (PR #33). Only 61a2ebf has a NaviGator Nemotron route fixture.
 """
 import base64
 import json
@@ -716,7 +717,7 @@ PROPOSAL = "p-fe18b4e65a2645a399d1df1d97ebf967"  # proposed by the stored uncert
 
 @pytest.fixture
 def successor(home, seeded, monkeypatch):
-    """The uncertain stored chat archived, and a fresh chat opened under its name.
+    """The uncertain generic chat that dispatched a proposal before interruption is archived, and a fresh chat is opened under its name.
 
     The clock is pinned to an hour after the stored proposal was made, so it is not expired
     (proposal expiration is covered in tests/r39/test_r39_proposal_expiry.py)."""

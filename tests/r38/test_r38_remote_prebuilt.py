@@ -1,4 +1,4 @@
-"""the Remote bootstrap installs the pinned prebuilt Linux Egin sent from Home.
+"""The Remote bootstrap installs the pinned prebuilt Linux Egin sent from Home.
 
 Home downloads and verifies the asset (egin_prebuilt), sends it over the existing SSH
 channel, and the compute allocation re-hashes it against its own pin before use. No real
@@ -115,7 +115,7 @@ def test_no_pin_keeps_the_old_bootstrap_unchanged(tmp_path, pins, monkeypatch):
     downloads = fake_download(monkeypatch)
     assert remote_egin.home_asset(Store(tmp_path / "home")) is None
     assert downloads == []
-    # Golden: the script cluster key handling (19de087) generated for exactly these inputs.
+    # Golden: the script generated at 19de087 for exactly these inputs.
     golden = (Path(__file__).parent / "fixtures" / "bootstrap_script_p51.sh").read_bytes()
     assert bootstrap(Remote(HOST, runner=FakeSSH())).encode() == golden.replace(b"\r\n", b"\n")
     assert bootstrap(Remote(HOST, runner=FakeSSH()), None).encode() == golden.replace(b"\r\n", b"\n")

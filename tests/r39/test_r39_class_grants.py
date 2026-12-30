@@ -1,4 +1,4 @@
-"""per-class grants made only in the terminal; the floor always asks.
+"""Per-class grants are made only in the terminal; the floor always asks.
 
 A granted proposal runs right after `propose` through Actions.execute, with the same
 fingerprint and receipt as a terminal y/N, marked `approved_under`. Offline only: the
@@ -244,7 +244,7 @@ def test_no_grant_data_in_remote_sync(home, core_call, remote, tmp_path):
         assert "class_grants" not in text and class_grants.COLLECTION not in text, path.name
 
 
-# --- Security review (terminal grant policy) -------------------------------------------------------------
+# --- Grant data stays out of Remote sync -------------------------------------------------------------
 
 @pytest.mark.parametrize("model", ["openai:gpt-4o", "anthropic:claude-x", "ollama-cloud:gemma4:31b",
                                    "ollama-local:gpt-oss:120b-cloud"])

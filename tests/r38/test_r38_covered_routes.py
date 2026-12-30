@@ -1,4 +1,4 @@
-"""replay-safe continuation slices and terminal-declared covered queue routes.
+"""Replay-safe continuation slices and terminal-declared covered queue routes.
 
 Offline: the Home uses the scripted fake Remote, Egin steps use a fake runner that calls
 the real loopback MCP bridge, and the CLI runs in-process with a scripted terminal.

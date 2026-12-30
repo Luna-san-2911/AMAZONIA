@@ -702,7 +702,7 @@ def test_first_message_digest_ignores_the_per_step_egin_workspace():
     assert digest(None) is None
 
 
-# the run store behavior: the run store carries the NaviGator model_contexts record ----------------------------
+# The run store carries the NaviGator model_contexts record ----------------------------
 
 ROUTE = "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b"
 CONTEXT_STORAGE = '''import hashlib
@@ -890,7 +890,7 @@ def test_session_guard_binds_store_and_selection_by_name():
 
 def test_context_check_uses_the_real_route_context(tmp_path, monkeypatch):
     from amazonia import route_context, storage
-    # B5 plans measure the phase-3 source, whose table capped NaviGator at 131072 (the reported ceiling later increased).
+    # B5 plans measure the earlier source, whose table capped NaviGator at 131072 (the reported ceiling later increased).
     monkeypatch.setitem(route_context.CEILINGS, ROUTE, 131072)
     ctx = b3["ctx"]
     assert ctx.ROUTE == route_context.NAVIGATOR_NEMOTRON and ctx.applies(route_context)

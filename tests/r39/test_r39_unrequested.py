@@ -44,7 +44,7 @@ def test_gated_names_are_real_actions():
     from amazonia.action_names import ACTION_NAMES
     assert set(GATED_ACTIONS) == {"register_project", "register_remote_project",
                                   "prepare_learning_update", "learn_instinct",
-                                  "remember", "register_input"}  # terminal grant policy
+                                  "remember", "register_input"}  # actions that need a user request this turn
     assert set(GATED_ACTIONS) <= set(ACTION_NAMES)
 
 

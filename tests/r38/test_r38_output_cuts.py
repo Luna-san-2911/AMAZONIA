@@ -1,4 +1,4 @@
-"""review: cut outputs that still dispatched a tool, the note to the model, the reply
+"""Cut outputs that still dispatched a tool, the note to the model, the reply
 reserve for the output cap, and phase precedence. Fake `egin step` runner, placeholder
 binary, real loopback bridge; no network, model call or credential.
 """
