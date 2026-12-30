@@ -526,9 +526,13 @@ PYTHONPATH=src python scripts/r40_reliability.py [--json]
 
 Replays synthetic malformed calls against the eight Home capability schemas and the worker schemas, with and without argument repair, and prints the invalid-argument rate (no model, network or capability is called).
 
+### Known limits for T3 and long runs
+
+`amazonia acp` does not offer `session/load`, so a reopened T3 thread starts a new session; earlier ones stay in `amazonia sessions`. A change to the effect table makes older grants stale and they are not honoured: run `amazonia autonomy show`, then grant again with `amazonia autonomy grant --class ...` in a terminal.
+
 ## Development and GitHub review
 
-See [R12 release checks](R12.md) for interrupted installations, clean package checks, and the optional hosted restart test.
+The package checks below compare the wheel and source archive with the checkout. `check_distribution.py` rejects missing, extra, duplicate and changed payload files and prints the SHA-256 of each archive; save those hashes with the CI run. A matching hash does not certify where the checkout came from. `check_clean_install.py` installs each archive into its own temporary environment and runs `pip check`, the installed CLI and `check_installed.py`, which reads the skill catalog and references, the Hub assets and a proposal reopened from local storage.
 
 Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux job checks the offline test sandbox and optional ShinkaEvolve install. The Windows job checks the MSVC build and optional managed clients.
 
@@ -550,6 +554,21 @@ python scripts/ci_gates.py
 ```
 
 It runs `compileall`, the architecture check, the CI ruff selection, the historical-comment check (`scripts/history_check.py`, which allows no matches), the check that the current Home specs digest is written only in `tests/fixtures/home_specs_digest.json`, and `scripts/update_specs_digest.py --check`. It stops at the first failure and names the fix. After a deliberate change to the Home capabilities, record the new digest with `python scripts/update_specs_digest.py`.
+
+### Recover an interrupted Home install
+
+`amazonia install` first replaces the stored installation check with a pending one, so a stopped run never leaves an earlier success as the latest observation. It writes the installation record and a passing check only after the pinned runtime, the dependency check and Home initialization succeed. If the run was interrupted, read the last failure, confirm the installer has stopped, reconcile any outstanding locks with the procedure in this guide, then run `amazonia install` again against the same state. Keep the vault and existing approvals. Never resubmit uncertain Remote work as part of installer recovery.
+
+### Release CI evidence
+
+Release certification needs one fresh, manually dispatched Python CI run on the exact candidate commit. Export its metadata to a file outside Git and check it:
+
+```sh
+gh run view <run-id> --json workflowName,event,headSha,status,conclusion,jobs > <evidence.json>
+python -I scripts/check_release_ci.py <full-commit-sha> <evidence.json>
+```
+
+The checker rejects mismatched commits, incomplete runs, the wrong workflow or event, missing jobs, and failed or skipped required steps. It checks the exported metadata only. The operator still verifies the run's provenance, reads the job logs including the pytest skip reasons, and records the run URL, head SHA, archive digests and skip explanations.
 
 ### Prebuilt Egin binaries (two-step release)
 
@@ -576,7 +595,7 @@ second commit:
 Existing installs keep their binary (see above); only new installs and explicit
 reinstalls use the prebuilt one.
 
-In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](AUDIT.md)
+In PowerShell set `$env:AMAZONIA_EGIN_TEST_STATE = "$HOME/.amazonia"` before running pytest. Simulated scheduler tests exercise accounting, interrupted submissions and independent QC. The site acceptance checklist covers infrastructure-specific behavior. [Acceptance procedure](#site-acceptance-checklist)
 
 ### Upgrade from R37 (Home chats)
 
@@ -772,7 +791,7 @@ requesting scientific acceptance. It is not enough to write a statement that
 QC passed. A campaign with no approved QC plan cannot be scientifically
 accepted until a distinct explicit QC plan is registered and completed.
 
-View the audit and final requirements in [Integrated audit](AUDIT.md).
+The [site acceptance checklist](#site-acceptance-checklist) lists the final requirements.
 
 ## Entire and agent debugging
 
@@ -889,8 +908,8 @@ SLURM campaign may continue independently.
 `venv` and `pip`, a working Slurm allocation, appropriate storage write
 permissions, and whichever filesystem semantics are approved for state
 locking. Cluster package mirrors are unnecessary for the base runtime.
-Before scientific deployment, complete the explicit operational tests in
-[AUDIT](AUDIT.md).
+Before scientific deployment, complete the explicit operational tests in the
+[site acceptance checklist](#site-acceptance-checklist).
 
 ## Local sandbox preflight before cluster work
 
@@ -1044,6 +1063,32 @@ tampered setting fail closed; they do not stop a same-uid writer.
 HiPerGator assumptions are still open (P5.6): which Apptainer build and site bind paths
 apply, whether `--network none` is permitted for users, and whether the state and key
 file live under `$HOME` or `/blue`. Nothing here has run on a real cluster yet.
+
+## Site acceptance checklist
+
+Simulated and loopback tests do not replace the checks below. Production use on institutional HPC needs them, together with the exact-commit CI run in [Release CI evidence](#release-ci-evidence).
+
+Known limits:
+
+- Real SLURM behavior (controller kill and requeue, multi-node lock semantics, quota, QOS and partition handling) has not been exercised on the intended cluster and must be tested there.
+- A job is accepted only when the scheduler reports `COMPLETED` with exit code `0:0`. `PREEMPTED`, unknown and other states never count as success.
+- Independent scientific QC checks the criteria in the approved validator. It cannot show that those criteria are biologically adequate, so researchers review standards, thresholds and controls before campaign approval.
+
+Checklist:
+
+1. Install the reviewed revision on Home and confirm the native release checks. Provision the local code-test isolation.
+2. Verify the SSH host key and access, installation and project directories, SLURM binaries, account, partition, QOS, resource limits and compute-node network policy.
+3. On disposable inputs, verify the staged wheel, the exact Remote revision and state schema. Confirm shared-filesystem lock, atomic rename and fsync behavior across compute nodes.
+4. Run a bounded synthetic campaign. Interrupt submission and controller execution. Confirm scheduler accounting, successor recovery, resource ceilings and a single job per submission intent. Reconcile the result with the offline accounting check below.
+5. Verify immutable inputs and outputs, independent QC failure and success, researcher acceptance and downstream consumption of accepted artifacts.
+6. Disconnect and reconnect Home. Confirm that conversation scope stays separate. Verify optional integration permissions and destinations if enabled.
+7. Obtain separate approval for any real research data or paid provider testing. Validate the intended scientific workflow and review the QC criteria on the site before expanding use.
+
+### Offline accounting check
+
+Prepare a local JSON file outside Git with `expected_intents` (a nonempty list of intent IDs) and `observations`. Each observation has `intent`, `status` and `job`. Use `terminal` or `active` with a job ID. Use `absent` only for definitive absence under the site's accounting semantics, and `uncertain` otherwise; both take a null job. Normalize scheduler step rows to their root allocation first, and keep the original scheduler output separately.
+
+Run `python -I scripts/check_site_accounting.py <inventory.json>`. It exits 0 when every intent reconciles, 2 when any intent is missing, active or uncertain, has contradictory observations, several jobs, or a reused job ID, and 1 for malformed input. A terminal mapping alone says nothing about scientific success, and the checker validates only internal consistency. The site operator establishes provenance and inventory completeness.
 
 ## R24 release recovery
 

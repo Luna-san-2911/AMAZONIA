@@ -128,7 +128,7 @@ In chat: `/help`, `/status` (route, mode, context, approvals and cluster owners 
 | Literature review across OpenAlex, Semantic Scholar, PubMed, Europe PMC, arXiv, Crossref | ask for a literature review; approve `literature_search_plan` in the terminal |
 | Measure tool-call argument repair | `python scripts/r40_reliability.py` |
 
-Setup details, the env file format and the optional `AMAZONIA_LITERATURE_EMAIL`, `AMAZONIA_S2_API_KEY` and `AMAZONIA_NCBI_API_KEY` are in the [deployment guide](docs/DEPLOYMENT.md#t3-code-acp-and-long-runs-r40). Changes: [R40 release notes](docs/R40.md).
+Setup details, the env file format and the optional `AMAZONIA_LITERATURE_EMAIL`, `AMAZONIA_S2_API_KEY` and `AMAZONIA_NCBI_API_KEY` are in the [deployment guide](docs/DEPLOYMENT.md#t3-code-acp-and-long-runs-r40). Known limits are in the [deployment guide](docs/DEPLOYMENT.md#known-limits-for-t3-and-long-runs).
 
 ## What needs your approval
 
@@ -150,7 +150,7 @@ python -m pip install --upgrade -e '.[agents]'
 amazonia install && amazonia setup
 ```
 
-Existing chats and cluster authorizations keep their pinned revisions. Settled and paused chats from the previous release adopt the new Home prompt on their next turn; run `amazonia sessions` to see which cannot (for example a turn interrupted mid-step) and `amazonia sessions --archive <session>` to set them aside. Downgrading needs the old checkout. See the [R38 release notes](docs/R38.md#upgrade-from-r37) for behaviour changes and the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
+Existing chats and cluster authorizations keep their pinned revisions. Settled and paused chats from the previous release adopt the new Home prompt on their next turn; run `amazonia sessions` to see which cannot (for example a turn interrupted mid-step) and `amazonia sessions --archive <session>` to set them aside. Downgrading needs the old checkout. See [upgrade from R37](docs/DEPLOYMENT.md#upgrade-from-r37-home-chats) for behaviour changes and the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
 </details>
 
 <details>
@@ -166,6 +166,6 @@ Set `AMAZONIA_EGIN_TEST_STATE` to an installed Egin state directory for native t
 
 ## Learn more
 
-[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Acceptance checklist](docs/AUDIT.md) · [Latest release notes (R40)](docs/R40.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Site acceptance checklist](docs/DEPLOYMENT.md#site-acceptance-checklist) · [Known limits](docs/DEPLOYMENT.md#known-limits-for-t3-and-long-runs) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
 <sub>Logo and figure colors inspired by <a href="https://github.com/Luna-san-2911/Peru_Colors">Peru Colors</a>, led by Gallito de las Rocas.</sub>
