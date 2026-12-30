@@ -473,6 +473,8 @@ One user turn, events as one JSON object per line on stdout (the event types are
 
 When Egin returns a final HTTP 4xx or 5xx refusal, `amazonia run` exits with code 1. Egin retries 429 and 5xx internally. If the turn deadline expires first, the harness reports a timeout and preserves the checkpoint. Stderr and the `error` event report the HTTP status, a short reason when the response has a safe structured error, and guidance for the operator. The JSONL event includes `http_status`. The harness only retries HTTP 408, 429 and 5xx, within the turn budget. When a refusal ends a turn with no committed step or capability dispatch, send the request again once the provider is available. If an earlier step committed, the checkpoint stays available for `amazonia resume-turn`. An interrupted effect still requires reconciliation.
 
+Terminal chat, ACP and `amazonia run` use the same sanitized provider refusal message during automatic continuation. Its `error` event keeps the HTTP status, and each frontend finishes the logical turn once even when continuation stops at a slice limit, cancellation, route change or refusal. Generic tool refusals remain on the tool-blocked path. An Egin/Home deadline with no final provider response remains `process_timeout`, with no inferred HTTP status.
+
 #### Event grammar
 
 The grammar is data in `src/amazonia/events.py` (`SCHEMA`, `OPTIONAL`, `RULES`); this table is `events.render_grammar()` and a test fails when it differs. `EventBus` records every violation in `bus.violations` and raises `GrammarError` inside `events.strict()`, which the tests switch on.

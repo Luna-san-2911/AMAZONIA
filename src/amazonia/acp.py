@@ -256,13 +256,13 @@ class AcpServer(RenderMixin, ApprovalsMixin):
         from . import auto_continue as ac
         from .autonomy import default_limits
         from .chat_engine import TurnOutcome
+        if bus.grammar.state != "sliced":
+            self.message(sess, f"AMAZONIA: {exc}. " + self._commands(default_limits(self.home.store, sess.id)))
+            return None
         limits = default_limits(self.home.store, sess.id)
         if limits is None:
             self.message(sess, f"AMAZONIA: {exc}. " + self._commands(None))
-            return None
-        ok, why = ac.allowed(self.home.store, self.model, limits)
-        if not ok:
-            self.message(sess, f"AMAZONIA: {exc}. {why}")
+            bus.emit("turn_finished", text="", stop="budget", warnings=[])
             return None
         reply, reason, _ = ac.continue_turn(sess.agent, limits, store=self.home.store, session=sess.id,
                                             model=self.model, bus=bus, should_stop=sess.cancel.is_set)
@@ -270,11 +270,13 @@ class AcpServer(RenderMixin, ApprovalsMixin):
             if reason == "pending_proposal":
                 outcome = TurnOutcome({"text": "", "turn_events": []})
                 outcome.proposals = sess.engine.new_proposals(started)
+                bus.emit("turn_finished", text="", stop="waiting_approval", warnings=[])
                 return outcome
             if reason != "cancelled":
                 self.message(sess, f"AMAZONIA: continuation stopped ({reason}). "
                              + ac.stop_text(reason, self.home.store, self.model, limits)
                              + " " + self._commands(limits))
+            bus.emit("turn_finished", text="", stop="blocked" if reason == "blocked" else "budget", warnings=[])
             return None
         outcome = TurnOutcome(reply)
         outcome.proposals = sess.engine.new_proposals(started)

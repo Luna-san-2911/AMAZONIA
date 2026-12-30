@@ -144,7 +144,8 @@ def run(turn, limits, *, bus=None, clock=time.time, should_stop=lambda: False, r
             used += 1
             _count(store, session, steps_per_slice)
             _emit(bus, "slice_ended", reason="blocked")
-            fields = {"message": f"{type(exc).__name__}: {str(exc)[:500]}"}
+            fields = {"message": str(exc)[:1000] if isinstance(exc, ProviderRefused)
+                      else f"{type(exc).__name__}: {str(exc)[:500]}"}
             if isinstance(exc, ProviderRefused):
                 fields["http_status"] = exc.http_status
             _emit(bus, "error", **fields)

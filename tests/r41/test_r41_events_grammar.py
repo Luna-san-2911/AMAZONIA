@@ -232,8 +232,10 @@ PROOFS = {
 
 
 def capture_bus(seen):
+    bus_type = ev.EventBus
+
     def make(session, sink):
-        return ev.EventBus(session, ev.MultiSink(seen.append, sink), strict=True)
+        return bus_type(session, ev.MultiSink(seen.append, sink), strict=True)
 
     return make
 
@@ -256,6 +258,32 @@ def test_terminal_chat_reports_a_complete_turn(home, binary, monkeypatch):
     assert seen[-1]["text"] == "chat finished"
 
 
+def test_terminal_chat_automatic_continuation_shares_one_bus_and_finishes_once(home, binary, monkeypatch):
+    from amazonia import chat, egin_runtime
+    from amazonia.autonomy import set_default
+    from r40.test_r40_wire_continue import FakeTerminal, ScriptedAgent, done, spent
+
+    seen = []
+    agent = ScriptedAgent(spent(), done("continued in chat"))
+    set_default(home.store, ContinuationLimits(2, 1), session=SESSION)
+    monkeypatch.setattr(egin_runtime, "EginSession", lambda *a, **k: agent)
+    monkeypatch.setattr(egin_runtime, "model_settings", lambda model: None)
+    monkeypatch.setattr(egin_runtime, "verified_binary", lambda store: None)
+    monkeypatch.setattr(chat, "create_tools", lambda *a, **k: [])
+    monkeypatch.setattr(chat, "_prepare_prompt", lambda *a: ("prompt", None, None))
+    monkeypatch.setattr(chat, "_banner", lambda *a, **k: None)
+    monkeypatch.setattr(chat, "_acknowledge_behavior", lambda *a: None)
+    monkeypatch.setattr(chat, "_display_turn", lambda *a: None)
+    monkeypatch.setattr(chat, "EventBus", capture_bus(seen))
+    prompts = iter(["long task", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda *a: next(prompts))
+    assert chat._chat_owned(home, model="ollama-local:fixture", session=SESSION,
+                            egin_session=SESSION, terminal=FakeTerminal()) == 0
+    assert ev.check_order(seen) == []
+    assert [event["type"] for event in seen].count("turn_finished") == 1
+    assert seen[-1]["text"] == "continued in chat"
+
+
 def test_headless_continuation_completes_the_original_turn(tmp_path, monkeypatch, capsys):
     from r40.test_r40_wire_continue import done, fake_turns, run_cli, spent
 
@@ -270,7 +298,7 @@ def test_headless_continuation_completes_the_original_turn(tmp_path, monkeypatch
 
 def test_acp_continuation_completes_the_original_turn(home, binary, monkeypatch):
     from amazonia import acp
-    from amazonia.auto_continue import set_default
+    from amazonia.autonomy import set_default
     from r40.test_r40_acp import Client
     from r40.test_r40_wire_continue import done, fake_turns, spent
 
@@ -287,3 +315,94 @@ def test_acp_continuation_completes_the_original_turn(home, binary, monkeypatch)
         client.close()
     assert ev.check_order(seen) == []
     assert seen[-1]["text"] == "ACP resumed"
+
+
+def test_headless_route_withdrawal_after_opening_a_slice_closes_once(tmp_path, monkeypatch, capsys):
+    from amazonia import auto_continue, egin_runtime
+    from r40.test_r40_wire_continue import run_cli, spent
+
+    monkeypatch.setattr(egin_runtime, "verified_binary", lambda store: None)
+    monkeypatch.setattr("amazonia.headless._will_continue", lambda *a: True)
+    monkeypatch.setattr(auto_continue, "allowed", lambda *a, **k: (False, "route withdrawn"))
+    seen = []
+    monkeypatch.setattr("amazonia.headless.EventBus", capture_bus(seen))
+    monkeypatch.setattr(egin_runtime.EginSession, "turn", lambda *a, **k: (_ for _ in ()).throw(spent()))
+    code, events, err = run_cli(tmp_path / "withdrawn", monkeypatch, capsys, "--continue", "2")
+    assert code == 3 and "route withdrawn" in err
+    assert ev.check_order(seen) == []
+    assert [row["type"] for row in seen].count("turn_finished") == 1
+    assert seen[-1]["stop"] == "budget"
+
+
+def test_headless_route_that_appears_after_finished_budget_does_not_reopen_turn(tmp_path, monkeypatch, capsys):
+    from amazonia import auto_continue, egin_runtime
+    from r40.test_r40_wire_continue import run_cli, spent
+
+    monkeypatch.setattr(egin_runtime, "verified_binary", lambda store: None)
+    monkeypatch.setattr("amazonia.headless._will_continue", lambda *a: False)
+    monkeypatch.setattr(auto_continue, "allowed", lambda *a, **k: (True, "now covered"))
+    seen = []
+    monkeypatch.setattr("amazonia.headless.EventBus", capture_bus(seen))
+    monkeypatch.setattr(egin_runtime.EginSession, "turn", lambda *a, **k: (_ for _ in ()).throw(spent()))
+    code, events, err = run_cli(tmp_path / "covered-late", monkeypatch, capsys, "--continue", "2")
+    assert code == 3 and ev.check_order(seen) == []
+    assert [row["type"] for row in seen].count("turn_finished") == 1
+
+
+def test_headless_continuation_provider_refusal_keeps_status_message_and_terminal_event(tmp_path, monkeypatch, capsys):
+    from amazonia import egin_runtime
+    from amazonia.provider_errors import ProviderRefused
+    from r40.test_r40_wire_continue import run_cli, spent
+
+    monkeypatch.setattr(egin_runtime, "verified_binary", lambda store: None)
+    message = "The model provider refused the call: HTTP 429, busy. Wait, then continue. Checkpoint preserved."
+    refused = ProviderRefused(message, http_status=429, reason="busy")
+    from r40.test_r40_wire_continue import fake_turns
+    fake_turns(monkeypatch, spent(), refused)
+    seen = []
+    monkeypatch.setattr("amazonia.headless.EventBus", capture_bus(seen))
+    code, events, err = run_cli(tmp_path / "provider-cont", monkeypatch, capsys, "--continue", "2")
+    assert code == 1 and message in err
+    error = next(row for row in events if row["type"] == "error")
+    assert error["http_status"] == 429 and error["message"] == message
+    assert [row["type"] for row in events].count("turn_finished") == 1
+    assert ev.check_order(events) == []
+
+
+def test_terminal_explicit_continue_uses_one_strict_logical_turn(home, binary, monkeypatch):
+    from amazonia import chat_commands
+    from amazonia.actions import Actions
+    from r40.test_r40_wire_continue import FakeTerminal, ScriptedAgent, done, spent
+
+    seen = []
+    monkeypatch.setattr(ev, "EventBus", capture_bus(seen))
+    terminal, actions = FakeTerminal(), Actions(home)
+    agent = ScriptedAgent(spent(), done("continued by command"))
+    with ev.strict():
+        assert chat_commands._command("/continue 2 1", home, SESSION, "egin", terminal, actions, agent)
+    assert ev.check_order(seen) == []
+    assert [event["type"] for event in seen].count("turn_finished") == 1
+    assert seen[-1]["text"] == "continued by command"
+
+
+def test_acp_exhausted_continuation_limit_closes_the_open_turn(home, binary, monkeypatch):
+    from amazonia import acp
+    from amazonia.autonomy import set_default
+    from r40.test_r40_acp import Client
+    from r40.test_r40_wire_continue import spent
+
+    seen = []
+    scripted, _ = scripted_engine(home, [])
+    set_default(home.store, ContinuationLimits(1, 1), all_sessions=True)
+    monkeypatch.setattr(acp, "EventBus", capture_bus(seen))
+    client = Client(home, lambda *args: scripted.agent)
+    scripted.agent.turn = lambda *a, **k: (_ for _ in ()).throw(spent())
+    try:
+        session = client.new_session()
+        result = client.prompt(session, "long task")
+        assert result["result"]["stopReason"] == "max_turn_requests"
+    finally:
+        client.close()
+    assert ev.check_order(seen) == []
+    assert [event["type"] for event in seen].count("turn_finished") == 1
+    assert seen[-1]["stop"] == "budget"

@@ -182,8 +182,10 @@ class ChatEngine:
         if isinstance(exc, TurnBudgetExhausted) and continues is not None and continues():
             bus.emit("slice_ended", reason="budget")
             return
+        from .provider_errors import ProviderRefused
         status = getattr(exc, "http_status", None)  # a ProviderRefused says which status the endpoint sent
-        bus.emit("error", message=f"{type(exc).__name__}: {str(exc)[:500]}",
+        message = str(exc)[:1000] if isinstance(exc, ProviderRefused) else f"{type(exc).__name__}: {str(exc)[:500]}"
+        bus.emit("error", message=message,
                  **({"http_status": status} if type(status) is int else {}))
         bus.emit("turn_finished", text="",
                  stop="budget" if isinstance(exc, TurnBudgetExhausted) else "blocked", warnings=[])

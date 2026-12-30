@@ -110,13 +110,15 @@ def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours
     """Continue a spent turn: a TurnOutcome when it finished, else the exit code to return."""
     from .auto_continue import allowed, continue_turn, stop_text
     from .chat_engine import TurnOutcome
+    if bus.grammar.state != "sliced":
+        limits = _limits(home, session, slices, hours)
+        note = allowed(home.store, model, limits)[1] if limits is not None else ""
+        print(f"AMAZONIA: {exc}" + (f". {note}" if note else ""), file=err)
+        return BUDGET
     limits = _limits(home, session, slices, hours)
     if limits is None:
         print(f"AMAZONIA: {exc}", file=err)
-        return BUDGET
-    ok, why = allowed(home.store, model, limits)
-    if not ok:
-        print(f"AMAZONIA: {exc}. {why}", file=err)
+        bus.emit("turn_finished", text="", stop="budget", warnings=[])
         return BUDGET
     reply, reason, _ = continue_turn(agent, limits, store=home.store, session=session, model=model, bus=bus)
     if reply is None:

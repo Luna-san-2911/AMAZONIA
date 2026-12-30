@@ -240,7 +240,7 @@ def test_run_exits_one_with_a_provider_error_event_and_message(run_cli, status):
     assert code == 1
     assert err.startswith("AMAZONIA: The model provider refused the call: HTTP %d" % status), err
     error = next(e for e in events if e["type"] == "error")
-    assert error["http_status"] == status and error["message"].startswith("ProviderRefused: The model provider")
+    assert error["http_status"] == status and error["message"] == err.strip().removeprefix("AMAZONIA: ")
     assert f"HTTP {status}" in error["message"] and "send your request again" in error["message"]
     assert check_order(events) == []
     assert [e["type"] for e in events][-2:] == ["error", "turn_finished"] and events[-1]["stop"] == "blocked"
@@ -382,21 +382,24 @@ def test_native_persistent_refusal_hits_home_deadline_without_inventing_status(t
              "--session", "native-persistent", "--model", MODEL, "hello"],
             env=native.env, capture_output=True, text=True, timeout=20, check=False)
         events = [json.loads(line) for line in completed.stdout.splitlines() if line.strip()]
-        state = native.store.get("egin_sessions", "native-persistent")
-        logs = native.store.get("egin_step_log", "native-persistent")
+        # Interactive names resolve to an internal Egin checkpoint ID; inspect that durable row.
+        checkpoint = native.store.get("interactive_sessions", "native-persistent")["egin_id"]
+        state = native.store.get("egin_sessions", checkpoint)
+        logs = native.store.get("egin_step_log", checkpoint)
         assert endpoint.requests >= 1
         assert completed.returncode == 1
+        assert state is not None, (completed.stderr, completed.stdout)
         assert state["status"] == "running" and not state["inflight"]
         assert state["last_recovery"]["reason"] == "process_timeout"
         assert all("http_status" not in event for event in events)
-        assert all("http_status" not in row for row in logs["steps"])
+        assert all(row.get("http_status") is None for row in logs["steps"])
         assert "process_timeout" in json.dumps([state, logs])
         assert check_order(events) == []
         assert events[-1]["type"] == "turn_finished" and events[-1]["stop"] == "blocked"
 
         endpoint.recovered = True
-        resumed, _, resume_err = native.run("resume-turn", "native-persistent", "--steps", "4",
-                                             "--seconds", "30", timeout=20)
+        resumed, _, resume_err = native.run("resume-turn", "native-persistent", "--state", str(native.state),
+                                            "--steps", "4", "--seconds", "30", timeout=20)
         assert resumed == 0, resume_err
         fresh, fresh_events, fresh_err = native.turn("native-persistent", "new question", timeout=20)
         assert fresh == 0, fresh_err

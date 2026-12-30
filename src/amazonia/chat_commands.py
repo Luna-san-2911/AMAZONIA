@@ -16,7 +16,7 @@ def active_limits(home, session):
     return PROCESS_LIMITS.get(session) or default_limits(home.store, session)
 
 
-def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps_per_slice=None):
+def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps_per_slice=None, bus=None):
     """Continue the exhausted turn slice by slice within `limits`; show one dim line per slice.
 
     Returns the reply (also displayed) or None with the reason and the terminal command printed.
@@ -24,20 +24,28 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
     from . import auto_continue
     from .chat_display import _display_turn
     from .continuation_view import STEPS_PER_SLICE
-    from .events import EventBus, TerminalSink
+    from .events import EventBus, MultiSink, TerminalSink, turn_warnings
     steps = steps_per_slice or STEPS_PER_SLICE
     model = getattr(agent, "selection", None) or getattr(home, "active_model", None)
     with terminal.activity("Continuing the turn") as progress:
-        bus = EventBus(session, TerminalSink(progress))
+        if bus is None:
+            bus = EventBus(session, TerminalSink(progress))
+            bus.emit("turn_started", text="Continue unfinished turn")
+            bus.emit("slice_ended", reason="budget")
+        else:
+            bus.sink = MultiSink(bus.sink, TerminalSink(progress))
         reply, reason, _ = auto_continue.continue_turn(
             agent, limits, store=home.store, session=session, model=model, bus=bus,
             steps_per_slice=steps,
             announce=lambda k, n: terminal.line(f"Continuing (slice {k} of {n})...", style="dim"))
     if reply is not None:
+        bus.emit("turn_finished", text=reply.get("text", ""), stop="end_turn", warnings=turn_warnings(reply))
         _display_turn(home, session, reply, None, actions, terminal)
         return reply
     note = auto_continue.stop_text(reason, home.store, model, limits, steps)
     terminal.line(f"Continuation stopped ({reason}). {note}".strip(), style="yellow")
+    stop = {"blocked": "blocked", "pending_proposal": "waiting_approval"}.get(reason, "budget")
+    bus.emit("turn_finished", text="", stop=stop, warnings=[])
     return None
 
 
