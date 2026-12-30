@@ -1,4 +1,4 @@
-"""F3.4 round 2: a code_task result says what the run actually changed.
+"""A code_task result reports the changes actually made by the worker.
 
 The logged failures: diff_stat was '' for new files, replies claimed fixes that were not
 made and requested tests were dropped without a word. Offline: real Git, scripted worker.

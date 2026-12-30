@@ -1,4 +1,4 @@
-"""R38 P1.5: a precondition that fails before the first effect ends as `failed`.
+"""A precondition that fails before the first effect ends as `failed`.
 
 Every case runs the real dispatcher unless a test says otherwise. A recording handler
 replaces the effect phase, so a `failed` receipt also proves the handler never ran. The

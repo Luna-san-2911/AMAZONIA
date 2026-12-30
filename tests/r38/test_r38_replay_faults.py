@@ -1,4 +1,4 @@
-"""R38 Stage A guards: redaction, transport faults, call budgets and the phase 1 binding.
+"""Guards for redaction, transport faults, call budgets and the binding inputs.
 
 These hold on main and must keep holding through every phase 1 task. They are plain
 tests (no xfail): a failure means a change broke an invariant, not that a task landed.
@@ -106,13 +106,12 @@ def test_same_failing_call_twice_reports_no_progress(rpc_call):
     assert rpc_call(caps, "read_public", {"filename": "description.txt"})[1]["code"] != "NO_PROGRESS"
 
 
-# The previous release's (R37) Home specs, computed on main 61a2ebf (src/ was identical at
-# r38/reliability until P3.2). tests/r38/fixtures/home_specs_r37.json is a frozen copy for P3.5.
+# The frozen Home specs are part of the stored checkpoint binding. The fixture lets migration tests recompute that digest.
 PREVIOUS_HOME_SPECS_SHA256 = "fc5ab395e2541a5ab1aa2e17e1d76a53a20a1094c8af7a56faf54737b020c1ab"
 from specs_digest import HOME_SPECS_SHA256
-# The R37 Home prompt (instructions.md alone), frozen in fixtures/home_prompt_r37.md for P3.5.
+# The frozen Home prompt (instructions.md alone), kept in fixtures/home_prompt_r37.md so migration can recompute its digest.
 PREVIOUS_HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
-# P3.3 (phase 3, binding-breaking by design) adds the reporting rules and the family profile;
+# The prompt includes the reporting rules and family profile;
 # this is the generic family's Home prompt ("ollama-local:fixture").
 HOME_INSTRUCTIONS_SHA256 = "4631eacfefc77329c7e206aea16e34e87d438b43d2cc80639cab10afe3335816"
 BINDING = ("The Egin binding digest covers the tool specs and instructions, so changing them strands "
@@ -121,11 +120,10 @@ BINDING = ("The Egin binding digest covers the tool specs and instructions, so c
 
 
 def test_home_binding_inputs_are_pinned(home):
-    """Phase 1 kept the binding inputs; phase 3 changes each of them once, deliberately.
+    """Frozen inputs reproduce stored checkpoint digests; current inputs stay pinned.
 
-    The specs changed in P3.2 and the Home instructions in P3.3. The frozen previous specs and
-    prompt must still digest to the R37 values (P3.5 recomputes old bindings from them), and
-    the new values are pinned so any further change is deliberate.
+    This catches unreviewed changes to tool specs or Home instructions, which would otherwise
+    invalidate checkpoints bound to the existing digests.
     """
     fixtures = Path(__file__).parent / "fixtures"
     previous = json.loads((fixtures / "home_specs_r37.json").read_text(encoding="utf-8"))

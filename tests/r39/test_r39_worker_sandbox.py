@@ -1,5 +1,4 @@
-"""F3.4 round 2, issue 3: the worker only experiments when it has run_experiment, and the
-Docker engine is probed (mocked here) instead of reported as "not probed"."""
+"""The worker requires run_experiment for experiments and reports the mocked Docker probe result."""
 import subprocess
 
 import pytest

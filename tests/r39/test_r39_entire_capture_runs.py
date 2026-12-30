@@ -95,7 +95,7 @@ def test_a_continued_run_does_not_capture_when_only_run_zero_finished(captured, 
 
 
 def test_an_old_format_capture_record_still_loads(captured, tmp_path):
-    """What the previous release wrote for run 0: a receipt keyed by the worktree ID, no run field."""
+    """What an earlier release wrote for run 0: a receipt keyed by the worktree ID, no run field."""
     store, work, repo, events, response = captured
     store.put("egin_sessions", WORK_ID, done("run zero"))
     store.put("entire_capture_receipts", WORK_ID,

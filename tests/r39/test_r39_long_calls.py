@@ -1,4 +1,4 @@
-"""R39 F3.4: capability calls that outlast Egin's MCP client, dropped sockets and piped output.
+"""Capability calls that outlast Egin's MCP client, dropped sockets and piped output.
 
 Egin (pinned revision) gives one bridge call 120 s in total; keep-alive bytes do not
 extend it. Here the limits are a second or less, so the same failures happen offline.

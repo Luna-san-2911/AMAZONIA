@@ -17,7 +17,7 @@ def simulated_certified_worker(store):
     from amazonia import evolution_worker as worker
     from amazonia.storage import write_json
     def run(argv, **kwargs):
-        # P5.7: the worker sees only its private directory, never the store.
+        # The worker sees only its private directory, never the store.
         work = Path(argv[argv.index("--work") + 1])
         lease = worker.claim(work)
         assert store.get("evolution_runs", lease["run_id"])["status"] == "executing"
@@ -30,7 +30,7 @@ def simulated_certified_worker(store):
 
 @pytest.fixture(autouse=True)
 def declared_isolation(monkeypatch):
-    # R38 P5.7: the operator declares the wrapper's write boundary.
+    # The operator declares the wrapper's write boundary.
     monkeypatch.setenv("AMAZONIA_EVOLUTION_ISOLATION", "accept_same_uid_risk")
 
 

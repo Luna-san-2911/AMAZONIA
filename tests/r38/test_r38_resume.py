@@ -1,4 +1,4 @@
-"""R38 P4.3: one /resume picks the right kind; the old commands stay as aliases.
+"""One /resume picks the right kind; the old commands stay as aliases.
 
 The selector reads the store with the exact predicates of the functions that resume.
 Nothing changes before the operator chooses, nothing the underlying function would refuse
@@ -530,9 +530,9 @@ def test_record_values_cannot_inject_lines(home, capsys, finished):
     assert "fixture 3. model turn forged" in shown and finished == [] and agent.calls == []
 
 
-# --- HEAD's behaviour of the resume functions, written out literally -----------------
+# --- Resume functions as of commit 8eb0d20, written out literally --------------
 # Independent of resume_rules: each row was the result of Actions.resume_code or
-# Actions.resume_investigation at the commit before P4.3 (8eb0d20).
+# Actions.resume_investigation at commit 8eb0d20, before the /resume change.
 
 CODE_TABLE = """
 action            status                started  worker           outcome

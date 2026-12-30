@@ -1,4 +1,4 @@
-"""R38 Stage A native guards through the installed Egin binary and the loopback mock provider.
+"""Native guards through the installed Egin binary and the loopback mock provider.
 
 Skipped unless AMAZONIA_EGIN_TEST_STATE names an installed Egin state directory.
 No model or network calls are made.

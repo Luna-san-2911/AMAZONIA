@@ -1,4 +1,4 @@
-"""F1.4: `propose` refuses registrations and self-changes the user did not ask for this turn.
+"""`propose` refuses registrations and self-changes the user did not ask for this turn.
 
 Real failures in the owner's chat:
 - "can you inspect my download directory" -> the model proposed register_project.
@@ -44,7 +44,7 @@ def test_gated_names_are_real_actions():
     from amazonia.action_names import ACTION_NAMES
     assert set(GATED_ACTIONS) == {"register_project", "register_remote_project",
                                   "prepare_learning_update", "learn_instinct",
-                                  "remember", "register_input"}  # F2.2
+                                  "remember", "register_input"}  # actions that need a user request this turn
     assert set(GATED_ACTIONS) <= set(ACTION_NAMES)
 
 

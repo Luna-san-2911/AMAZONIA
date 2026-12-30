@@ -1,8 +1,8 @@
-"""F3.4: a code_task continues in its own worktree, and inspect_local reads AMAZONIA worktrees.
+"""A code_task continues in its own worktree, and inspect_local reads AMAZONIA worktrees.
 
 Offline: a real Git repository and worktree, a scripted EginSession (no model, no network)
-and the R38 Home fixture. No tool spec changes, so the pinned specs digest still holds.
-R38 records come from fixtures/r38_worker_records.json (see generate_r38_worker_records.py).
+and the stored Home fixture. No tool spec changes, so the pinned specs digest still holds.
+Stored records come from fixtures/r38_worker_records.json (see generate_r38_worker_records.py).
 """
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ def test_continuation_refused_after_publish_mark(home, repo, scripted, mark):
 
 
 def test_continuation_refused_after_an_r38_style_publish(home, repo, scripted, tmp_path):
-    # R38 left no mark: it committed in the worktree and pushed with an upstream.
+    # The earlier run committed in the worktree and pushed with an upstream without recording it.
     root = Path(run(home, "Alpha first step")["worktree"]["path"])
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", str(origin))
@@ -249,7 +249,7 @@ def test_open_proposal_blocks_continuation_and_its_resume_never_replays(home, re
     saved = execute(home, p2)
     assert saved["status"] == "failed" and p1["id"] in saved["error"] and "Finish it in the terminal" in saved["error"]
     assert objectives(scripted) == ["Alpha first step"]
-    # Even if another run now owns the worktree, resuming P1 never runs objective A again.
+    # Even if another run now owns the worktree, resuming the pending proposal never reruns objective A.
     run(home, "Beta builds on alpha", _proposal=p2["id"])
     assert code_checkpoint(home.store, home.store.get("proposals", p1["id"])) is None
     with pytest.raises(Blocked, match="No safe coding checkpoint"):
@@ -258,7 +258,7 @@ def test_open_proposal_blocks_continuation_and_its_resume_never_replays(home, re
 
 
 def legacy(home, repo, name):
-    """An R38 record set rebound to this repository, with a real worktree at its recorded path."""
+    """A stored record set rebound to this repository, with a real worktree at its recorded path."""
     base = git(repo, "rev-parse", "HEAD")
     state = str(home.store.root)
 
@@ -284,7 +284,7 @@ def test_r38_completed_record_continues(home, repo, scripted):
     assert R38["source"] == "v0.1.0a1-r38"
     work, old = legacy(home, repo, "completed")
     (Path(work["path"]) / "alpha.txt").write_text("Alpha first step\n")
-    again = run(home, "Alpha first step")  # identical contract: the R38 result, unchanged
+    again = run(home, "Alpha first step")  # identical contract: the stored result, unchanged
     assert again == old["result"] and not scripted[0]
     run(home, "Beta builds on alpha", _proposal="p-b")
     record = home.store.get("worker_runs", work["id"])
@@ -399,7 +399,7 @@ def test_specs_digest_is_unchanged(home):
 
 
 def test_continued_run_refuses_tests_an_earlier_run_wrote(home, repo, scripted, monkeypatch):
-    # The reviewer's probe: run 0 writes tests/test_x.py; run 1 with approved tests must not
+    # Run 0 writes tests/test_x.py; run 1 with approved tests must not
     # report checks_passed on a test the model wrote.
     monkeypatch.setattr(worker, "test_runtime_available", lambda store: True)
     ran = []
@@ -511,7 +511,7 @@ def test_without_a_proposal_the_r38_refusal_stays(home, repo, scripted):
     assert objectives(scripted) == ["Alpha first step"]
 
 
-# --- Round 4: backstop refusals end `failed`; labels never lock on a refusal ---------------
+# --- Backstop refusals end `failed`; labels never lock on a refusal ---------------
 
 def _backstop_only(monkeypatch):
     """Skip the preflight continuation checks, so run_worker's own backstop decides."""
@@ -567,7 +567,7 @@ def test_each_backstop_refusal_ends_failed(home, repo, scripted, monkeypatch, bi
 
 
 def test_hand_edited_test_refuses_b_then_c_runs_after_revert(home, repo, scripted, monkeypatch, binary):
-    # The reviewer's probe: preflight's stored list misses a later hand edit; the backstop
+    # Preflight's stored list misses a later hand edit; the backstop
     # refuses B cleanly, so B does not lock the label, and C runs once the edit is reverted.
     _model(monkeypatch)
     _passing_tests(monkeypatch)

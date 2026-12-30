@@ -1,4 +1,4 @@
-"""R40 W3-2: `amazonia acp --env-file` loads only credential names from a private file."""
+"""`amazonia acp --env-file` loads only credential names from a private file."""
 from __future__ import annotations
 
 import os

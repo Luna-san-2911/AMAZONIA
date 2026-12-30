@@ -1,4 +1,4 @@
-"""R40 P3: tier-1 clearing of old tool output, the ledger in the capsule, tier-3 last resort.
+"""Tiered context compaction clears old tool output, keeps the ledger in the capsule and uses a final fallback.
 
 Synthetic checkpoints only; no model or Egin process. Message shapes follow tests/r38.
 """
@@ -142,7 +142,7 @@ def test_capsule_carries_the_ledger_before_the_observations(tmp_path):
     assert len(canonical(ledger)) <= MAX_BYTES
 
 
-TIER3_BUDGET = 2_500  # 8 parallel huge results: R40-before-this-fix raised Blocked below 2_800 bytes
+TIER3_BUDGET = 2_500  # 8 parallel huge results: code before the budget fix raised Blocked below 2_800 bytes
 
 
 def tier3_state():
@@ -277,7 +277,7 @@ def test_a_checkpoint_compacted_by_r39_without_a_ledger_compacts_again(tmp_path)
 
 
 def test_clearing_changes_messages_only_not_the_binding(tmp_path, home):
-    """No spec, instruction or Egin setting is touched: the Home specs digest is the R38 pin."""
+    """No spec, instruction or Egin setting is touched: the Home specs digest remains pinned."""
     assert digest(Capabilities(create_tools(home, Actions(home), "binding")).specs) == HOME_SPECS_SHA256
     state = grow(new_state(), 20_000, .75)
     payload = prepare_step(Store(tmp_path), "fixture", state, (32768, 20_000), "fixture")

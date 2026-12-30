@@ -1,4 +1,4 @@
-"""R40 P4: the continuation policy and loop, and the terminal-only default limits."""
+"""The continuation policy and loop enforce terminal-only default limits."""
 import json
 import re
 import sys

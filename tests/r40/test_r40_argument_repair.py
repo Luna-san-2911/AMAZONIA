@@ -1,4 +1,4 @@
-"""R40 W3-3: deterministic repair of tool-argument shapes before validation, and curated errors."""
+"""Tool-argument shapes are repaired before validation, with curated errors for invalid inputs."""
 import json
 from typing import Literal, Optional
 

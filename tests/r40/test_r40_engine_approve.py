@@ -1,4 +1,4 @@
-"""R40 P1: ChatEngine.approve refusals and events, turn_finished warnings, first-step compaction."""
+"""ChatEngine.approve refusals and events, turn_finished warnings, and first-step compaction."""
 from __future__ import annotations
 
 import json

@@ -1,4 +1,4 @@
-"""R40 wave 3: automatic continuation wired into chat, `amazonia run`, ACP and inspect_status."""
+"""Automatic continuation is wired into chat, `amazonia run`, ACP and inspect_status."""
 from __future__ import annotations
 
 import io
@@ -424,5 +424,5 @@ def test_inspect_status_overview_reports_the_continuation_and_the_ledger(home, b
     monkeypatch.setattr(home, "active_model", PAID, raising=False)
     shown = overview(home, SESSION)["continuation"]
     assert shown["allowed"] is False and "--max-steps 120" in shown["reason"]
-    assert "autonomy" in overview(home, SESSION)  # the R39 mode report is unchanged
+    assert "autonomy" in overview(home, SESSION)  # the mode report is unchanged
 

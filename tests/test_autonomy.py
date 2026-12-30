@@ -1,4 +1,4 @@
-"""R37: terminal-granted workspace autonomy, stall detection and prompt migration."""
+"""Terminal-granted workspace autonomy, stall detection and prompt migration."""
 import hashlib
 from copy import deepcopy
 
@@ -87,7 +87,7 @@ def test_supervised_worker_keeps_spending_rounds_on_repeated_failure(tmp_path, m
 
 @pytest.mark.parametrize("outcome", ["settled", "paused", "inflight"])
 def test_r36_home_chat_migrates_to_the_current_prompt(outcome):
-    """R36 chats written by 746ccda code (tests/fixtures/r38_p35_generate.py); never in flight."""
+    """Chats written by the 746ccda code (tests/fixtures/r38_p35_generate.py); never in flight."""
     import json
     from pathlib import Path
     fixture = json.loads((Path(__file__).parent / "fixtures" / "r38-p35-r36-home.json").read_text(encoding="utf-8"))
