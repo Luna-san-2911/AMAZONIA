@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...action_defs.shared_prepare import policy_registered
 from ...action_defs.shared_preflight import active_policy
 
@@ -27,6 +27,7 @@ ACTION = ActionDef(
     name="start_evolution",
     effect_class="cost",
     never_auto=None,
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=active_policy("Evolution policy is disabled or paused"),
     dispatch=dispatch,

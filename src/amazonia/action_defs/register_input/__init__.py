@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...action_defs.definition import ActionDef, Params
+from ...request_words import asks_to_register
 from ...action_defs.shared_preflight import host_known
 
 
@@ -30,6 +31,7 @@ ACTION = ActionDef(
     name="register_input",
     effect_class="project-setup",
     never_auto=("registers research input data on a Remote"),
+    requested_by=asks_to_register,
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,

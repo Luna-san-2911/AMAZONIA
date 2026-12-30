@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...effects import require
 
 
@@ -41,6 +41,7 @@ ACTION = ActionDef(
     name="record_method",
     effect_class="self-change",
     never_auto=None,
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

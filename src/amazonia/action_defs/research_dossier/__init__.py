@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...effects import require
 
 
@@ -34,6 +34,7 @@ ACTION = ActionDef(
         "writes a vault note and project record from fetched abstracts, which later turns read; "
         "its scope and question are stored unchecked"
     ),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

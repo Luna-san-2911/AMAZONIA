@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always
+from ...request_words import asks_to_register
 from ...action_defs.shared_preflight import directory
 from ...effects import require
 from ...storage import PreconditionFailed, ident
@@ -31,6 +32,9 @@ ACTION = ActionDef(
     name="register_project",
     effect_class="project-setup",
     never_auto=None,
+    grant_condition=Always("the user's own message must ask for the registration"),
+    requested_by=asks_to_register,
+    plan_evidence=True,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

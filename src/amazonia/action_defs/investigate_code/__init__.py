@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...grant_conditions import free_model_route
 from ...action_defs.shared_prepare import selected_model
 from ...action_defs.shared_dispatch import investigate
 from ...action_defs.shared_preflight import batch_unchanged
@@ -41,6 +42,9 @@ ACTION = ActionDef(
     name="investigate_code",
     effect_class="local-write",
     never_auto=None,
+    grant_condition=free_model_route,
+    requested_by=ANY_TURN,
+    plan_evidence=True,
     contract=CONTRACT,
     preflight=batch_unchanged,
     dispatch=investigate,

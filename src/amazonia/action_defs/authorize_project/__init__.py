@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...action_defs.shared_preflight import refuse
 from ...effects import require
 from ...storage import PreconditionFailed
@@ -54,6 +54,7 @@ ACTION = ActionDef(
     name="authorize_project",
     effect_class="cluster",
     never_auto=None,
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

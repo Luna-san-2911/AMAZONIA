@@ -1,6 +1,7 @@
 """Execution-time security conditions for auto-running under a class grant.
 
-Each check fails closed: any doubt, missing value or error means "ask the owner".
+Each folder names its check in `grant_condition` (action_defs/definition.py). Each check fails
+closed: any doubt, missing value or error means "ask the owner".
 - visual_review: only a stored loopback Ollama model; NaviGator would send the image away.
 - code_task, investigate_code: every model route the run could use is free and local
   (the covered_routes.free_route rule: loopback Ollama, no cloud tag) or the NaviGator BYOK route,
@@ -198,16 +199,12 @@ def public_egress(home, store, parameters) -> bool:
         return False
 
 
-CONDITIONS = {
-    "search_literature": public_egress,
-    "search_repositories": public_egress,
-    "code_task": code_task_route_and_sandbox,
-    "investigate_code": free_model_route,
-    "test_worktree": offline_test_sandbox,
-    "visual_review": loopback_model_route,  # The artifact stays on this machine.
-}
-
-
 def holds(home, store, action, parameters) -> bool:
-    check = CONDITIONS.get(action)
-    return True if check is None else bool(check(home, store, parameters))
+    """Whether a class grant may run this action now; an undeclared condition asks the owner."""
+    from .action_defs.definition import Always
+    from .action_registry import registry
+    known = registry().actions.get(action)
+    rule = known.grant_condition if known else None
+    if rule is None:
+        return False
+    return isinstance(rule, Always) or bool(rule(home, store, parameters))

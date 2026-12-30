@@ -46,7 +46,7 @@ from .storage import Blocked, ident
 from .verification import describe_ssh_verification, verify_ssh
 
 KINDS = {"ssh": "SSH check", "turn": "model turn", "code": "coding task", "investigation": "investigation",
-         "code_task": "coding task", "investigate_code": "investigation", "investigate_dossier": "investigation"}
+         "code_task": "coding task", **dict.fromkeys(rules.INVESTIGATIONS, "investigation")}
 ORDER = ("ssh", "turn", "code", "investigation")  # precedence; see the module docstring
 DIRECT = frozenset({"ssh", "turn"})  # run without a confirmation when they are the only candidate
 SHOWN = 10  # reconciliation rows listed before "and N more"

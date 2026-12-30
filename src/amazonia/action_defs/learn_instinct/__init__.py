@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...action_defs.definition import ActionDef, Params
+from ...request_words import asks_to_learn
 from ...action_defs.shared_preflight import unchanged
 
 
@@ -41,6 +42,7 @@ ACTION = ActionDef(
     name="learn_instinct",
     effect_class="self-change",
     never_auto=None,
+    requested_by=asks_to_learn,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

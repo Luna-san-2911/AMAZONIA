@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
 from ...action_defs.shared_preflight import review_worktree
 
 
@@ -19,6 +19,8 @@ ACTION = ActionDef(
     name="preview_worktree",
     effect_class="read",
     never_auto=None,
+    grant_condition=Always("reads the diff of a recorded worktree"),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=review_worktree,
     dispatch=dispatch,

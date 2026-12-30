@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from .budgets import coding_budget
+from .resume_rules import INVESTIGATIONS
 from .storage import Blocked, digest, ident
 from .workspace_paths import verify_path_list
 
@@ -93,7 +94,7 @@ def cancelled(store, batch):
 
 def cancel(store, session, proposal):
     row = store.get("proposals", ident(proposal), {})
-    if (row.get("session") != ident(session) or row.get("action") not in {"investigate_code", "investigate_dossier"}
+    if (row.get("session") != ident(session) or row.get("action") not in INVESTIGATIONS
             or row.get("status") not in {"executing", "completed", "needs_reconciliation"}
             or row.get("fingerprint") != digest({k: row[k] for k in ("action", "parameters", "session")})):
         raise Blocked("Select an approved investigation in this conversation")

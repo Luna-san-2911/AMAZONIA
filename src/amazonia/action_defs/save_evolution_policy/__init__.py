@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, field_names
+from ...action_defs.definition import ActionDef, Params, field_names, ANY_TURN
 from ...effects import require
 from ...storage import PreconditionFailed
 
@@ -41,6 +41,7 @@ ACTION = ActionDef(
     name="save_evolution_policy",
     effect_class="cost",
     never_auto=None,
+    requested_by=ANY_TURN,
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,
