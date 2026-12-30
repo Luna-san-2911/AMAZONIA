@@ -1,7 +1,7 @@
 """Find the parameter names an action reads without declaring them.
 
-`undeclared_reads` scans an action's preflight, dispatch, prepare and summary handlers with
-`ast` and returns the keys they read that `ActionDef.params` does not declare.
+`undeclared_reads` scans an action's preflight, dispatch, prepare, summary and project memory
+handlers with `ast` and returns the keys they read that `ActionDef.params` does not declare.
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ def undeclared_reads(action: ActionDef) -> dict[str, set[str]]:
     memory = action.memory if isinstance(action.memory, Memory) else None
     handlers = (("preflight", action.preflight, 2), ("dispatch", action.dispatch, 3),
                 ("prepare", action.prepare, 2), ("summary", action.summary, 0),
-                ("memory scope", memory and memory.scope, 1), ("memory proof", memory and memory.proof, 0))
+                ("memory scope", memory and memory.scope, 1), ("memory proof", memory and memory.proof, 0),
+                ("memory failure check", memory and memory.confirmed_failure, 1))
     for role, function, parameter_position in handlers:
         if function is None:
             continue

@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from .action_defs.definition import MEMORY_OUTCOMES, Memory
+from .action_defs.definition import MEMORY_KINDS, MEMORY_OUTCOMES, MEMORY_PROVEN, Memory
 from .storage import Blocked, Store, atomic_bytes, checksum, contained, digest, ident, read_json
 
 from .project_context import (_projects, _mentioned_projects, BRIEF_CHARS, REMOTE_BRIEF_CHARS, SESSION_BRIEF_CHARS, brief,
@@ -22,8 +22,7 @@ HISTORY_LIMIT = 128
 INCIDENT_LIMIT = 24
 LESSON_LIMIT = 8
 # All event strings originate in AMAZONIA, never arbitrary tool output.
-KINDS = {"project", "decision", "research", "code", "test", "campaign",
-         "remote_observation"}
+KINDS = MEMORY_KINDS | {"remote_observation"}
 OUTCOMES = MEMORY_OUTCOMES
 
 
@@ -265,7 +264,9 @@ def track_action(home, proposal: dict) -> dict | None:
     reference = ""
     if memory.proof is not None:
         outcome, reference = memory.proof(params, result)
-    verified = bool(reference)
+    verified = outcome in MEMORY_PROVEN and bool(reference)
+    if not verified:
+        outcome, reference = "unconfirmed" if outcome in MEMORY_PROVEN else outcome, ""
     if verified and "verification" in stored and stored["verification"].get("status") != "verified":
         outcome, verified, reference = "unconfirmed", False, ""
     return observe(home.vault, project, "proposal:" + stored["id"], kind, scope,

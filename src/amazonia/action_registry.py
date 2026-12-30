@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .action_defs.definition import (CLASSES, FLOOR, MEMORY_KINDS, MEMORY_OUTCOMES, PACKAGE, Always, ActionDef,
-                                     ActionDefinitionError, Memory, Params, Untracked, folder_names)
+from .action_defs.definition import (CLASSES, FLOOR, MEMORY_KINDS, MEMORY_OUTCOMES, MEMORY_PROVEN, PACKAGE, Always,
+                                     ActionDef, ActionDefinitionError, Memory, Params, Untracked, folder_names)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "ACTIONS.md"
 STALE = "run python -m amazonia.action_registry --write-docs"
@@ -235,6 +235,9 @@ def _validate_memory(folder: str, action: ActionDef) -> None:
             raise _invalid(folder, f"memory.event {memory.event!r} is not a known kind and outcome",
                            "use a kind of " + ", ".join(sorted(MEMORY_KINDS)) + " and an outcome of " +
                            ", ".join(sorted(MEMORY_OUTCOMES)))
+        if outcome in MEMORY_PROVEN and memory.proof is None:
+            raise _invalid(folder, f"memory.event claims {outcome!r} without a proof",
+                           "set proof to a function (p, result) -> (outcome, evidence reference)")
     if memory.failure_kind not in MEMORY_KINDS:
         raise _invalid(folder, f"memory.failure_kind {memory.failure_kind!r} is not a known kind",
                        "use a kind of " + ", ".join(sorted(MEMORY_KINDS)))

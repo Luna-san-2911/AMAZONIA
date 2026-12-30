@@ -244,6 +244,9 @@ MEMORY_BAD = {
     "event_unknown_outcome": (_memory_folder("event_unknown_outcome",
                                              'Memory(scope=lambda store, p: None, event=("project", "done"))'),
                               "not a known kind and outcome", "registered, saved"),
+    "event_accepted_without_proof": (_memory_folder("event_accepted_without_proof",
+                                                    'Memory(scope=lambda store, p: None, event=("campaign", "accepted"))'),
+                                     "memory.event claims 'accepted' without a proof", "evidence reference"),
     "scope_not_callable": (_memory_folder("scope_not_callable", 'Memory(scope="x")'),
                            "memory.scope is not callable", "(store, p)"),
     "proof_not_callable": (_memory_folder("proof_not_callable",
@@ -301,6 +304,25 @@ def test_a_project_action_without_a_memory_rule_is_refused(tmp_path, monkeypatch
     assert "action_defs/literature_search_plan/__init__.py" in message
     assert "it names a project but does not say how project memory records it" in message
     assert "memory=Memory(scope=...) or memory=Untracked(reason)" in message
+
+
+@pytest.mark.parametrize("claimed, recorded", [
+    (("verified", ""), "unconfirmed"),
+    (("accepted", ""), "unconfirmed"),
+    (("failed", "test:wk1"), "failed"),
+    (("completed", "test:wk1"), "completed"),
+])
+def test_a_proof_verifies_only_with_a_proven_outcome_and_a_reference(tmp_path, monkeypatch, claimed, recorded):
+    from amazonia import project_memory
+    from amazonia.action_defs.definition import Memory
+
+    home = _home(tmp_path)
+    rule = Memory(scope=lambda store, p: (PROJECT, "worktree:wk1"), event=("test", "completed"),
+                  proof=lambda p, result: claimed)
+    monkeypatch.setattr(project_memory, "_memory", lambda action: rule)
+    track_action(home, _receipt(home, "p1", "test_worktree", {"key": "wk1"}, {}))
+    event = _last_event(home)
+    assert (event["outcome"], event["independently_verified"], event["evidence"]) == (recorded, False, "")
 
 
 def test_project_memory_names_no_action(tmp_path):
