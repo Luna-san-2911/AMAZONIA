@@ -12,6 +12,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from . import context_window
 from .step_log import (COUNTERS, NAMESPACE, clean_code, clean_reason, clean_status, clean_tool, native_context,
                        safe_name, tool_activity)
 from .session_registry import archived_checkpoint
@@ -19,8 +20,6 @@ from .storage import Blocked, Store, ident
 
 TOKENS = ("prompt_tokens", "cached_tokens", "completion_tokens", "reasoning_tokens")
 NATIVE = ("elided", "summarised", "model_timeouts", "model_stalls")
-CONTEXT = ("compacted", "messages_before", "messages_after", "bytes_before", "bytes_after", "omitted_observations",
-           "reasoning_stripped", "reasoning_bytes_removed", "bytes_stripped", "exchanges_dropped", "tier1_clears")
 RECONSTRUCTED = "reconstructed from checkpoint: Egin model-call and tool times only, no step wall times"
 OUTAGE = ("during a 429 or 5xx outage Egin keeps retrying for up to 600 s: a step whose deadline is shorter "
           "ends as process_timeout with no status, otherwise as native_error with the final status")
@@ -90,7 +89,7 @@ def _logged_row(step, known):
             **{label: _number(usage.get(label)) for label in COUNTERS.values()},
             "tools": _list(step.get("tools"), lambda name: clean_tool(name, known)), "tool_results": _number(step.get("tool_results")) or 0,
             "error_codes": _list(step.get("error_codes"), clean_code),
-            "context": {k: context[k] for k in CONTEXT if _number(context.get(k)) is not None
+            "context": {k: context[k] for k in context_window.OBSERVED if _number(context.get(k)) is not None
                         or isinstance(context.get(k), bool)} or None,
             "native_context": {k: _number(native.get(k)) or 0 for k in NATIVE},
             "http_status": _number(step.get("http_status")),

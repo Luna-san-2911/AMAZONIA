@@ -11,6 +11,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from .action_effects import NEVER_AUTO, effect_class, is_floor
+from .context_window import compaction_count
 from .events import EventBus, Observer, turn_warnings
 from .storage import Blocked
 from .tool_errors import ToolError
@@ -148,6 +149,7 @@ class ChatEngine:
         bus.emit("turn_started", text=user)
         try:
             prompt, memory_receipt, learning_receipt = self.prepare(self.home, self.agent, self.session, user)
+            self._seed_compactions(bus)
             observer = Observer(bus)
             if steering_id is None:
                 reply = self.agent.turn(prompt, progress=observer)
@@ -168,13 +170,23 @@ class ChatEngine:
                  warnings=turn_warnings(reply))
         return outcome
 
+    def _seed_compactions(self, bus):
+        session = getattr(self.agent, "session", self.session)
+        project = getattr(self.agent, "context_project", "")
+        legacy_focus = getattr(self.agent, "legacy_focus", "")
+        bus.grammar.announced = compaction_count(self.home.store, session, project, legacy_focus)
+
     @staticmethod
     def _failed(bus, exc, continues=None):
         from .egin_runtime import TurnBudgetExhausted
         if isinstance(exc, TurnBudgetExhausted) and continues is not None and continues():
             bus.emit("slice_ended", reason="budget")
             return
-        bus.emit("error", message=f"{type(exc).__name__}: {str(exc)[:500]}")
+        from .provider_errors import ProviderRefused
+        status = getattr(exc, "http_status", None)  # a ProviderRefused says which status the endpoint sent
+        message = str(exc)[:1000] if isinstance(exc, ProviderRefused) else f"{type(exc).__name__}: {str(exc)[:500]}"
+        bus.emit("error", message=message,
+                 **({"http_status": status} if type(status) is int else {}))
         bus.emit("turn_finished", text="",
                  stop="budget" if isinstance(exc, TurnBudgetExhausted) else "blocked", warnings=[])
 
@@ -228,6 +240,8 @@ class ChatEngine:
         agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
         agent.context_project = project or agent.legacy_focus
         agent.user_request = follow_up
+        if isinstance(progress, Observer):
+            self._seed_compactions(progress.bus)
         # The approved action ran before this turn: its receipt is the turn's first execution
         # outcome, so a reply after a failed action is flagged like one after a failed run.
         from .task_runtime import execution_failed

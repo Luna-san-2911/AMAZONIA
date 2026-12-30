@@ -8,6 +8,10 @@ from .storage import Blocked, canonical, digest, ident
 
 _DEFAULT = 32768
 _FIELDS = ("user_inputs", "capsule_digest", "messages", "anchors", "observations", "archives", "context_usage")
+# The fields `prepare_step(observe=...)` hands to the step log. `amazonia trace` shows exactly these.
+OBSERVED = ("compacted", "messages_before", "messages_after", "bytes_before", "bytes_after",
+            "omitted_observations", "reasoning_stripped", "reasoning_bytes_removed", "bytes_stripped",
+            "exchanges_dropped", "tier1_clears")
 RATE_FLOOR = 1.75
 RATE_CAP = 4.0
 RATE_MARGIN = 0.9  # bytes per prompt token measured on this checkpoint, clamped; a raised ceiling budgets 1.75 (limits)
@@ -71,16 +75,27 @@ def scaled_budget(state, budget):
     return (new_budget, round(rate, 2))
 
 
+def _scope_key(session, state, project):
+    return digest([session, state["id"], state["binding"], project])
+
+
+def compaction_count(store, session, project, legacy_focus=""):
+    """Read the count for the context a turn will open, including saved project scopes."""
+    state = store.get("egin_sessions", session, {})
+    if state and state.get("context_project", legacy_focus) != project:
+        state = store.get("context_scopes", _scope_key(session, state, project), {})
+    count = (state.get("context_usage") or {}).get("compactions")
+    return count if type(count) is int else 0
+
+
 def switch_scope(store, session, state, project):
     if project:
         ident(project)
     old = state.get("context_project", "")
     if old != project:
-        def key(scope):
-            return digest([session, state["id"], state["binding"], scope])
         if state["messages"]:
-            store.put("context_scopes", key(old), {k: state[k] for k in _FIELDS if k in state})
-        saved = store.get("context_scopes", key(project), {})
+            store.put("context_scopes", _scope_key(session, state, old), {k: state[k] for k in _FIELDS if k in state})
+        saved = store.get("context_scopes", _scope_key(session, state, project), {})
         for name in _FIELDS:
             state.pop(name, None)
         state.update(saved)
@@ -130,10 +145,11 @@ def prepare_step(store, session, state, window, instructions, observe=None):
     state["messages"] = messages
     size = len(canonical(messages)) + overhead
     if observe is not None:
-        observe.update(compacted=compacted, messages_before=before, messages_after=len(messages),
-                       bytes_before=used, bytes_after=size - overhead, omitted_observations=dropped,
-                       reasoning_stripped=stripped, reasoning_bytes_removed=thought,
-                       bytes_stripped=used - plain, exchanges_dropped=removed, tier1_clears=cleared)
+        seen = dict(compacted=compacted, messages_before=before, messages_after=len(messages),
+                    bytes_before=used, bytes_after=size - overhead, omitted_observations=dropped,
+                    reasoning_stripped=stripped, reasoning_bytes_removed=thought,
+                    bytes_stripped=used - plain, exchanges_dropped=removed, tier1_clears=cleared)
+        observe.update({name: seen[name] for name in OBSERVED})
     state["context_usage"] = {"limit_tokens": limit, "input_budget_bytes": budget, "bytes": size,
                               "utilization_pct": round(size * 100 / budget, 1),
                               "compactions": previous.get("compactions", 0) + int(compacted),
