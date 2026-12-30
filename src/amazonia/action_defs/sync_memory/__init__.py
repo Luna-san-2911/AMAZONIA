@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
 from ...action_defs.shared_preflight import host_known
 
 
@@ -17,6 +17,8 @@ ACTION = ActionDef(
     name="sync_memory",
     effect_class="remote-maintenance",
     never_auto=None,
+    grant_condition=Always("imports only the named projects from a registered Remote"),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
 from ...action_defs.shared_preflight import host_known
 
 
@@ -18,6 +18,8 @@ ACTION = ActionDef(
     name="pause_campaign",
     effect_class="pause",
     never_auto=None,
+    grant_condition=Always("stops new work and starts nothing"),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,

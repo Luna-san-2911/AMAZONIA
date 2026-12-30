@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
 from ...effects import require
 
 
@@ -36,6 +36,9 @@ ACTION = ActionDef(
     name="inspect_local",
     effect_class="read",
     never_auto=None,
+    grant_condition=Always("a bounded read under registered roots; credentials are refused"),
+    cap_exempt="local, bounded file reads only",
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

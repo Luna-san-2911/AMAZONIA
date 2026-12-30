@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
 from ...storage import PreconditionFailed
 
 
@@ -26,6 +26,8 @@ ACTION = ActionDef(
     name="set_visualization",
     effect_class="local-write",
     never_auto=None,
+    grant_condition=Always("changes only the known plot preferences on Home"),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

@@ -10,6 +10,7 @@ from time import time
 from types import SimpleNamespace
 from uuid import uuid4
 
+from .resume_rules import INVESTIGATIONS
 from .session_registry import inbox_lock, list_sessions, predecessor_proposals, refuse_unfinished
 from .supervision import campaigns, outcomes, session_metrics
 from .storage import Blocked, digest, ident
@@ -24,7 +25,7 @@ def _workspace(batches, proposals):
     """Match exact approved plans, including queued steps absent from the live record."""
     plans = {}
     for proposal in proposals:
-        if proposal["action"] in {"investigate_code", "investigate_dossier"} and proposal.get("started_at"):
+        if proposal["action"] in INVESTIGATIONS and proposal.get("started_at"):
             plans.setdefault(digest(proposal["parameters"]), proposal)
     views = []
     for batch in batches:

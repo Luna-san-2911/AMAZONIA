@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...grant_conditions import loopback_model_route
 from ...action_defs.shared_prepare import selected_model
 
 
@@ -31,6 +32,8 @@ ACTION = ActionDef(
     name="visual_review",
     effect_class="read",
     never_auto=None,
+    grant_condition=loopback_model_route,
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,

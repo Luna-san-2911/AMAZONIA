@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...tool_errors import ArgumentError
 from ...storage import PreconditionFailed, ident
 
@@ -39,6 +39,7 @@ ACTION = ActionDef(
     name="authorize_entire_capture",
     effect_class="publish-credentials",
     never_auto=None,
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,

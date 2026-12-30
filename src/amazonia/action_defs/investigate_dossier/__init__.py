@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...action_defs.shared_prepare import selected_model
 from ...action_defs.shared_dispatch import investigate
 from ...action_defs.shared_preflight import batch_unchanged
@@ -39,6 +39,7 @@ ACTION = ActionDef(
     name="investigate_dossier",
     effect_class="egress-query",
     never_auto=("starts a model worker on the dossier (route may be paid or cloud) and records its findings"),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=batch_unchanged,
     dispatch=investigate,

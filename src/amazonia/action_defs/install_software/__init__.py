@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...effects import require
 
 
@@ -31,6 +31,7 @@ ACTION = ActionDef(
     name="install_software",
     effect_class="local-exec",
     never_auto=None,
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

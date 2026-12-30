@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, ANY_TURN
+from ...grant_conditions import code_task_route_and_sandbox
 from ...action_defs.shared_prepare import with_selected_model
 from ...action_defs.shared_preflight import directory
 from ...effects import require
@@ -281,6 +282,9 @@ ACTION = ActionDef(
     name="code_task",
     effect_class="local-write",
     never_auto=None,
+    grant_condition=code_task_route_and_sandbox,
+    requested_by=ANY_TURN,
+    plan_evidence=True,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

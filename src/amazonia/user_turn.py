@@ -1,7 +1,7 @@
 """Track requests, approvals, auto-run limits and egress taint for each user turn.
 
-`propose` refuses register_project, register_remote_project, prepare_learning_update,
-learn_instinct and remember and register_input unless the current user turn asks for them. When a turn starts, Home
+`propose` refuses an action whose folder declares a request rule (`requested_by`) unless the
+current user turn passes that rule. When a turn starts, Home
 (chat._prepare_prompt) classifies the raw user text and stores only the outcome under the
 AMAZONIA session:
     {"requested": [...], "affirmed": bool, "at": ts, "turn": n, "consumed": [], "suggested": ""}
@@ -14,72 +14,25 @@ is judged against the user's own words.
   affirmation ("yes", "go ahead", "dale" ...) counts as a request for that action alone.
   The model can set `suggested` only by having a proposal refused.
 
-The classifier is a conservative keyword heuristic, not intent understanding. It fails
-closed: no record, or no matching words, refuses the gated actions.
+Without a record, the gated actions are refused.
 """
 from __future__ import annotations
 
-import re
 import time
 
+from .action_registry import registry
 from .storage import ident
 from .tool_errors import ToolError
 
 COLLECTION = "user_turns"
 
-_NOUN = r"(projects?|repos?|repositor(?:y|ies)|remotes?|workspaces?|folders?|dirs?|directory|directories" \
-        r"|proyectos?|repositorios?|carpetas?|directorios?)"
-_ADD = re.compile(r"\b(add|create|track|onboard|import|set ?up|agrega\w*|a[ñn]ade\w*|crea\w*)\s+(\S+\s+){0,2}"
-                  + _NOUN + r"\b")
-_REGISTER_FORMS = ("register", "registered", "registering", "registration", "registrar", "registra",
-                   "registre", "registralo", "regístralo", "registro")
-_LEARN = re.compile(r"\b(learn\w*|remember\w*|aprend\w*|recuerd\w*|keep (it |this |that )?in mind"
-                    r"|save (it |this |that )?as an? (rule|skill|lesson|instinct)"
-                    r"|update (yourself|your (skills?|instincts?|rules?)))\b")
-_KEEP = re.compile(r"\b(remember\w*|keep (it |this |that )?in mind|note (this|that|it) down|recuerda\w*)\b")
 AUTO_RUNS_PER_TURN = 3
-CAP_EXEMPT = frozenset({"inspect_local"})  # Local, bounded file reads only.
+# Views of the action folders: `requested_by` gates a proposal, `cap_exempt` skips the per-turn count.
+GATED_ACTIONS = registry().request_gates
+CAP_EXEMPT = frozenset(registry().cap_exempt)
 _AFFIRM = {"yes", "yeah", "ok", "okay", "sure", "go ahead", "do it", "please do",
            "sí", "si", "dale", "hazlo", "adelante"}
 
-
-def _near(word, target):
-    """Edit distance of at most 1 (one substitution, insertion or deletion)."""
-    if abs(len(word) - len(target)) > 1:
-        return False
-    i = j = edits = 0
-    while i < len(word) and j < len(target):
-        if word[i] == target[j]:
-            i, j = i + 1, j + 1
-            continue
-        edits += 1
-        if edits > 1:
-            return False
-        if len(word) > len(target):
-            i += 1
-        elif len(word) < len(target):
-            j += 1
-        else:
-            i, j = i + 1, j + 1
-    return edits + (len(word) - i) + (len(target) - j) <= 1
-
-
-def _register(folded):
-    words = re.findall(r"\w+", folded)
-    if any(w.startswith("reg") and w != "registry" and any(_near(w, t) for t in _REGISTER_FORMS)
-           for w in words):
-        return True
-    return bool(_ADD.search(folded))
-
-
-GATED_ACTIONS = {
-    "register_project": _register,
-    "register_remote_project": _register,
-    "prepare_learning_update": lambda folded: bool(_LEARN.search(folded)),
-    "learn_instinct": lambda folded: bool(_LEARN.search(folded)),
-    "remember": lambda folded: bool(_KEEP.search(folded)),
-    "register_input": _register,
-}
 
 MESSAGE = ("Not requested by the user this turn; suggest it in your reply instead of "
            "proposing it. The user can then ask for it explicitly.")

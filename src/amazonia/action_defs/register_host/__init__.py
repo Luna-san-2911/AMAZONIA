@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params, field_names
+from ...action_defs.definition import ActionDef, Params, field_names, ANY_TURN
 from ...effects import require
 
 
@@ -59,6 +59,7 @@ ACTION = ActionDef(
     name="register_host",
     effect_class="project-setup",
     never_auto=("adds a Remote that later actions can reach; nothing checks the request before it runs"),
+    requested_by=ANY_TURN,
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,

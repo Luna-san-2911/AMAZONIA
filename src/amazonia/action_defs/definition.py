@@ -60,12 +60,28 @@ class Params:
 
 
 @dataclass(frozen=True)
+class Always:
+    """An explicit statement that no condition applies; `reason` says why that is safe."""
+
+    reason: str
+
+
+ANY_TURN = Always("the terminal approval of the proposal is enough")
+
+
+@dataclass(frozen=True)
 class ActionDef:
     """Everything the harness knows about one action; `name` must equal the folder name.
 
     effect_class: one of CLASSES; floor classes always ask the owner.
     never_auto: why a grant never auto-runs this action, or None to allow grants. Floor
         classes never auto-run, so they must leave it None.
+    grant_condition: check `(home, store, parameters) -> bool` at execution before a class grant may run
+        the action, or `Always(reason)` when none is needed. None: a grant never runs it, the owner is asked.
+    cap_exempt: why a grant auto-run does not count against the per-turn cap. None: it counts.
+    requested_by: test of the case-folded user message that must hold before the model may propose the
+        action, or ANY_TURN. None: proposing is refused until the user answers a refusal with a short yes.
+    plan_evidence: a receipt of this action may be linked to a project plan task.
     contract: the describe_action parameters as a dict, or a zero-argument function that
         returns one (use a function when building the dict needs a heavy import).
     preflight: read-only check `(home, store, parameters)` run before the first effect, or
@@ -80,6 +96,10 @@ class ActionDef:
     name: str = ""
     effect_class: str = ""
     never_auto: str | None = None
+    grant_condition: Callable | Always | None = None
+    cap_exempt: str | None = None
+    requested_by: Callable[[str], bool] | Always | None = None
+    plan_evidence: bool = False
     contract: dict | Callable[[], dict] | None = None
     preflight: Callable | None = None
     dispatch: Callable | None = None

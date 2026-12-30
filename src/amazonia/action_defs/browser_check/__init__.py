@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, Params
+from ...action_defs.definition import ActionDef, Params, Always, ANY_TURN
 from ...effects import require
 
 
@@ -39,6 +39,8 @@ ACTION = ActionDef(
     name="browser_check",
     effect_class="read",
     never_auto=None,
+    grant_condition=Always("the browser context is offline and serves only the approved files"),
+    requested_by=ANY_TURN,
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,

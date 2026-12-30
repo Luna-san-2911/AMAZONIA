@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .action_defs.definition import (CLASSES, FLOOR, PACKAGE, ActionDef, ActionDefinitionError,
+from .action_defs.definition import (CLASSES, FLOOR, PACKAGE, Always, ActionDef, ActionDefinitionError,
                                      Params, folder_names)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "ACTIONS.md"
@@ -52,6 +52,20 @@ class Registry:
     @property
     def never_auto(self) -> dict[str, str]:
         return {name: a.never_auto for name, a in self.actions.items() if a.never_auto}
+
+    @property
+    def request_gates(self) -> dict:
+        """The test a user message must pass before each gated action may be proposed."""
+        return {name: a.requested_by or _never for name, a in self.actions.items()
+                if not isinstance(a.requested_by, Always)}
+
+    @property
+    def cap_exempt(self) -> dict[str, str]:
+        return {name: a.cap_exempt for name, a in self.actions.items() if a.cap_exempt}
+
+    @property
+    def plan_evidence(self) -> frozenset[str]:
+        return frozenset(name for name, a in self.actions.items() if a.plan_evidence)
 
     @property
     def preflight(self) -> dict:
@@ -108,6 +122,11 @@ def _invalid(folder: str, problem: str, fix: str) -> ActionDefinitionError:
     return ActionDefinitionError(f"action_defs/{folder}/__init__.py: {problem}. Fix: {fix}.")
 
 
+def _never(folded):
+    """An action that declares no request rule is never treated as requested."""
+    return False
+
+
 def _load(package: str, folder: str) -> ActionDef:
     try:
         module = importlib.import_module(f"{package}.{folder}")
@@ -133,6 +152,7 @@ def _validate(folder: str, action: ActionDef) -> None:
                            "always asks the owner already", "remove never_auto")
         if not isinstance(action.never_auto, str) or not action.never_auto.strip():
             raise _invalid(folder, "never_auto is empty", "give the reason a grant never auto-runs it, or None")
+    _validate_policy(folder, action)
     if not (isinstance(action.contract, dict) and action.contract) and not callable(action.contract):
         raise _invalid(folder, "it has no contract", "set contract to a dict of parameter descriptions "
                        "or to a function that returns one")
@@ -144,6 +164,44 @@ def _validate(folder: str, action: ActionDef) -> None:
         raise _invalid(folder, "prepare is not callable", "set prepare to a function "
                        "(home, store, parameters, session) -> parameters, or None")
     _validate_params(folder, action.params)
+
+
+def _validate_policy(folder: str, action: ActionDef) -> None:
+    """The per-action security declarations; a folder that omits them gets the strictest policy."""
+    rule = action.grant_condition
+    if rule is not None:
+        if not isinstance(rule, Always) and not callable(rule):
+            raise _invalid(folder, "grant_condition is not a function or Always(reason)",
+                           "set grant_condition to a (home, store, parameters) -> bool function, "
+                           "Always(reason), or None")
+        if isinstance(rule, Always) and not rule.reason.strip():
+            raise _invalid(folder, "grant_condition is Always with an empty reason",
+                           "give the reason no condition is needed")
+        if action.effect_class in FLOOR:
+            raise _invalid(folder, f"grant_condition is set on the floor class {action.effect_class!r}, "
+                           "which never runs under a grant", "remove grant_condition")
+        if action.never_auto is not None:
+            raise _invalid(folder, "grant_condition is set together with never_auto",
+                           "a grant never runs this action; remove grant_condition")
+    if action.cap_exempt is not None:
+        if not isinstance(action.cap_exempt, str) or not action.cap_exempt.strip():
+            raise _invalid(folder, "cap_exempt is not a non-empty reason", "give the reason, or None")
+        if action.effect_class != "read":
+            raise _invalid(folder, f"cap_exempt is set on the {action.effect_class!r} class, not read",
+                           "only read-class actions may skip the per-turn cap; remove cap_exempt")
+    requested = action.requested_by
+    if requested is not None:
+        if not isinstance(requested, Always) and not callable(requested):
+            raise _invalid(folder, "requested_by is not a function or Always(reason)",
+                           "set requested_by to a function of the folded message, ANY_TURN, or None")
+        if isinstance(requested, Always) and not requested.reason.strip():
+            raise _invalid(folder, "requested_by is Always with an empty reason",
+                           "give the reason the request rule is not needed, or use ANY_TURN")
+    if not isinstance(action.plan_evidence, bool):
+        raise _invalid(folder, "plan_evidence is not a bool", "set plan_evidence to True or False")
+    if action.plan_evidence and "project" not in action.params.declared:
+        raise _invalid(folder, "plan_evidence is True but params does not declare project",
+                       "declare project in params, or set plan_evidence=False")
 
 
 def _validate_params(folder: str, params: Params) -> None:
@@ -269,7 +327,33 @@ def render(reg: Registry | None = None) -> str:
     lines += ["", "## Never auto-run", "",
               "A grant never auto-runs these actions, whatever its class; they wait for a terminal y/N.", ""]
     lines += [f"- `{name}` ({effects[name]}): {reason}" for name, reason in reg.never_auto.items()]
+    lines += ["", "## Automatic runs and requests", "",
+              "| Action | Under a grant | Counts against the cap | May be proposed |", "|---|---|---|---|"]
+    lines += [f"| `{name}` | {_grant_column(a)} | {_cap_column(a)} | {_request_column(a)} |"
+              for name, a in reg.actions.items()]
     return "\n".join(lines) + "\n"
+
+
+def _grant_column(action: ActionDef) -> str:
+    rule = action.grant_condition
+    if rule is None:
+        if action.effect_class in FLOOR:
+            return "asks: floor class"
+        return "asks: never auto-run" if action.never_auto else "asks: no condition declared"
+    if isinstance(rule, Always):
+        return f"yes: {rule.reason}"
+    return f"condition: {rule.__name__}"
+
+
+def _cap_column(action: ActionDef) -> str:
+    return f"no: {action.cap_exempt}" if action.cap_exempt else "yes"
+
+
+def _request_column(action: ActionDef) -> str:
+    rule = action.requested_by
+    if rule is None:
+        return "only after the user confirms"
+    return "any turn" if isinstance(rule, Always) else f"when the message passes {rule.__name__}"
 
 
 def main(argv: list[str] | None = None) -> int:
