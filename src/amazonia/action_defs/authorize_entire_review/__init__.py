@@ -13,6 +13,16 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Project: {p['project']}",
+             "Read-only Entire Trail and findings access: " +
+             ("ENABLED; may expose development discussions to Core"
+              if p['enabled'] else "DISABLED"),
+             "Global Entire activity and unrelated projects remain inaccessible."]
+    return rows
+
+
 def dispatch(home, store, action, p):
     key = ident(p["project"])
     with store.transaction("entire-review"):
@@ -39,6 +49,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("project", "enabled")),
     prepare=prepare,
 )

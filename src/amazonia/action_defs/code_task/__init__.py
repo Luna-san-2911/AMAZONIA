@@ -46,6 +46,36 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    import json
+    rows = []
+    rows += [f"Project: {p['project']}",
+             f"Goal: {p['objective'][:300]}",
+             f"Code edits: {'allowed in sandbox' if p.get('write') else 'read-only'}",
+             f"Max execution: {p.get('timeout', 600)} seconds",
+             f"Sandbox test reserve: {p.get('preflight_timeout', 180)} seconds" if p.get("preflight_tests") else "No automatic preflight tests specified",
+             "Approved preflight tests: " + json.dumps(p.get("preflight_tests", []))[:1500],
+             "Max automatic sandbox repairs: {}".format(p.get("max_preflight_repairs", 1)),
+             "Egin traces stay local; no automatic transcript export."]
+    if record.get("tests_note"):
+        rows.append(record["tests_note"])
+    if p.get("regression_paths"):
+        rows.append("New regression files authorized for creation " + json.dumps(p["regression_paths"]))
+    if p.get("output_checks"):
+        rows.append("Required output checks " + json.dumps(p["output_checks"], sort_keys=True))
+    if reproduction := p.get("reproduction_test"):
+        rows.append(f"Regression check {reproduction['test']} must exit {reproduction['exit_code']} "
+                    "before edits and pass in final verification.")
+        if reproduction.get("failure_contains"):
+            rows.append("Required failure signature: " + json.dumps(reproduction["failure_contains"]))
+    if p.get("preflight_tests") and p.get("write") and p.get("max_preflight_repairs", 1):
+        rows.append("The worker may spend one repair round on diagnostic tests. Final verification is reserved.")
+    if p.get("exploration_seconds"):
+        rows.append(f"Model-selected sandbox commands: up to {p['exploration_seconds']} seconds, "
+                    "eight calls, and no network. Only independent final checks can verify completion.")
+    return rows
+
+
 def no_open_code_task(store, p):
     """A fresh code_task never starts while another one on the same worktree is executing or
     needs reconciliation with a resumable checkpoint. A stuck (crashed), non-resumable one does
@@ -284,6 +314,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("project", "task_id", "objective"),
         optional=(

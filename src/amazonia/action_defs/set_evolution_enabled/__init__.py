@@ -14,6 +14,14 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Immutable policy ID: {p['policy_id']}",
+             "Future experiments: " + ("RESUME" if p["enabled"] else "PAUSE"),
+             "Existing running evaluations are not cancelled automatically."]
+    return rows
+
+
 def preflight(home, store, p):
     record = store.get("evolution_policies", require(ident, p["policy_id"]))
     if type(p["enabled"]) is not bool:
@@ -45,6 +53,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("policy_id", "enabled")),
     prepare=prepare,
 )

@@ -18,6 +18,33 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    g = p["grant"]
+    rows += [f"RESEARCH PROJECT-WIDE AUTHORIZATION: {g['id']}",
+             f"Scientific objective: {g['objective'][:400]}",
+             f"Host/workspace: {g['host']} / {g['workspace']}",
+             f"Pinned methodology: {g['method']} ({g['method_revision'][:12]})",
+             f"Scope: {g['method_scope'][:360]}",
+             f"Model: {g['model']}",
+             f"Concurrent campaigns: {g['max_parallel']}; up to five independent projects globally",
+             f"Campaign ceiling: {g['max_campaigns']} ; reasoning turns: {g['max_reasoning_turns']}",
+             f"Approved TOTAL CPU-minutes: {g['max_cpu_minutes']}",
+             f"Approved TOTAL GPU-minutes: {g['max_gpu_minutes']}",
+             f"Controller allocation: {g['controller']}",
+             f"Per-step ceiling: {g['step_ceiling']}",
+             f"Permitted executables: {', '.join(g['permitted_executables']) or 'none'}",
+             f"Scoped Git projects: {', '.join(g['code_projects']) or 'none'}",
+             f"Registered scientific inputs: {', '.join(g['input_artifacts']) or 'none'}",
+             f"Independent QC: {g['qc_validator'] or 'NOT configured; scientific acceptance will be blocked'}",
+             f"Local learning: {g['auto_learning']}; Entire session capture: {g['entire_capture']}",
+             "One trusted terminal y/N authorizes bounded tasks and automatic recovery.",
+             "Methodological changes, scope expansion and scientific acceptance require your opinion.",
+             "No automatic GitHub PR, push, merge or cross-project publication.",
+             f"IMMUTABLE PROJECT FINGERPRINT: {p['fingerprint']}"]
+    return rows
+
+
 def preflight(home, store, p):
     from ...project_authorization import ProjectGrant, authorization_conflict
 
@@ -57,6 +84,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("grant",), internal=("fingerprint",)),
     prepare=prepare,
 )

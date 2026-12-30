@@ -14,6 +14,13 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Read only: {p.get('project') or 'registered root'} / {p['path']} "
+             f"(offset {p['offset']})", "The model receives the contents as untrusted data."]
+    return rows
+
+
 def preflight(home, store, p):
     from ...local_inspection import locate
 
@@ -39,6 +46,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("path",), optional=("project", "offset"), notes=("limits",)),
     prepare=prepare,
 )

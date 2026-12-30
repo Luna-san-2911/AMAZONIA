@@ -13,6 +13,15 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Git project: {p['project']}",
+             f"Entire local session capture: {p['enabled']}",
+             "Requires explicit Entire hooks and manual checkpoint upload policy.",
+             "Transcripts may contain sensitive data. No automatic publication."]
+    return rows
+
+
 def dispatch(home, store, action, p):
     project = ident(p["project"])
     store.put(
@@ -42,6 +51,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("project", "enabled")),
     prepare=prepare,
 )

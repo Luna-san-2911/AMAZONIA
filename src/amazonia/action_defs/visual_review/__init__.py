@@ -15,6 +15,15 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Artifact: {p['project']} / {p['path']} (page {p['page']})",
+             f"Destination: {p['endpoint']} · {p['model']}",
+             f"Purpose: {p['question']}", f"Source SHA-256: {p['sha256']}",
+             "One reduced-resolution PNG will be sent to this model endpoint."]
+    return rows
+
+
 def dispatch(home, store, action, p):
     from ...visual_review import visual_review
 
@@ -34,6 +43,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("project", "path", "question"), optional=("page", "model"), internal=("endpoint", "sha256")
     ),

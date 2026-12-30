@@ -9,6 +9,20 @@ from ...effects import require
 CONTRACT = {"recipe": "normalized software_plan recipe; Home only"}
 
 
+def summary(p, record):
+    import json
+    rows = []
+    recipe = p["recipe"]
+    rows += [f"Backend: {recipe['backend']}",
+             f"Walltime limit: {recipe['timeout']} seconds",
+             "Target: new isolated Home software environment",
+             "Sources: " + (", ".join(recipe["packages"]) if recipe["backend"] == "conda" else recipe["image"])]
+    for test in recipe["tests"]:
+        rows.append("    Smoke test: " + json.dumps(test))
+    rows.append("Third-party installation executes code; site policy and trust must be reviewed.")
+    return rows
+
+
 def preflight(home, store, p):
     from ...software import normalize
 
@@ -34,6 +48,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("recipe",)),
     prepare=prepare,
 )

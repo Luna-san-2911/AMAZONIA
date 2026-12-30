@@ -19,6 +19,62 @@ def contract() -> dict:
     }
 
 
+def summary(p, record):
+    rows = []
+    rows.extend(_campaign_review(p))
+    return rows
+
+
+def _campaign_review(p):
+    import json
+    rows = []
+    c = p["contract"]
+    rows += [f"Research objective: {c['objective']}",
+             f"Project / host: {c['project']} / {c['host']}",
+             f"Output workspace: {c['workspace']}",
+             f"Steps: {len(c['steps'])}; maximum parallel: {c['max_parallel']}",
+             f"Approved total CPU minutes: {c['max_cpu_minutes']}",
+             f"Approved total GPU minutes: {c['max_gpu_minutes']}",
+             f"Inputs: {', '.join(c['input_artifacts']) or 'none registered'}",
+             f"Campaign dependencies: {', '.join(c['depends_on']) or 'none'}"]
+    for s in c["steps"]:
+        res = s["resources"]
+        rows.append(f"  • {s['id']} ({s['kind']}): {res['cpus']} CPUs / "
+                    f"{res['memory_mb']} MB / {res['minutes']} min; "
+                    f"max attempts {s['max_attempts']}")
+        if s["kind"] == "code":
+            rows.append(f"    Coding goal: {s['agent_objective'][:250]}")
+        else:
+            rows.append("    Approved command: "
+                        + " ".join(s["argv"])[:250])
+        if s["max_memory_mb"] or s["max_minutes"]:
+            rows.append("    Recovery ceilings: "
+                        + str(s["max_memory_mb"] or res["memory_mb"]) + " MB, "
+                        + str(s["max_minutes"] or res["minutes"]) + " min")
+        if s.get("preflight_tests"):
+            pre = s["preflight_resources"]
+            rows.append("    Compute preflight: {} CPUs / {} MB / {} min".format(
+                pre["cpus"], pre["memory_mb"], pre["minutes"]))
+            for test in s["preflight_tests"]:
+                rows.append("    Approved preflight argv: " + json.dumps(test))
+        if s.get("software_environment"):
+            rows.append("    Validated software environment: " + s["software_environment"])
+        for rule in s.get("software_recovery", []):
+            rows.append("    Approved dependency recovery: " + json.dumps(rule, sort_keys=True))
+        rows.append(f"    Declared outputs: {', '.join(s['outputs']) or 'none'}")
+    if p.get("qc_plan"):
+        quality = p["qc_plan"]
+        rows.append(f"Independent QC evaluator: {quality['validator']}")
+        rows.append(f"QC fingerprint: {quality['validator_sha256']}")
+        for item in quality["criteria"]:
+            rows.append(f"    Required QC: {item['metric']} {item['operator']} {item['threshold']}")
+        rows.append("Scientific acceptance requires a separate reviewer signoff.")
+    else:
+        rows.append("Independent scientific QC must be approved separately before acceptance.")
+    rows.append(f"Exact campaign fingerprint: {p['fingerprint']}")
+    return rows
+
+
 def preflight(home, store, p):
     from ...models import Campaign
 
@@ -85,6 +141,7 @@ ACTION = ActionDef(
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("contract",),
         optional=("qc_plan",),

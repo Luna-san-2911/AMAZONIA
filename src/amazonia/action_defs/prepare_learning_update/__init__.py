@@ -17,6 +17,15 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Repository: {p['repository']}", f"Asset: {p['path']}",
+             f"Baseline digest: {p['expected_baseline']}",
+             "Creates one local candidate file in an isolated worktree; no activation or upload.",
+             "Review the complete replacement Markdown with details before approval."]
+    return rows
+
+
 def preflight(home, store, p):
     from ...learning_assets import prepare_update
 
@@ -50,6 +59,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("repository", "kind", "name", "candidate", "expected_baseline", "instincts"),
         internal=("path", "packaged_sha256", "instinct_revisions"),

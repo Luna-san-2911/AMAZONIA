@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_prepare import policy_registered
 from ...action_defs.shared_preflight import active_policy
+from ...action_defs.shared_summary import evolution_run
 
 
 CONTRACT = {
@@ -15,6 +16,10 @@ CONTRACT = {
     "expected_evaluator_hash": "SHA256",
     "timeout": "60–21600 seconds",
 }
+
+
+def summary(p, record):
+    return evolution_run(p, record)
 
 
 def dispatch(home, store, action, p):
@@ -30,6 +35,7 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=active_policy("Evolution policy disabled or paused"),
     dispatch=dispatch,
+    summary=summary,
     params=Params(
         required=("policy_id", "task_root", "expected_seed_hash", "expected_evaluator_hash"),
         optional=("model", "timeout"),

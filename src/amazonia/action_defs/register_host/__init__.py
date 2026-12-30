@@ -30,6 +30,15 @@ def contract() -> dict:
     }
 
 
+def summary(p, record):
+    rows = []
+    host = p["host"]
+    rows += [f"SSH alias: {host['ssh_alias']}", f"Host ID: {host['id']}",
+             f"Pinned revision: {host['revision']}",
+             f"Authorized roots: {', '.join(p['roots'])}"]
+    return rows
+
+
 def preflight(home, store, p):
     from ...models import Resources
     from ...remote import Host
@@ -62,6 +71,7 @@ ACTION = ActionDef(
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("host", "resources", "roots", "policy")),
     prepare=prepare,
 )

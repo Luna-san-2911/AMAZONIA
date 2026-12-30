@@ -15,6 +15,19 @@ CONTRACT = {
 }
 
 
+def summary(p, record):
+    rows = []
+    rows += [f"Host: {p['host']}",
+             f"Immutable input ID: {p['key']}",
+             f"Existing source path: {p['path']}",
+             "Verification: SHA256 on scheduled compute node",
+             f"Expected checksum: {p.get('expected_sha256') or 'compute and record'}"]
+    r = p["resources"]
+    rows.append(f"Hashing allocation: {r['cpus']} CPUs, "
+                f"{r['memory_mb']} MB, {r['minutes']} minutes")
+    return rows
+
+
 def dispatch(home, store, action, p):
     remote = home.remote_factory(home.host(p["host"]))
     return remote.request(
@@ -33,5 +46,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,
+    summary=summary,
     params=Params(required=("host", "key", "path", "resources"), optional=("expected_sha256",)),
 )
