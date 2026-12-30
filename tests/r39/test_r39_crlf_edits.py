@@ -1,4 +1,4 @@
-"""F3.4 review: CRLF worktrees (git core.autocrlf on Windows) read and edit consistently.
+"""review: CRLF worktrees (git core.autocrlf on Windows) read and edit consistently.
 
 The model sees LF text; an edit keeps the file's own line endings byte for byte.
 """

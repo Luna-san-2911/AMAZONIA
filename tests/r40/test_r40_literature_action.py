@@ -1,4 +1,4 @@
-"""R40 D2: `literature_search_plan` end to end, offline.
+"""`literature_search_plan` runs end to end offline.
 
 Recorded provider fixtures (tests/r40/fixtures/literature) stand in for the network; the search
 is replaced only by the real `literature.search` with an injected fetch, clock and sleep.

@@ -1,9 +1,9 @@
-"""R38 Stage A: context preparation (P1.4) on synthetic checkpoints.
+"""Stage A: context preparation (context preparation) on synthetic checkpoints.
 
 Message shapes match recorded Home checkpoints: assistant messages carry
 ``reasoning_content`` and ``tool_calls``; Egin nudges are user-role messages with an
 ``egin_*`` marker key. No model or Egin process is involved. The reasoning, latest-exchange
-and nudge tests were P1.4 targets; the others are guards that held before it.
+and nudge tests were context preparation targets; the others are guards that held before it.
 """
 import importlib.util
 import json
@@ -122,7 +122,7 @@ def orphans(rows):
     return problems + [("call-without-result", c) for c in called - answered]
 
 
-# Nudges sit inside the current chain: since P1.4 they no longer start a new tail.
+# Nudges sit inside the current chain: they now start a new tail.
 SESSIONS = pytest.mark.parametrize("budget,size,nudges", [
     (24_000, 30, {50, 100, 150, 200}), (380_000, 150, {195})], ids=["small-budget", "excerpted-results"])
 
@@ -139,7 +139,7 @@ def test_long_session_stays_within_budget_and_keeps_requests(tmp_path, budget, s
         if compacted:
             assert "fixture_pending_criterion" in text and "receipt-fixture-2" in text, index
     usage = state["context_usage"]
-    # R40: tier 1 (clearing old tool output) may take the place of a capsule compaction.
+    # Tier 1 (clearing old tool output) may take the place of a capsule compaction.
     assert usage["compactions"] >= (3 if budget < 100_000 else 0)
     assert usage["compactions"] + usage["tier1_clears"] >= 1
 

@@ -1,4 +1,4 @@
-"""R32 independent transport and a paired offline replay with real scoring."""
+"""independent transport and a paired offline replay with real scoring."""
 import os
 from pathlib import Path
 import shutil

@@ -1,4 +1,4 @@
-"""R38 P1.3: per-step native telemetry beside the checkpoint, and a read-only `amazonia trace`.
+"""per-step native telemetry beside the checkpoint, and a read-only `amazonia trace`.
 
 Offline: a scripted runner stands in for `egin step`; the native counterpart is in
 tests/r38/test_r38_trace.py.
@@ -312,7 +312,7 @@ REFUSED = "error: " + json.dumps({"status": "failed", "error": {"code": "TOOL_NO
 
 
 def legacy_checkpoint(store):
-    """A pre-P1.3 checkpoint: no step log, an interactive alias and two model calls."""
+    """A pre-step telemetry checkpoint: no step log, an interactive alias and two model calls."""
     def tool(call, name, output, at):
         return [{"type": "tool_call", "call_id": call, "tool": name, "args": {"path": HOME_FILE}, "at": at},
                 {"type": "tool_result", "call_id": call, "tool": name, "output": output, "at": at + 40}]

@@ -1,4 +1,4 @@
-"""R38 P5.7: the evolution worker (and the model-generated candidates it runs) has no
+"""the evolution worker (and the model-generated candidates it runs) has no
 access to the Home store. The Home keeps the store, gives the worker a private
 directory with its lease only, and validates and imports the single result file.
 
@@ -368,7 +368,7 @@ def test_unprefixed_model_is_refused_before_reserving_budget(setup, monkeypatch)
 def test_previous_release_unsettled_run_blocks_launch_and_tick(setup, monkeypatch, status):
     from amazonia.evolution import schedule_experiment, tick_due
     store, p, task, kwargs = setup
-    # A run record as written by the previous release's worker (claimed in the store).
+    # A run record as written by the checkpoint writer's worker (claimed in the store).
     store.put("evolution_runs", "e-legacy", {
         "id": "e-legacy", "policy": p.id, "status": status, "worker_claimed_at": 1.0,
         "model": "test-model", "worker_model": "test-model", "task_root": str(task),

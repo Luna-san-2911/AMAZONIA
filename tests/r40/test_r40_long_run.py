@@ -1,4 +1,4 @@
-"""R40: one objective carried across many automatic slices with a small context, fake runner only.
+"""one objective carried across many automatic slices with a small context, fake runner only.
 
 200 model steps, 20 KB tool results and a context budget far below the transcript: the three
 compaction tiers must keep the run going without a Blocked, the ledger must keep the objective and

@@ -1,4 +1,4 @@
-"""R38 P5.5: run_experiment is off on a cluster Remote unless an operator configured an
+"""run_experiment is off on a cluster Remote unless an operator configured an
 Apptainer wrapper at the login-node terminal and its isolation probe passed. No real
 Apptainer runs here: the wrapper is a fixture file, file modes come from a stat seam
 (except in the POSIX-only real-mode test) and the process runner is recorded.

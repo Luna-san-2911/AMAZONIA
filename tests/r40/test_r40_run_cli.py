@@ -1,4 +1,4 @@
-"""R40 P1: `amazonia run` exit codes, JSONL events and the never-approve rule, through cli.main."""
+"""`amazonia run` exit codes, JSONL events and the never-approve rule are exercised through cli.main."""
 from __future__ import annotations
 
 import io

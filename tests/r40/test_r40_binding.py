@@ -1,7 +1,7 @@
-"""R40: the one binding change. R39's Home definition is frozen and R39 checkpoints migrate.
+"""the Home definition is frozen and checkpoints with that definition migrate.
 
 `literature_search_plan` joins the `action_schema.action` enum, so the Home specs (an Egin binding
-input) differ from R39's. The records under test were written by R39's own code (commit 536bd42,
+input) differ from the stored definition. The records under test were written by the fixture generator (commit 536bd42,
 tests/r40/fixtures/generate_r39_checkpoints.py): a settled and a paused Home chat for every model
 family in model_profiles.FAMILIES plus generic, because the Home prompt differs per family. Only a
 fake step runner and a placeholder binary are used.
@@ -117,7 +117,7 @@ def test_the_frozen_file_is_packaged():
 
 
 def test_every_family_has_a_fixture():
-    """A new entry in model_profiles.FAMILIES fails here until R39-style fixtures exist for it."""
+    """A new entry in model_profiles.FAMILIES fails here until matching fixtures exist for it."""
     assert sorted(LOADED) == sorted(FAMILIES) and len(FAMILIES) >= 2
 
 
@@ -131,7 +131,7 @@ def test_each_r39_binding_is_reproduced_by_the_r39_row(home, binary, family, out
     assert home_migration.status(state, identity(home, selection, binary, key), "x" * 64) == "migratable"
 
 
-# R39 checkpoints migrate and run a further turn
+# fixture writer checkpoints migrate and run a further turn
 
 
 @pytest.mark.parametrize("family, outcome", CASES)

@@ -1,4 +1,4 @@
-"""R40 P1: the event schema, sinks, and the chat engine driving a real Egin step loop offline."""
+"""The event schema, sinks and chat engine drive a real Egin step loop offline."""
 from __future__ import annotations
 
 import io

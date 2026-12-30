@@ -1,11 +1,13 @@
-"""Generate tests/fixtures/r38-p35-<release>-home.json: Home checkpoints written by a previous release.
+"""Generate tests/fixtures/r38-p35-<release>-home.json: Home checkpoints written by a fixture-generating version.
 
 Run each release's own code from a `git archive` of its commit, never the current checkout:
 
-    git archive 61a2ebf src | tar -x -C <dir>/r37    # R37: origin/main, the previous release
-    git archive 746ccda src | tar -x -C <dir>/r36    # R36: the last commit with the R36 prompt
+    git archive 61a2ebf src | tar -x -C <dir>/r37    # source used to create the checked-in records
+    git archive 746ccda src | tar -x -C <dir>/r36    # source with the prompt stored in the matching records
     git archive def6b7b src | tar -x -C <dir>/pr33   # PR #33 merge
-    PYTHONPATH=<dir>/r37/src python tests/fixtures/r38_p35_generate.py R37 tests/fixtures/r38-p35-r37-home.json
+    Set SOURCE_RELEASE to the release identifier expected by the archived source, then run:
+
+    PYTHONPATH=<dir>/r37/src python tests/fixtures/r38_p35_generate.py "$SOURCE_RELEASE" tests/fixtures/r38-p35-r37-home.json
 
 No network, model call or Egin process. A fake step runner plays Egin: it writes the system
 message the way Egin does (the trimmed instructions file it was given, then an Environment
@@ -41,7 +43,7 @@ from amazonia.storage import checksum  # noqa: E402
 GENERIC = "ollama-local:fixture"
 ROUTES = {"generic": GENERIC}
 if RELEASE == "R37":
-    # R37's own NaviGator Nemotron route (chat._NAVIGATOR_NEMOTRON_ROUTE), which got its own guidance.
+    # fixture writer's own NaviGator Nemotron route (chat._NAVIGATOR_NEMOTRON_ROUTE), which got its own guidance.
     from amazonia.chat import _NAVIGATOR_NEMOTRON_ROUTE
     ROUTES["navigator"] = _NAVIGATOR_NEMOTRON_ROUTE
 tmp = Path(tempfile.mkdtemp(prefix="p35-fixture-"))
@@ -132,9 +134,9 @@ home = Home(tmp / "state", tmp / "vault", remote_factory=no_remote)
 sessions = {}
 try:
     for route, selection in ROUTES.items():
-        # "uncertain": a local step that dispatched an unsafe capability before it died. Generated
-        # for R37 only; R36 also records the effect intent (its in-flight chat died before one), and
-        # only PR #33 recorded none, so its in-flight chat is uncertain anyway.
+        # "uncertain" represents a step that may have dispatched an unsafe action before it stopped.
+        # The stored formats with effect intents preserve that evidence; the format without one
+        # leaves the interrupted outcome uncertain.
         for outcome in ("settled", "paused", "inflight", *(("uncertain",) if RELEASE == "R37" and route == "generic"
                                                          else ())):
             name = f"{RELEASE.lower()}-{route}-{outcome}"
@@ -158,7 +160,7 @@ try:
             sessions[name] = {"selection": selection, "outcome": outcome, "egin_id": key}
     records = {category: {path.stem: json.loads(path.read_text(encoding="utf-8"))
                           for path in sorted((home.store.root / category).glob("*.json"))}
-               # egin_step_log is captured when the release writes one (R37 does not: P1.3 added it).
+               # The step log is present only when the stored format recorded step telemetry.
                for category in ("interactive_sessions", "egin_sessions", "egin_effect_intents", "egin_step_log",
                                 "tool_receipts", "proposals")
                if (home.store.root / category).is_dir()}

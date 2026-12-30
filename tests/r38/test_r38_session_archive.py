@@ -1,8 +1,8 @@
-"""R38 P3.5: `amazonia sessions` shows each chat's migration status; --archive moves aside the
+"""`amazonia sessions` shows each chat's migration status; --archive moves aside the
 chats that cannot migrate, reversibly and crash-safely; a queued continuation on such a chat
 stops visibly; /resume does not offer a turn this release refuses.
 
-The records come from tests/fixtures/r38_p35_generate.py (written by R37, R36 and PR #33 code).
+The records come from tests/fixtures/r38_p35_generate.py (written by the fixture-generation procedure and the code for the other stored fixture).
 """
 import base64
 import json
@@ -711,15 +711,15 @@ def test_rounds_are_counted_from_entry_files_and_an_existing_entry_is_never_over
 # Proposals of an archived chat in a fresh chat under the same name (round-3 review's M2)
 
 
-PROPOSAL = "p-fe18b4e65a2645a399d1df1d97ebf967"  # proposed by the R37 uncertain chat before it died
+PROPOSAL = "p-fe18b4e65a2645a399d1df1d97ebf967"  # proposed by the stored uncertain chat before it died
 
 
 @pytest.fixture
 def successor(home, seeded, monkeypatch):
-    """The uncertain R37 chat archived, and a fresh chat opened under its name.
+    """The uncertain stored chat archived, and a fresh chat opened under its name.
 
-    The clock is pinned to an hour after the R37 proposal was made, so it is not expired
-    (F1.5 expiry is covered in tests/r39/test_r39_proposal_expiry.py)."""
+    The clock is pinned to an hour after the stored proposal was made, so it is not expired
+    (proposal expiration is covered in tests/r39/test_r39_proposal_expiry.py)."""
     pin_clock(monkeypatch, home.store, PROPOSAL)
     name = "r37-generic-uncertain"
     entry, = archive(home.store, name, yes=True)["archived"]

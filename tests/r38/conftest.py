@@ -1,4 +1,4 @@
-"""Shared offline fixtures for the R38 Stage A replay corpus.
+"""Shared offline fixtures for the Stage A replay corpus.
 
 No SSH, SLURM, network or model calls: the Home uses a scripted fake Remote,
 Egin steps use a fake runner with a placeholder binary, and every capability
@@ -32,7 +32,7 @@ class FakeRemote:
 
 
 def pin_clock(monkeypatch, store, proposal, offset=3600):
-    """Pin the F1.5 expiry clock to `offset` seconds after `proposal` was made."""
+    """Pin the proposal expiry clock to `offset` seconds after `proposal` was made."""
     from amazonia import proposal_expiry
     made = store.get("proposals", proposal)["created_at"]
     monkeypatch.setattr(proposal_expiry, "clock", lambda: made + offset)

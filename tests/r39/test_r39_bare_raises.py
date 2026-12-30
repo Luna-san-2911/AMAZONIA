@@ -1,4 +1,4 @@
-"""F1.1 guard: no new bare `raise ValueError(...)` / `raise Blocked(...)` in capability modules.
+"""guard: no new bare `raise ValueError(...)` / `raise Blocked(...)` in capability modules.
 
 A bare ValueError or Blocked crosses the capability bridge only as the generic text of
 `tool_errors.public_error`, so the model cannot correct its call. New code raises

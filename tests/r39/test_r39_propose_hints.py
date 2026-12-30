@@ -1,4 +1,4 @@
-"""F1.2: a failed `propose` tells the model the action's expected parameters.
+"""a failed `propose` tells the model the action's expected parameters.
 
 Real failure: Nemotron called action_schema(""), got only the action names, then
 proposed inspect_local {} and guessed the arguments three times.

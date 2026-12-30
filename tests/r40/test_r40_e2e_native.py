@@ -1,4 +1,4 @@
-"""R40 end to end: the real CLI processes, the pinned Egin binary and the loopback provider.
+"""end to end: the real CLI processes, the pinned Egin binary and the loopback provider.
 
 Skipped unless AMAZONIA_EGIN_TEST_STATE names the installed Egin state directory. The model is the
 scripted loopback provider of tests/conftest.py, so no model or network call leaves the machine.
@@ -82,7 +82,7 @@ def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
     for event in evs:
         events.validate(event)
     assert [e["reason"] for e in evs if e["type"] == "slice_ended"][-1] == "done"
-    # The spent first slice is reported as slice_ended(budget) or, before R40 wave 4, as a budget stop.
+    # The spent first slice is reported as slice_ended(budget) or, as a budget stop when budget-stop reporting is not available.
     assert any(e.get("reason") == "budget" or e.get("stop") == "budget" for e in evs)
     assert evs[-1]["type"] == "turn_finished" and evs[-1]["text"] == "Finished after the budget."
     assert evs[-1]["stop"] == "end_turn"

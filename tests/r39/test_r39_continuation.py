@@ -1,8 +1,8 @@
-"""F3.4: a code_task continues in its own worktree, and inspect_local reads AMAZONIA worktrees.
+"""a code_task continues in its own worktree, and inspect_local reads AMAZONIA worktrees.
 
 Offline: a real Git repository and worktree, a scripted EginSession (no model, no network)
-and the R38 Home fixture. No tool spec changes, so the pinned specs digest still holds.
-R38 records come from fixtures/r38_worker_records.json (see generate_r38_worker_records.py).
+and the Home fixture. No tool spec changes, so the pinned specs digest still holds.
+stored records come from fixtures/r38_worker_records.json (see generate_r38_worker_records.py).
 """
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ def test_continuation_refused_after_publish_mark(home, repo, scripted, mark):
 
 
 def test_continuation_refused_after_an_r38_style_publish(home, repo, scripted, tmp_path):
-    # R38 left no mark: it committed in the worktree and pushed with an upstream.
+    # the run left no mark: it committed in the worktree and pushed with an upstream.
     root = Path(run(home, "Alpha first step")["worktree"]["path"])
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", str(origin))
@@ -249,7 +249,7 @@ def test_open_proposal_blocks_continuation_and_its_resume_never_replays(home, re
     saved = execute(home, p2)
     assert saved["status"] == "failed" and p1["id"] in saved["error"] and "Finish it in the terminal" in saved["error"]
     assert objectives(scripted) == ["Alpha first step"]
-    # Even if another run now owns the worktree, resuming P1 never runs objective A again.
+    # Even if another run now owns the worktree, resuming the first objective never runs it again.
     run(home, "Beta builds on alpha", _proposal=p2["id"])
     assert code_checkpoint(home.store, home.store.get("proposals", p1["id"])) is None
     with pytest.raises(Blocked, match="No safe coding checkpoint"):
@@ -258,7 +258,7 @@ def test_open_proposal_blocks_continuation_and_its_resume_never_replays(home, re
 
 
 def legacy(home, repo, name):
-    """An R38 record set rebound to this repository, with a real worktree at its recorded path."""
+    """A stored record set rebound to this repository, with a real worktree at its recorded path."""
     base = git(repo, "rev-parse", "HEAD")
     state = str(home.store.root)
 
@@ -284,7 +284,7 @@ def test_r38_completed_record_continues(home, repo, scripted):
     assert R38["source"] == "v0.1.0a1-r38"
     work, old = legacy(home, repo, "completed")
     (Path(work["path"]) / "alpha.txt").write_text("Alpha first step\n")
-    again = run(home, "Alpha first step")  # identical contract: the R38 result, unchanged
+    again = run(home, "Alpha first step")  # identical contract: the stored result, unchanged
     assert again == old["result"] and not scripted[0]
     run(home, "Beta builds on alpha", _proposal="p-b")
     record = home.store.get("worker_runs", work["id"])

@@ -1,4 +1,4 @@
-"""R38 P4.1: the chat banner shows route, mode, context, approvals and cluster owners.
+"""the chat banner shows route, mode, context, approvals and cluster owners.
 
 Terminal output only: the banner reads the local store and never contacts a Remote, a
 provider or Docker. Every value from the store passes through terminal sanitization.
@@ -101,7 +101,7 @@ def test_supervised_banner_explains_workspace_autonomy(home, capsys, monkeypatch
 def test_autonomy_banner_shows_limits_approval_and_paid_route_cost(home, capsys, monkeypatch):
     from amazonia import chat_banner
     _docker(monkeypatch)
-    # F3.4: with a recorded image the engine is probed; mocked, this fixture forbids processes.
+    # worker continuation behavior: with a recorded image the engine is probed; mocked, this fixture forbids processes.
     monkeypatch.setattr(chat_banner, "engine_state", lambda: "engine reachable")
     autonomy.set_workspace(home.store, True)
     home.store.put("runtime", "test_image", {"id": "sha256:" + "a" * 64, "smoke_passed": True})
@@ -169,7 +169,7 @@ def test_local_model_is_free_and_provider_routes_are_not(home, capsys, monkeypat
 
 
 def test_navigator_route_gets_the_nemotron_profile():
-    """Guidance follows the model family (P3.3), so the banner's route needs no byte-identical copy."""
+    """Guidance follows the model family (prompt change), so the banner's route needs no byte-identical copy."""
     from amazonia.model_profiles import family_of
     assert family_of(NAVIGATOR) == "nemotron"
 

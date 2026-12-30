@@ -1,4 +1,4 @@
-"""R40 docs stay true: every command, flag and env var they name exists in the code.
+"""the documentation matches the code: every command, flag and env var they name exists in the code.
 
 The docs are the operator's only guide, so a renamed flag or a variable the code never reads must
 fail here. Commands are taken from the docs' code spans and fenced blocks that start with `amazonia`.
@@ -17,7 +17,7 @@ from amazonia import cli, env_file
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = [ROOT / "README.md", ROOT / "docs" / "DEPLOYMENT.md", ROOT / "docs" / "R40.md",
         ROOT / "docs" / "ARCHITECTURE.md"]
-R40_SECTIONS = {  # only the text R40 added is checked in the older shared files
+R40_SECTIONS = {  # only the text currently documented is checked in the older shared files
     "README.md": ("## New in R40", "## What needs your approval"),
     "docs/DEPLOYMENT.md": ("## T3 Code, ACP and long runs (R40)", "## Development and GitHub review"),
     "docs/ARCHITECTURE.md": ("## Events, surfaces and long work (R40)", "## Runtime module boundaries"),
@@ -34,7 +34,7 @@ def _text(path):
 
 
 def _commands():
-    """Every `amazonia ...` command in code spans and fenced blocks of the R40 text."""
+    """Every `amazonia...` command in code spans and fenced blocks of the documented text."""
     found = set()
     for path in DOCS:
         text = _text(path)

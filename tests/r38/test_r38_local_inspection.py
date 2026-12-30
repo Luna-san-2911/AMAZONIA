@@ -1,4 +1,4 @@
-"""P4.6: read-only local inspection as the `inspect_local` propose action."""
+"""read-only local inspection as the `inspect_local` propose action."""
 from __future__ import annotations
 
 import ast
@@ -187,7 +187,7 @@ def test_the_terminal_grant_runs_it_without_a_prompt(home, project, core_call):
     assert "print('hello')" in proposal["result"]["content"]
     saved = home.store.get("proposals", proposal["id"])
     assert saved["approved_under"] == {"grant": "local_inspection", "digest": grant["digest"]}
-    # The grant covers inspect_local only (R39 F2.2: remember needs a user request).
+    # The grant covers inspect_local only (terminal grant policy: remember needs a user request).
     from amazonia.user_turn import record_user_turn
     record_user_turn(home.store, SESSION, "remember this")
     failed, other = core_call("propose", {"action": "remember", "parameters": {
@@ -220,7 +220,7 @@ class _Terminal:
 
 @pytest.mark.parametrize("answer", ["", "y", "inspect"])
 def test_mode_inspect_explains_and_writes_nothing(home, monkeypatch, answer):
-    """R39 F2.2: /mode inspect only prints the terminal grant command."""
+    """terminal grant policy: /mode inspect only prints the terminal grant command."""
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda prompt="": answer)
     terminal = _Terminal()
@@ -247,7 +247,7 @@ def test_only_terminal_modules_install_the_inspection_grant():
                     or (isinstance(node, ast.ImportFrom)
                         and any(a.name == "set_local_inspection" for a in node.names))):
                 callers.add(path.stem)
-    assert callers == set()  # R39 F2.2: no product path writes it; only tests make legacy records
+    assert callers == set()  # terminal grant policy: no product path writes it; only tests make legacy records
 
 
 def test_inspect_local_fingerprint_is_pinned(home, project, core_call):

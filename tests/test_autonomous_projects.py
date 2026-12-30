@@ -268,7 +268,7 @@ def test_pause_resume_events_are_distinct_and_idempotent(runtime):
 
 
 def test_answer_retry_launches_one_owner(runtime):
-    """R38 P5.3: repeating an applied answer calls launch_project again, which submits nothing new."""
+    """repeating an applied answer calls launch_project again, which submits nothing new."""
     from amazonia.project_runtime import directive
     store, scheduler, config, _ = runtime
     grant = grant_for(runtime)

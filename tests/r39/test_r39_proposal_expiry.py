@@ -1,4 +1,4 @@
-"""F1.5: pending proposals expire (24 h by default, `proposal_expiry_hours` in home-config.json).
+"""pending proposals expire (24 h by default, `proposal_expiry_hours` in home-config.json).
 
 Expiry is computed when a proposal is read; the record is never rewritten or deleted.
 Approving an expired proposal fails closed; rejecting it still works. A record without

@@ -1,12 +1,12 @@
-"""Install the real R37 wheel, write Home chats with native Egin, upgrade, and run migrated steps.
+"""Install the stored-format fixture generator wheel, write Home chats with native Egin, upgrade, and run migrated steps.
 
-R37 (61a2ebf) writes a settled and a paused Home chat through its own code, the pinned Egin
+the fixture generator writes a settled and a paused Home chat through its own code, the pinned Egin
 executable and the loopback mock provider. After the current wheel is installed over it,
 `amazonia sessions` lists both as migratable, a new chat message continues the settled one
 and `amazonia resume-turn` finishes the paused one, each with one migrated native step.
 
 CI builds the wheels (`AMAZONIA_UPGRADE_WHEELS/r37` and `/new`). Without a wheel build, set
-`AMAZONIA_R37_SOURCE` to the `src` folder of `git archive 61a2ebf src` instead: R37 then
+`AMAZONIA_R37_SOURCE` to the `src` folder of `git archive 61a2ebf src` instead: the fixture generator then
 runs from that folder and the current release from this checkout.
 """
 import json
@@ -48,7 +48,7 @@ CURRENT = ("import sys; from amazonia import egin_runtime; from amazonia.cli imp
 
 
 def interpreters(tmp_path):
-    """(R37 python and environment, current python and environment, install the current release)."""
+    """(fixture generator python and environment, current python and environment, install the current release)."""
     wheels, source = os.environ.get("AMAZONIA_UPGRADE_WHEELS"), os.environ.get("AMAZONIA_R37_SOURCE")
     if wheels and list((Path(wheels) / "r37").glob("amazonia_research-*.whl")):
         old, = (Path(wheels) / "r37").glob("amazonia_research-*.whl")

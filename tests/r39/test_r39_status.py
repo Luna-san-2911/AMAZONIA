@@ -1,7 +1,7 @@
-"""F2.4: inspect_status overview tells the model its mode and the owner's grants.
+"""inspect_status overview tells the model its mode and the owner's grants.
 
 Option (A): only the tool *result* changes, so the specs digest, prompts and bindings stay
-as R38 pinned them and no migration is needed. Offline: scripted Remote, no model calls.
+as the existing binding pins them and no migration is needed. Offline: scripted Remote, no model calls.
 """
 from __future__ import annotations
 

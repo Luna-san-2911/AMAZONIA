@@ -1,4 +1,4 @@
-"""R40 P1: the ACP v1 server driven by a scripted client over in-memory pipes (no network, no model)."""
+"""The ACP v1 server is driven by a scripted client over in-memory pipes (no network, no model)."""
 from __future__ import annotations
 
 import io

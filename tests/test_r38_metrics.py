@@ -1,4 +1,4 @@
-"""R38 checkpoint metrics stay aggregate, defensive and read-only."""
+"""checkpoint metrics stay aggregate, defensive and read-only."""
 import json
 from pathlib import Path
 

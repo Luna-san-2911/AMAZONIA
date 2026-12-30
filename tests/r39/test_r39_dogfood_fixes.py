@@ -1,4 +1,4 @@
-"""F3.4: fixes from the 2026-12-27 dogfood session r39-coder (AMAZONIA coding itself).
+"""fixes from the recorded session dogfood session r39-coder (AMAZONIA coding itself).
 
 Evidence (raw ~/.amazonia, read-only): the cap of 3 auto-runs per user turn was spent on
 `read`-class inspect_local calls, so later identical reads went pending with the same

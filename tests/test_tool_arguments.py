@@ -1,4 +1,4 @@
-"""R38 P1.2 helpers: curated argument errors that name the field, never the raw value."""
+"""helpers: curated argument errors that name the field, never the raw value."""
 import inspect
 import json
 

@@ -1,13 +1,13 @@
-"""R38 P3.2: the Home schemas list the valid choices instead of leaving them to errors.
+"""the Home schemas list the valid choices instead of leaving them to errors.
 
-Before P3.2 the model learned the approved action names and the fields each scope needs
-only from failed calls (P1.2 errors). Now `action_schema.action` carries the action names
+Before schema change the model learned the approved action names and the fields each scope needs
+only from failed calls (argument-validation errors). Now `action_schema.action` carries the action names
 as an enum and every scope-based tool states its fields per scope in its description.
 
 This is binding-breaking by design (phase 3): the specs are part of the Egin binding.
-`fixtures/home_specs_r37.json` is the previous release's Home specs, generated from the
-unchanged source (`git archive` of main and of r38/reliability before P3.2, both
-fc5ab395...), so the checkpoint migration (P3.5) can recompute old bindings. Only enum and
+`fixtures/home_specs_r37.json` is the fixture-generating version's Home specs, generated from the
+unchanged source (`git archive` of main and of r38/reliability before schema change, both
+fc5ab395...), so the checkpoint migration (migration check) can recompute old bindings. Only enum and
 description content may change: tool names, parameter names, types, required fields and
 approval fingerprints stay as they were.
 """
@@ -87,7 +87,7 @@ UNKNOWN = [("ssh_connect", None, True), ("connect_ssh", None, True), ("registerh
 def test_an_unknown_action_gets_the_same_curated_error_from_both_tools(core_call, home, tool):
     for value, suggestion, ssh in UNKNOWN:
         if tool == "action_schema" and suggestion in ACTIONS and value not in ACTIONS and "ssh" not in value:
-            continue  # R40: an enum value differing only by separators is repaired before validation
+            continue  # An enum value differing only by separators is repaired before validation
         arguments = {"action": value} if tool == "action_schema" else {"action": value, "parameters": {}}
         failed, error = core_call(tool, arguments)
         assert failed and error["code"] == "INVALID_ARGUMENTS" and error["field"] == "action", error
@@ -188,7 +188,7 @@ def test_specs_are_deterministic_across_processes_and_hash_seeds():
 
 
 def strip_choices(rows):
-    """The specs without descriptions and the new action enum: what P3.2 must not change."""
+    """The specs without descriptions and the new action enum: what schema change must not change."""
     rows = copy.deepcopy(rows)
     for row in rows:
         row.pop("description")
@@ -208,7 +208,7 @@ def test_only_descriptions_and_the_action_enum_change():
 def test_the_specs_growth_is_bounded():
     size, before = len(canonical(specs())), len(canonical(PREVIOUS))
     assert before == 3105
-    # P3.2 measured 4,936 bytes (+1,831): the action_schema enum of 40 names adds 803 bytes, the
+    # The schema size is 4,936 bytes (+1,831): the action_schema enum of 40 names adds 803 bytes, the
     # per-scope text and the blank-action note about 1,030. The bound leaves about 10% headroom.
     assert size <= 5430, size
 
@@ -240,7 +240,7 @@ def test_valid_arguments_bind_exactly_as_before(home):
 
 def test_approval_fingerprints_are_unchanged(core_call, home):
     from amazonia.user_turn import record_user_turn
-    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # R39 F2.2 gate
+    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # fixture writer terminal grant policy gate
     failed, proposal = core_call("propose", {"action": "remember",
                                              "parameters": {"project": "project-1",
                                                             "text": "Use the reviewed pipeline."}})
@@ -249,9 +249,9 @@ def test_approval_fingerprints_are_unchanged(core_call, home):
 
 
 def test_the_frozen_specs_reproduce_a_previous_release_binding(home, monkeypatch, tmp_path):
-    """P3.5 can verify old bindings: a pre-P3.2 Home checkpoint digests with the frozen specs only.
+    """migration check can verify old bindings: a pre-schema change Home checkpoint digests with the frozen specs only.
 
-    Since P3.3 the Home prompt changed too, so the old binding uses the frozen R37 prompt.
+    Since prompt change the Home prompt changed too, so the old binding uses the frozen fixture writer prompt.
     """
     from amazonia import providers
     from amazonia.egin_runtime import EGIN_REVISION, EginSession, model_settings

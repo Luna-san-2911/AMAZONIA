@@ -1,10 +1,8 @@
-"""R38 P3.5: Home checkpoints saved by a previous release migrate, or are listed and archived.
+"""Migrate stored Home checkpoints, or list and archive records that cannot migrate.
 
-P3.2 changed the Home specs and P3.3 the Home instructions, both Egin binding inputs. The
-records under test were written by the previous releases' own code
-(tests/fixtures/r38_p35_generate.py, run on `git archive` of 61a2ebf (R37), 746ccda (R36) and
-def6b7b (PR #33)): a settled, a paused and an in-flight chat on the generic route, and for R37
-also on the NaviGator Nemotron route. Only fake step runners and a placeholder binary are used.
+The schema and prompt are Egin binding inputs. Fixtures cover settled, paused and in-flight chats
+on the generic and NaviGator Nemotron routes. Fake step runners and a placeholder binary keep
+the migration cases offline.
 """
 import json
 import sys
@@ -92,7 +90,7 @@ def identity(selection, binary):
 
 
 def test_the_table_lists_r37_r36_and_pr33_with_their_real_specs():
-    # R40 added an R39 row (tests/r40/test_r40_binding.py); the three older rows share one copy.
+    # the migration table includes a row for newer stored checkpoints (tests/r40/test_r40_binding.py); the three older rows share one copy.
     assert [(d.release, sorted(d.statuses)) for d in home_migration.DEFINITIONS] == [
         ("R39", ["done", "running"]), ("R37", ["done", "running"]), ("R36", ["done", "running"]),
         ("PR33", ["done"])]

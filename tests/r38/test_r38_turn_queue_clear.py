@@ -1,4 +1,4 @@
-"""P5.8: `amazonia turn-queue clear` moves a stopped row to history and frees the chat."""
+"""`amazonia turn-queue clear` moves a stopped row to history and frees the chat."""
 import argparse
 import os
 import subprocess

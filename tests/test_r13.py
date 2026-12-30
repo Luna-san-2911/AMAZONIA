@@ -1,4 +1,4 @@
-"""R13 complete investigation handoffs, tamper checks and legacy limits."""
+"""complete investigation handoffs, tamper checks and legacy limits."""
 import json
 from pathlib import Path
 

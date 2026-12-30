@@ -1,6 +1,6 @@
-"""F1.1: inspect_local argument errors reach the model as curated, field-named errors.
+"""inspect_local argument errors reach the model as curated, field-named errors.
 
-Before F1.1 `local_inspection.locate` raised bare ValueError, which
+Before typed-error guard `local_inspection.locate` raised bare ValueError, which
 `tool_errors.public_error` collapses to the generic INVALID_ARGUMENTS text, so the
 model could not tell which field to fix.
 """
@@ -64,7 +64,7 @@ def test_locate_raises_only_structured_errors(home, project):
 
 
 def test_bridge_passes_curated_errors_and_collapses_the_rest(rpc_call):
-    """The former "Capability failed: <Type>" site (egin_bridge.rpc; removed in a4f8141, the R1-R5 integration) now
+    """The former "Capability failed: <Type>" site (egin_bridge.rpc; removed in a4f8141, the shared error-handling integration) now
     returns a ToolError's own details and the generic text for anything else."""
     from amazonia.egin_bridge import Capabilities
     from amazonia.tool_errors import ArgumentError
