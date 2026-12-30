@@ -1,8 +1,8 @@
-"""R39 F2.4: the model's mode and the owner's grants, for inspect_status overview.
+"""The model's mode and the owner's active grants for the inspect_status overview.
 
 Read-only and binding-safe: only the tool result changes, never a spec or an instruction.
 It lists the grants that apply to this session (class grants and still-honoured legacy
-`/mode inspect` grants), the F2.3 taint and the per-turn auto-run budget, without grant
+`/mode inspect` grants), the taint and the per-turn auto-run budget, without grant
 ids, digests or paths. Every run is still checked by class_grants.find at propose and
 execute; this view only explains the state.
 """

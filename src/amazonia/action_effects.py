@@ -1,59 +1,20 @@
-"""The effect class of every approved action (R39 F2.1): internal data, not a binding input.
+"""The effect class of every approved action: internal data, not a binding input.
 
-The table in docs/R39_PLAN.md (owner decision 2026-12-27) must equal EFFECT_CLASS;
-tests/r39/test_r39_effects.py checks both, and fails on an action with no class.
-Floor classes always ask the owner, whatever grants exist.
+The table is derived from the `effect_class` and `never_auto` fields of the folders in
+`action_defs` (through action_registry) and documented in docs/ACTIONS.md, which
+`python -m amazonia.action_registry --check` keeps current. A folder with no valid class
+fails to load. Floor classes always ask the owner, whatever grants exist.
 """
 from __future__ import annotations
 
+from .action_defs.definition import CLASSES, FLOOR
 from .action_names import ACTION_NAMES
+from .action_registry import registry
 
-CLASSES = (
-    "read", "local-write", "egress-query", "project-setup", "remote-maintenance", "pause",
-    "cluster", "cost", "self-change", "publish-credentials", "local-exec",
-)
-FLOOR = frozenset({"cluster", "cost", "self-change", "publish-credentials", "local-exec"})
-
-_BY_CLASS = {
-    "read": ("inspect_local", "visual_review", "preview_worktree", "browser_check"),
-    "local-write": ("code_task", "investigate_code", "test_worktree", "set_visualization",
-                    "remember"),
-    "egress-query": ("search_literature", "search_repositories", "research_dossier",
-                     "investigate_dossier", "literature_search_plan"),
-    "project-setup": ("register_project", "register_remote_project", "register_host",
-                      "register_input", "import_engine_evidence", "import_entire_evidence"),
-    "remote-maintenance": ("sync_memory",),
-    "local-exec": ("install_software",),
-    "pause": ("pause_campaign", "pause_project"),
-    "cluster": ("submit_campaign", "submit_scientific_qc", "resume_campaign", "resume_project",
-                "accept_campaign", "answer_project", "authorize_project"),
-    "cost": ("evaluate_learning_update", "start_evolution", "schedule_evolution",
-             "save_evolution_policy", "set_evolution_enabled"),
-    "self-change": ("prepare_learning_update", "control_learning_update", "learn_instinct",
-                    "record_method"),
-    "publish-credentials": ("publish_worktree", "authorize_entire_capture",
-                            "authorize_entire_review"),
-}
-EFFECT_CLASS: dict[str, str] = {
-    action: cls for cls, actions in _BY_CLASS.items() for action in actions
-}
-# F2.2 security review: actions in non-floor classes that a grant never auto-runs; they keep
-# the terminal y/N. The reason for each entry is its value.
-NEVER_AUTO = {
-    "remember": "its notes feed later prompts, so an unreviewed note could steer future turns",
-    "register_host": "adds a Remote that later actions can reach; no F1.4 request check exists",
-    "register_input": "registers research input data on a Remote",
-    "import_engine_evidence": "imports external evidence into project records",
-    "import_entire_evidence": "imports external evidence into project records",
-    # F2.3: of the egress-query class only the two plain searches auto-run.
-    "research_dossier": "writes a vault note and project record from fetched abstracts, which "
-                        "later turns read; its scope and question are stored unchecked",
-    # R40 D2: a bounded plan runs as one batch only after a terminal y/N.
-    "literature_search_plan": "runs up to N external queries (queries x sources x snowball rounds) "
-                              "and writes a dossier later turns read",
-    "investigate_dossier": "starts a model worker on the dossier (route may be paid or cloud) "
-                           "and records its findings",
-}
+EFFECT_CLASS: dict[str, str] = registry().effect_class
+# Actions in non-floor classes that a grant never auto-runs; they keep the terminal y/N. The
+# reason for each entry is its value.
+NEVER_AUTO: dict[str, str] = registry().never_auto
 
 
 def effect_class(action: str) -> str | None:

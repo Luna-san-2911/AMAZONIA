@@ -1,4 +1,4 @@
-"""F1.1 guard: no new bare `raise ValueError(...)` / `raise Blocked(...)` in capability modules.
+"""Guard: no new bare `raise ValueError(...)` / `raise Blocked(...)` in capability modules.
 
 A bare ValueError or Blocked crosses the capability bridge only as the generic text of
 `tool_errors.public_error`, so the model cannot correct its call. New code raises
@@ -10,8 +10,9 @@ import x`, `from amazonia.x import y`, `import amazonia.x`, and relative imports
 subpackages) of
 - `core_tools` (the Home MCP capabilities given to Egin),
 - `actions` (proposal, approval and execution),
-- `action_dispatch` (the effect of each approved action) and
-- `action_preflight` (the read-only checks before the first effect).
+- `action_dispatch` and `action_preflight` (the views that run an approved action), and
+- every folder of `action_defs` (the effect and the read-only checks of each action; the
+  registry loads them by name, so no import names them).
 An import closure over-approximates what a call can reach; that is deliberate, because a
 raise deep in a helper (storage, ssh, slurm) reaches the model exactly like one in a tool.
 The CLI, chat, setup and SSH-onboarding modules fall outside the closure on their own.
@@ -44,7 +45,7 @@ ALLOWED = Path(__file__).with_name("fixtures") / "bare_raises.json"
 ENTRY_POINTS = ("core_tools", "actions", "action_dispatch", "action_preflight")
 EXCLUDED: dict[str, str] = {}
 BARE = {"ValueError", "Blocked"}
-TOTAL_CEILING = 1171
+TOTAL_CEILING = 1149
 
 
 def _file(module, package=None):
@@ -112,6 +113,9 @@ def unmapped_imports(package=None):
 def capability_modules(package=None, entry_points=None):
     package = package or PACKAGE
     seen, todo = set(), list(entry_points or ENTRY_POINTS)
+    if entry_points is None and (package / "action_defs").is_dir():
+        todo += [f"action_defs.{folder.name}" for folder in sorted((package / "action_defs").iterdir())
+                 if (folder / "__init__.py").is_file()]
     while todo:
         module = todo.pop()
         if module in seen or module in EXCLUDED or _file(module, package) is None:
@@ -160,7 +164,9 @@ def test_no_new_bare_raise_and_the_allow_list_only_shrinks():
     actual = bare_raises()
     added = {k: (allowed.get(k, 0), v) for k, v in actual.items() if v > allowed.get(k, 0)}
     assert not added, ("New bare ValueError/Blocked raises in capability code (listed, found); raise "
-                       f"ArgumentError or ToolError from amazonia.tool_errors instead: {added}")
+                       "a typed Blocked or PreconditionFailed for refusals, ToolError for model-visible tool failures, "
+                       "or ArgumentError for bad arguments. After converting existing sites, update the ratchet with "
+                       f"python tests/r39/test_r39_bare_raises.py. Found {added}")
     for module in sorted(set(allowed) | set(actual)):
         assert actual.get(module, 0) == allowed.get(module, 0), (
             f"{module}: sites were converted; shrink tests/r39/fixtures/bare_raises.json")

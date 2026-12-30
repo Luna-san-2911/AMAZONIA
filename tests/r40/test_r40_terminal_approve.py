@@ -1,4 +1,4 @@
-"""R40 W3-2: approval source in receipts, follow-up wording, and `amazonia approve`."""
+"""Approval source in receipts, follow-up wording and `amazonia approve`."""
 from __future__ import annotations
 
 import argparse

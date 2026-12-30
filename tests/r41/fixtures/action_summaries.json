@@ -1,0 +1,313 @@
+{
+ "accept_campaign/standard": {
+  "brief": "Proposal p-example · accept campaign\nHost / campaign: host-1 / c-1\nScientific evidence: e\nFingerprint: f",
+  "full": "Proposal p-example · accept campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nHost / campaign: host-1 / c-1\nScientific evidence: e\nFingerprint: f\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "answer_project/standard": {
+  "brief": "Proposal p-example · answer project\nRemote/project: host-1 / repo-1\nOpen question: q-aaaaaaaaaaaaaaaaaaaa\nResearcher answer (in full): \"a\"",
+  "full": "Proposal p-example · answer project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRemote/project: host-1 / repo-1\nOpen question: q-aaaaaaaaaaaaaaaaaaaa\nResearcher answer (in full): \"a\"\nDrafted by the assistant; approving makes it your answer.\nUnblocks only this question. The approved grant, its fingerprint and scope are unchanged.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "authorize_entire_capture/standard": {
+  "brief": "Proposal p-example · authorize entire capture\nGit project: repo-1\nEntire local session capture: False\nRequires explicit Entire hooks and manual checkpoint upload policy.",
+  "full": "Proposal p-example · authorize entire capture\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nGit project: repo-1\nEntire local session capture: False\nRequires explicit Entire hooks and manual checkpoint upload policy.\nTranscripts may contain sensitive data. No automatic publication.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "authorize_entire_review/standard": {
+  "brief": "Proposal p-example · authorize entire review\nProject: repo-1\nRead-only Entire Trail and findings access: DISABLED\nGlobal Entire activity and unrelated projects remain inaccessible.",
+  "full": "Proposal p-example · authorize entire review\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nRead-only Entire Trail and findings access: DISABLED\nGlobal Entire activity and unrelated projects remain inaccessible.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "authorize_project/standard": {
+  "brief": "Proposal p-example · authorize project\nRESEARCH PROJECT-WIDE AUTHORIZATION: blueberry\nScientific objective: Assemble polyploid haplotypes\nHost/workspace: host-1 / /srv/amazonia/blueberry",
+  "full": "Proposal p-example · authorize project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRESEARCH PROJECT-WIDE AUTHORIZATION: blueberry\nScientific objective: Assemble polyploid haplotypes\nHost/workspace: host-1 / /srv/amazonia/blueberry\nPinned methodology: approved-genome-assembly (aaaaaaaaaaaa)\nScope: autotetraploid Vaccinium assembly\nModel: ollama-local:test\nConcurrent campaigns: 2; up to five independent projects globally\nCampaign ceiling: 4 ; reasoning turns: 100\nApproved TOTAL CPU-minutes: 1000\nApproved TOTAL GPU-minutes: 0\nController allocation: {'account': '', 'cpus': 1, 'gpus': 0, 'memory_mb': 128, 'minutes': 10, 'partition': 'cpu', 'qos': ''}\nPer-step ceiling: {'account': '', 'cpus': 2, 'gpus': 0, 'memory_mb': 1024, 'minutes': 20, 'partition': 'cpu', 'qos': ''}\nPermitted executables: samtools\nScoped Git projects: none\nRegistered scientific inputs: none\nIndependent QC: NOT configured; scientific acceptance will be blocked\nLocal learning: False; Entire session capture: False\nOne trusted terminal y/N authorizes bounded tasks and automatic recovery.\nMethodological changes, scope expansion and scientific acceptance require your opinion.\nNo automatic GitHub PR, push, merge or cross-project publication.\nIMMUTABLE PROJECT FINGERPRINT: 18cea50bbb925ed7f9d8c91f82512d719058517a98f6f40e099b13b3b2eb36de\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "browser_check/standard": {
+  "brief": "Proposal p-example · browser check\nRun project JavaScript in disposable sandboxed Chromium contexts at desktop and mobile sizes.\nSave local screenshots. Approved files and interaction {\"click\": \"go\", \"expected\": \"done\", \"files\": [\"index.html\"], \"hashes\": {\"index.html\": \"5adc6699552fdaa3a3f370f491fd99b4e3a3afa3276522ac94c52c32080741bf\"}, \"observe\": \"out\", \"project\": \"repo-1\"}",
+  "full": "Proposal p-example · browser check\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRun project JavaScript in disposable sandboxed Chromium contexts at desktop and mobile sizes.\nSave local screenshots. Approved files and interaction {\"click\": \"go\", \"expected\": \"done\", \"files\": [\"index.html\"], \"hashes\": {\"index.html\": \"5adc6699552fdaa3a3f370f491fd99b4e3a3afa3276522ac94c52c32080741bf\"}, \"observe\": \"out\", \"project\": \"repo-1\"}\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "code_task/legacy-capture-false": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "code_task/method-and-default-tests": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox\nMax execution: 600 seconds\nSandbox test reserve: 180 seconds\nApproved preflight tests: [[\"pytest\"]]\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nThe worker may spend one repair round on diagnostic tests. Final verification is reserved.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "code_task/standard": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "code_task/write-and-test": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox\nMax execution: 300 seconds\nSandbox test reserve: 180 seconds\nApproved preflight tests: [[\"pytest\"]]\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nThe worker may spend one repair round on diagnostic tests. Final verification is reserved.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "control_learning_update/standard": {
+  "brief": "Proposal p-example · control learning update\nUpdate: u-63c8fa685307275b258e68d8619316f24b7deef4\nOperation: rollback\nLocal advisory asset overlay only; no Git push or permission changes.",
+  "full": "Proposal p-example · control learning update\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nUpdate: u-63c8fa685307275b258e68d8619316f24b7deef4\nOperation: rollback\nLocal advisory asset overlay only; no Git push or permission changes.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "evaluate_learning_update/standard": {
+  "brief": "Proposal p-example · evaluate learning update\nUpdate: u-63c8fa685307275b258e68d8619316f24b7deef4\nModel: ollama-local:fixture\nWalltime: 60 seconds; at most 12 model steps",
+  "full": "Proposal p-example · evaluate learning update\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nUpdate: u-63c8fa685307275b258e68d8619316f24b7deef4\nModel: ollama-local:fixture\nWalltime: 60 seconds; at most 12 model steps\nPaired synthetic evaluation. Review the complete independent expected answers with details.\nNo real tools, HPC effects, monetary ceiling guarantee or scientific acceptance.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "import_engine_evidence/standard": {
+  "brief": "Proposal p-example · import engine evidence\npath: \"<checkout>/evidence.json\"",
+  "full": "Proposal p-example · import engine evidence\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\npath: \"<checkout>/evidence.json\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "import_entire_evidence/standard": {
+  "brief": "Proposal p-example · import entire evidence\npath: \"<checkout>/evidence.json\"",
+  "full": "Proposal p-example · import entire evidence\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\npath: \"<checkout>/evidence.json\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "inspect_local/offset": {
+  "brief": "Proposal p-example · inspect local\nRead only: repo-1 / fixture.png (offset 1)\nThe model receives the contents as untrusted data.",
+  "full": "Proposal p-example · inspect local\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead only: repo-1 / fixture.png (offset 1)\nThe model receives the contents as untrusted data.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "inspect_local/standard": {
+  "brief": "Proposal p-example · inspect local\nRead only: repo-1 / fixture.png (offset 0)\nThe model receives the contents as untrusted data.",
+  "full": "Proposal p-example · inspect local\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead only: repo-1 / fixture.png (offset 0)\nThe model receives the contents as untrusted data.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "install_software/standard": {
+  "brief": "Proposal p-example · install software\nBackend: conda\nWalltime limit: 1800 seconds\nTarget: new isolated Home software environment",
+  "full": "Proposal p-example · install software\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nBackend: conda\nWalltime limit: 1800 seconds\nTarget: new isolated Home software environment\nSources: samtools=1.20\n    Smoke test: [\"samtools\", \"--version\"]\nThird-party installation executes code; site policy and trust must be reviewed.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "investigate_code/decomposed": {
+  "brief": "Proposal p-example · investigate code\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 2",
+  "full": "Proposal p-example · investigate code\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 2\nRevision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMaximum combined worker time 270s\nsource-1 [explorer] (90s; dependencies none) — Read\nFocus on src\nsource-2 [explorer] (90s; dependencies none) — Read\nFocus on tests\nsynthesis [reviewer] (90s; dependencies source-1, source-2) — Read\nRead prerequisite findings, check source claims and reconcile conflicts.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "investigate_code/standard": {
+  "brief": "Proposal p-example · investigate code\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1",
+  "full": "Proposal p-example · investigate code\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1\nRevision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMaximum combined worker time 90s\nread [explorer] (90s; dependencies none) — Read the README\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "investigate_dossier/abstracts": {
+  "brief": "Proposal p-example · investigate dossier\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1",
+  "full": "Proposal p-example · investigate dossier\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1\nDossier: sample\nEvidence digest: 01b41a46eac7e475789da08506d441572806d8233c6e9053c009d12873537986\nInclude abstract excerpts: yes\nMaximum combined worker time 90s\nread [researcher] (90s; dependencies none) — Read the README\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "investigate_dossier/standard": {
+  "brief": "Proposal p-example · investigate dossier\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1",
+  "full": "Proposal p-example · investigate dossier\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1\nDossier: sample\nEvidence digest: 3c9b9655643b88c3678616568f809e878fcf4ee595f05b6a4425410fd24a5a9d\nInclude abstract excerpts: no\nMaximum combined worker time 90s\nread [researcher] (90s; dependencies none) — Read the README\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "learn_instinct/standard": {
+  "brief": "Proposal p-example · learn instinct\nOperation: record; role: code\nScope: GLOBAL (explicitly generalized feedback)\nName: read-first; prior: new",
+  "full": "Proposal p-example · learn instinct\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nOperation: record; role: code\nScope: GLOBAL (explicitly generalized feedback)\nName: read-first; prior: new\nTrigger: Before editing code\nBehavior: Read the existing tests.\nSource: feedback; evidence: []\nAdvisory learning only; cannot change permissions or scientific QC.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "literature_search_plan/standard": {
+  "brief": "Proposal p-example · literature search plan\nplan: {\"queries\": [\"a\"]}\nproject: \"repo-1\"\nquestion: \"q\"",
+  "full": "Proposal p-example · literature search plan\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nplan: {\"queries\": [\"a\"]}\nproject: \"repo-1\"\nquestion: \"q\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "pause_campaign/standard": {
+  "brief": "Proposal p-example · pause campaign\nHost / campaign: host-1 / c-1",
+  "full": "Proposal p-example · pause campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nHost / campaign: host-1 / c-1\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "pause_project/standard": {
+  "brief": "Proposal p-example · pause project\nRemote/project: host-1 / repo-1\nPause prevents new tasks; already running SLURM allocations are not cancelled.",
+  "full": "Proposal p-example · pause project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRemote/project: host-1 / repo-1\nPause prevents new tasks; already running SLURM allocations are not cancelled.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "prepare_learning_update/standard": {
+  "brief": "Proposal p-example · prepare learning update\nRepository: amazonia\nAsset: src/amazonia/agent/skills/github-development/references/coding.md\nBaseline digest: 831dd292d100dd30def67dbd57966862f10ad7d59163d0f04c4f0515a2cfdecb",
+  "full": "Proposal p-example · prepare learning update\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRepository: amazonia\nAsset: src/amazonia/agent/skills/github-development/references/coding.md\nBaseline digest: 831dd292d100dd30def67dbd57966862f10ad7d59163d0f04c4f0515a2cfdecb\nCreates one local candidate file in an isolated worktree; no activation or upload.\nReview the complete replacement Markdown with details before approval.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "preview_worktree/standard": {
+  "brief": "Proposal p-example · preview worktree\nkey: \"w-known\"",
+  "full": "Proposal p-example · preview worktree\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nkey: \"w-known\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "publish_worktree/standard": {
+  "brief": "Proposal p-example · publish worktree\nbody: \"b\"\nexpected_diff: \"d\"\nkey: \"w-known\"",
+  "full": "Proposal p-example · publish worktree\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nbody: \"b\"\nexpected_diff: \"d\"\nkey: \"w-known\"\ntitle: \"t\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "record_method/standard": {
+  "brief": "Proposal p-example · record method\nlimitations: \"L\"\nmethod: \"m-1\"\nprocedure: \"P\"",
+  "full": "Proposal p-example · record method\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nlimitations: \"L\"\nmethod: \"m-1\"\nprocedure: \"P\"\nproject: \"repo-1\"\nreview_interval_days: 30\nscope: \"S\"\nsource_dossier: \"rd-1\"\ntitle: \"T\"\nvalidation_proposal: \"\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "register_host/standard": {
+  "brief": "Proposal p-example · register host\nSSH alias: host-1\nHost ID: host-1\nPinned revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "full": "Proposal p-example · register host\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nSSH alias: host-1\nHost ID: host-1\nPinned revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAuthorized roots: /srv/amazonia\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "register_input/standard": {
+  "error": "KeyError: 'cpus'"
+ },
+ "register_project/standard": {
+  "brief": "Proposal p-example · register project\ndirectory: \"<checkout>\"\nproject: \"repo-2\"",
+  "full": "Proposal p-example · register project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\ndirectory: \"<checkout>\"\nproject: \"repo-2\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "register_remote_project/standard": {
+  "brief": "Proposal p-example · register remote project\ndirectory: \"/srv/x\"\nhost: \"host-1\"\nproject: \"repo-1\"",
+  "full": "Proposal p-example · register remote project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\ndirectory: \"/srv/x\"\nhost: \"host-1\"\nproject: \"repo-1\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "remember/standard": {
+  "brief": "Proposal p-example · remember\nproject: \"repo-1\"\ntext: \"Remember the established inputs.\"",
+  "full": "Proposal p-example · remember\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nproject: \"repo-1\"\ntext: \"Remember the established inputs.\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "research_dossier/standard": {
+  "brief": "Proposal p-example · research dossier\ndepth: \"targeted\"\nproject: \"repo-1\"\nqueries: [\"a\"]",
+  "full": "Proposal p-example · research dossier\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\ndepth: \"targeted\"\nproject: \"repo-1\"\nqueries: [\"a\"]\nquestion: \"q\"\nscope: \"\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "resume_campaign/standard": {
+  "brief": "Proposal p-example · resume campaign\nHost / campaign: host-1 / c-1",
+  "full": "Proposal p-example · resume campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nHost / campaign: host-1 / c-1\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "resume_project/standard": {
+  "brief": "Proposal p-example · resume project\nRemote/project: host-1 / repo-1\nPause prevents new tasks; already running SLURM allocations are not cancelled.",
+  "full": "Proposal p-example · resume project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRemote/project: host-1 / repo-1\nPause prevents new tasks; already running SLURM allocations are not cancelled.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "save_evolution_policy/standard": {
+  "brief": "Proposal p-example · save evolution policy\npolicy: {\"enabled\": true, \"id\": \"safe-evolve\", \"interval_hours\": 24, \"max_api_cost\": 1.5, \"max_evaluations\": 2, \"max_generations\": 2, \"objective\": \"Improve correctness\", \"target\": \"code\"}",
+  "full": "Proposal p-example · save evolution policy\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\npolicy: {\"enabled\": true, \"id\": \"safe-evolve\", \"interval_hours\": 24, \"max_api_cost\": 1.5, \"max_evaluations\": 2, \"max_generations\": 2, \"objective\": \"Improve correctness\", \"target\": \"code\"}\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "schedule_evolution/default-model": {
+  "brief": "Proposal p-example · schedule evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
+  "full": "Proposal p-example · schedule evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "schedule_evolution/standard": {
+  "brief": "Proposal p-example · schedule evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
+  "full": "Proposal p-example · schedule evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "search_literature/default-limit": {
+  "brief": "Proposal p-example · search literature\nquery: \"variant calling\"",
+  "full": "Proposal p-example · search literature\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nquery: \"variant calling\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "search_literature/standard": {
+  "brief": "Proposal p-example · search literature\nlimit: 8\nquery: \"variant calling\"",
+  "full": "Proposal p-example · search literature\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nlimit: 8\nquery: \"variant calling\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "search_repositories/default-limit": {
+  "brief": "Proposal p-example · search repositories\nquery: \"variant calling\"",
+  "full": "Proposal p-example · search repositories\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nquery: \"variant calling\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "search_repositories/standard": {
+  "brief": "Proposal p-example · search repositories\nlimit: 8\nquery: \"variant calling\"",
+  "full": "Proposal p-example · search repositories\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nlimit: 8\nquery: \"variant calling\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "set_evolution_enabled/standard": {
+  "brief": "Proposal p-example · set evolution enabled\nImmutable policy ID: safe-evolve\nFuture experiments: PAUSE\nExisting running evaluations are not cancelled automatically.",
+  "full": "Proposal p-example · set evolution enabled\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nImmutable policy ID: safe-evolve\nFuture experiments: PAUSE\nExisting running evaluations are not cancelled automatically.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "set_visualization/standard": {
+  "brief": "Proposal p-example · set visualization\nvalues: {\"r_theme\": \"minimal\"}",
+  "full": "Proposal p-example · set visualization\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nvalues: {\"r_theme\": \"minimal\"}\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "start_evolution/default-model": {
+  "brief": "Proposal p-example · start evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
+  "full": "Proposal p-example · start evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "start_evolution/standard": {
+  "brief": "Proposal p-example · start evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
+  "full": "Proposal p-example · start evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "submit_campaign/standard": {
+  "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",
+  "full": "Proposal p-example · submit campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1\nSteps: 1; maximum parallel: 1\nApproved total CPU minutes: 2000\nApproved total GPU minutes: 0\nInputs: none registered\nCampaign dependencies: none\n  • prepare (command): 1 CPUs / 100 MB / 10 min; max attempts 1\n    Approved command: python3 -c print('sample')\n    Declared outputs: result.txt\nIndependent scientific QC must be approved separately before acceptance.\nExact campaign fingerprint: b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "submit_campaign/with-qc": {
+  "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",
+  "full": "Proposal p-example · submit campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1\nSteps: 1; maximum parallel: 1\nApproved total CPU minutes: 2000\nApproved total GPU minutes: 0\nInputs: none registered\nCampaign dependencies: none\n  • prepare (command): 1 CPUs / 100 MB / 10 min; max attempts 1\n    Approved command: python3 -c print('sample')\n    Declared outputs: result.txt\nIndependent QC evaluator: /srv/validate.py\nQC fingerprint: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n    Required QC: support min 3\nScientific acceptance requires a separate reviewer signoff.\nExact campaign fingerprint: b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "submit_scientific_qc/standard": {
+  "brief": "Proposal p-example · submit scientific qc\nScientific campaign: c-1\nApproved evaluator: /srv/validate.py\nEvaluator SHA256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "full": "Proposal p-example · submit scientific qc\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nScientific campaign: c-1\nApproved evaluator: /srv/validate.py\nEvaluator SHA256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nResource allocation: {'account': '', 'cpus': 1, 'gpus': 0, 'memory_mb': 100, 'minutes': 5, 'partition': 'cpu', 'qos': ''}\n    Scientific threshold: support min 3\nScientific acceptance still requires a separate researcher approval.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "sync_memory/standard": {
+  "brief": "Proposal p-example · sync memory\nhost: \"host-1\"\nprojects: [\"repo-1\"]",
+  "full": "Proposal p-example · sync memory\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nhost: \"host-1\"\nprojects: [\"repo-1\"]\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "test_worktree/default-timeout": {
+  "brief": "Proposal p-example · test worktree\nargv: [\"pytest\"]\nkey: \"w-known\"",
+  "full": "Proposal p-example · test worktree\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nargv: [\"pytest\"]\nkey: \"w-known\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "test_worktree/standard": {
+  "brief": "Proposal p-example · test worktree\nargv: [\"pytest\"]\nkey: \"w-known\"\ntimeout: 60",
+  "full": "Proposal p-example · test worktree\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nargv: [\"pytest\"]\nkey: \"w-known\"\ntimeout: 60\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/authorize-entire-review-enabled": {
+  "brief": "Proposal p-example · authorize entire review\nProject: repo-1\nRead-only Entire Trail and findings access: ENABLED; may expose development discussions to Core\nGlobal Entire activity and unrelated projects remain inaccessible.",
+  "full": "Proposal p-example · authorize entire review\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nRead-only Entire Trail and findings access: ENABLED; may expose development discussions to Core\nGlobal Entire activity and unrelated projects remain inaccessible.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-exploration": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nModel-selected sandbox commands: up to 60 seconds, eight calls, and no network. Only independent final checks can verify completion.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-regression-and-checks": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nNew regression files authorized for creation [\"tests/r99/test_new.py\"]\nRequired output checks [{\"contains\": \"ok\", \"path\": \"out.txt\"}]\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-reproduction": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nRegression check tests/test_case.py::test_case must exit 1 before edits and pass in final verification.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-reproduction-signature": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nRegression check tests/test_case.py::test_case must exit 1 before edits and pass in final verification.\nRequired failure signature: [\"AssertionError\"]\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-tests-note": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: read-only",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: read-only\nMax execution: 600 seconds\nNo automatic preflight tests specified\nApproved preflight tests: []\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nTests run in the sandbox.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-write-repairs-0": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox\nMax execution: 600 seconds\nSandbox test reserve: 180 seconds\nApproved preflight tests: [[\"pytest\", \"-q\"]]\nMax automatic sandbox repairs: 0\nEgin traces stay local; no automatic transcript export.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/code-task-write-repairs-1": {
+  "brief": "Proposal p-example · code task\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox",
+  "full": "Proposal p-example · code task\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nProject: repo-1\nGoal: Read the README\nCode edits: allowed in sandbox\nMax execution: 600 seconds\nSandbox test reserve: 180 seconds\nApproved preflight tests: [[\"pytest\", \"-q\"]]\nMax automatic sandbox repairs: 1\nEgin traces stay local; no automatic transcript export.\nThe worker may spend one repair round on diagnostic tests. Final verification is reserved.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/generic-value-over-200": {
+  "brief": "Proposal p-example · register project\ndirectory: \"<checkout>\"\nproject: \"repo-2\"\nnote: \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn…",
+  "full": "Proposal p-example · register project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\ndirectory: \"<checkout>\"\nproject: \"repo-2\"\nnote: \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn…\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/install-software-conda": {
+  "brief": "Proposal p-example · install software\nBackend: conda\nWalltime limit: 600 seconds\nTarget: new isolated Home software environment",
+  "full": "Proposal p-example · install software\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nBackend: conda\nWalltime limit: 600 seconds\nTarget: new isolated Home software environment\nSources: samtools=1.20\n    Smoke test: [\"samtools\", \"--version\"]\nThird-party installation executes code; site policy and trust must be reviewed.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/install-software-container": {
+  "brief": "Proposal p-example · install software\nBackend: container\nWalltime limit: 900 seconds\nTarget: new isolated Home software environment",
+  "full": "Proposal p-example · install software\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nBackend: container\nWalltime limit: 900 seconds\nTarget: new isolated Home software environment\nSources: registry.example/tools:1\n    Smoke test: [\"tool\", \"--version\"]\nThird-party installation executes code; site policy and trust must be reviewed.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/investigate-code-acceptance": {
+  "brief": "Proposal p-example · investigate code\nWRITABLE isolated candidates. No merge or publication.\nShared independent acceptance {\"command\": [\"pytest\", \"-q\"]}\nCandidate project: repo-1",
+  "full": "Proposal p-example · investigate code\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nWRITABLE isolated candidates. No merge or publication.\nShared independent acceptance {\"command\": [\"pytest\", \"-q\"]}\nCandidate project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1\nRevision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMaximum combined worker time 100s\nread [explorer] (90s; dependencies none) — Read the README\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/investigate-dossier-no-abstracts": {
+  "brief": "Proposal p-example · investigate dossier\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1",
+  "full": "Proposal p-example · investigate dossier\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRead-only project: repo-1\nModel: ollama-local:fixture\nConcurrent investigations: up to 1\nDossier: sample\nEvidence digest: 3c9b9655643b88c3678616568f809e878fcf4ee595f05b6a4425410fd24a5a9d\nInclude abstract excerpts: no\nMaximum combined worker time 90s\nread [researcher] (90s; dependencies none) — Read the README\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/learn-instinct-project-record": {
+  "brief": "Proposal p-example · learn instinct\nOperation: record; role: code\nScope: repo-1\nName: read-first; prior: r-1",
+  "full": "Proposal p-example · learn instinct\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nOperation: record; role: code\nScope: repo-1\nName: read-first; prior: r-1\nTrigger: Before editing code\nBehavior: Read the existing tests.\nSource: feedback; evidence: []\nAdvisory learning only; cannot change permissions or scientific QC.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/learn-instinct-retire": {
+  "brief": "Proposal p-example · learn instinct\nOperation: retire; role: code\nScope: GLOBAL (explicitly generalized feedback)\nName: read-first; prior: new",
+  "full": "Proposal p-example · learn instinct\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nOperation: retire; role: code\nScope: GLOBAL (explicitly generalized feedback)\nName: read-first; prior: new\nAdvisory learning only; cannot change permissions or scientific QC.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/register-input-no-checksum": {
+  "brief": "Proposal p-example · register input\nHost: host-1\nImmutable input ID: k\nExisting source path: /x",
+  "full": "Proposal p-example · register input\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nHost: host-1\nImmutable input ID: k\nExisting source path: /x\nVerification: SHA256 on scheduled compute node\nExpected checksum: compute and record\nHashing allocation: 1 CPUs, 100 MB, 5 minutes\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/register-input-with-checksum": {
+  "brief": "Proposal p-example · register input\nHost: host-1\nImmutable input ID: k\nExisting source path: /x",
+  "full": "Proposal p-example · register input\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nHost: host-1\nImmutable input ID: k\nExisting source path: /x\nVerification: SHA256 on scheduled compute node\nExpected checksum: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nHashing allocation: 1 CPUs, 100 MB, 5 minutes\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/retired-action": {
+  "brief": "Proposal p-example · retired action\nname: \"old\"\ncount: 2",
+  "full": "Proposal p-example · retired action\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nname: \"old\"\ncount: 2\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/set-evolution-enabled-true": {
+  "brief": "Proposal p-example · set evolution enabled\nImmutable policy ID: safe-evolve\nFuture experiments: RESUME\nExisting running evaluations are not cancelled automatically.",
+  "full": "Proposal p-example · set evolution enabled\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nImmutable policy ID: safe-evolve\nFuture experiments: RESUME\nExisting running evaluations are not cancelled automatically.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/submit-campaign-code-step": {
+  "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",
+  "full": "Proposal p-example · submit campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1\nSteps: 1; maximum parallel: 1\nApproved total CPU minutes: 2000\nApproved total GPU minutes: 0\nInputs: input-1\nCampaign dependencies: none\n  • prepare (code): 1 CPUs / 100 MB / 10 min; max attempts 1\n    Coding goal: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n    Recovery ceilings: 512 MB, 30 min\n    Compute preflight: 1 CPUs / 100 MB / 5 min\n    Approved preflight argv: [\"pytest\", \"-q\"]\n    Validated software environment: amazonia-env\n    Approved dependency recovery: {\"action\": \"retry\", \"when\": \"missing\"}\n    Declared outputs: result.txt\nIndependent scientific QC must be approved separately before acceptance.\nExact campaign fingerprint: b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/submit-campaign-code-step-with-qc": {
+  "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",
+  "full": "Proposal p-example · submit campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1\nSteps: 1; maximum parallel: 1\nApproved total CPU minutes: 2000\nApproved total GPU minutes: 0\nInputs: input-1\nCampaign dependencies: none\n  • prepare (code): 1 CPUs / 100 MB / 10 min; max attempts 1\n    Coding goal: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n    Recovery ceilings: 512 MB, 30 min\n    Compute preflight: 1 CPUs / 100 MB / 5 min\n    Approved preflight argv: [\"pytest\", \"-q\"]\n    Validated software environment: amazonia-env\n    Approved dependency recovery: {\"action\": \"retry\", \"when\": \"missing\"}\n    Declared outputs: result.txt\nIndependent QC evaluator: /srv/validate.py\nQC fingerprint: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n    Required QC: support min 3\nScientific acceptance requires a separate reviewer signoff.\nExact campaign fingerprint: b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "variant/submit-campaign-long-command": {
+  "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",
+  "full": "Proposal p-example · submit campaign\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1\nSteps: 1; maximum parallel: 1\nApproved total CPU minutes: 2000\nApproved total GPU minutes: 0\nInputs: none registered\nCampaign dependencies: none\n  • prepare (command): 1 CPUs / 100 MB / 10 min; max attempts 1\n    Approved command: python3 -c xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    Recovery ceilings: 256 MB, 10 min\n    Declared outputs: result.txt\nIndependent scientific QC must be approved separately before acceptance.\nExact campaign fingerprint: b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "visual_review/pdf-page": {
+  "brief": "Proposal p-example · visual review\nArtifact: repo-1 / fixture.pdf (page 2)\nDestination: http://127.0.0.1:11434/v1 · ollama-local:fixture\nPurpose: What is shown?",
+  "full": "Proposal p-example · visual review\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nArtifact: repo-1 / fixture.pdf (page 2)\nDestination: http://127.0.0.1:11434/v1 · ollama-local:fixture\nPurpose: What is shown?\nSource SHA-256: 70ea06053509b85e86aaa7ae9a844c489068f32741581cb6b773af42e272d088\nOne reduced-resolution PNG will be sent to this model endpoint.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ },
+ "visual_review/standard": {
+  "brief": "Proposal p-example · visual review\nArtifact: repo-1 / fixture.png (page 1)\nDestination: http://127.0.0.1:11434/v1 · ollama-local:fixture\nPurpose: What is shown?",
+  "full": "Proposal p-example · visual review\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nArtifact: repo-1 / fixture.png (page 1)\nDestination: http://127.0.0.1:11434/v1 · ollama-local:fixture\nPurpose: What is shown?\nSource SHA-256: 70ea06053509b85e86aaa7ae9a844c489068f32741581cb6b773af42e272d088\nOne reduced-resolution PNG will be sent to this model endpoint.\n\nUse 'details p-example' to inspect the exact immutable parameters."
+ }
+}

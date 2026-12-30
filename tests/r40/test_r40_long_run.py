@@ -1,4 +1,4 @@
-"""R40: one objective carried across many automatic slices with a small context, fake runner only.
+"""One objective carried across many automatic slices with a small context, fake runner only.
 
 200 model steps, 20 KB tool results and a context budget far below the transcript: the three
 compaction tiers must keep the run going without a Blocked, the ledger must keep the objective and
@@ -13,8 +13,9 @@ import pytest
 
 from amazonia import auto_continue as ac, events as ev
 from amazonia.actions import Actions
-from amazonia.auto_continue import ContinuationLimits
+from amazonia.autonomy import ContinuationLimits
 from amazonia.chat_engine import ChatEngine
+from amazonia.continuation_view import slice_usage
 from amazonia.egin_runtime import EginSession, TurnBudgetExhausted
 from amazonia.process import Result
 from amazonia.task_ledger import ledger
@@ -127,7 +128,7 @@ def test_the_ledger_keeps_the_objective_and_counts_every_slice(home, binary, roo
     run = Run(home, binary)
     drive(home, run)
     state = home.store.get("egin_sessions", SESSION)
-    slices = ac.slice_usage(home.store, SESSION)
+    slices = slice_usage(home.store, SESSION)
     assert slices >= 6  # 200 steps at 30 per slice, the first slice not counted
     shown = ledger(state, home.store, SESSION)
     assert shown["slices"] == slices
@@ -177,7 +178,7 @@ def test_a_proposal_made_mid_run_stops_the_continuation(home, binary, roomier_co
     assert Actions(home).get(made["rec"]["id"], SESSION)["status"] == "pending"
     state = home.store.get("egin_sessions", SESSION)
     assert state["status"] == "running" and OBJECTIVE in json.dumps(state["messages"])
-    assert ledger(state, home.store, SESSION)["slices"] == ac.slice_usage(home.store, SESSION)
+    assert ledger(state, home.store, SESSION)["slices"] == slice_usage(home.store, SESSION)
     for event in seen:
         ev.validate(event)
     # Approving nothing changes nothing: the next slice would be the owner's decision.

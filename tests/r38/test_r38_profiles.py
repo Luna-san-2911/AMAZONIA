@@ -1,4 +1,4 @@
-"""R38 P3.3: model-family profiles in the Home system prompt, and the failed-last-execution flag.
+"""model-family profiles in the Home system prompt, and the failed-last-execution flag.
 
 Guidance is chosen by model family (never by route URL) and appears once, in the Home
 system prompt, instead of being appended to every user message. A final reply that follows
@@ -17,10 +17,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from amazonia import chat, egin_runtime as runtime
+from amazonia import chat, egin_runtime as runtime, home_migration
 from amazonia.actions import Actions
 from amazonia.core_tools import create_tools
 from amazonia.egin_bridge import Capabilities
+from amazonia.model_profiles import short_turn_note
 from amazonia.process import Result
 from amazonia.providers import NAVIGATOR_URL, byok_selection
 from amazonia.skill_assets import AGENT
@@ -32,10 +33,9 @@ NAVIGATOR = "byok:chat-completions:" + NAVIGATOR_URL + "|nemotron-3-super-120b-a
 OTHER_ROUTE = byok_selection("chat-completions", "https://gw.example.org/v1", "nemotron-3-super-120b-a12b")
 NEMOTRON_IN_URL = byok_selection("chat-completions", "https://nemotron.example.org/v1", "model-x")
 GENERIC = "ollama-local:fixture"
-# The current Home specs: P3.2's, plus inspect_local (P4.6) and answer_project (P5.3) in the action enum.
-HOME_SPECS_SHA256 = "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014"
-# The previous release's (R37) Home prompt: instructions.md alone, as bound (stripped) and as
-# _upgrade_home_prompt hashes a system message (prompt + "\n"). Frozen for P3.5.
+from specs_digest import HOME_SPECS_SHA256
+# The archived 61a2ebf Home prompt: instructions.md alone, as bound (stripped) and as
+# _upgrade_home_prompt hashes a system message (prompt + "\n"). Frozen so migration can verify old checkpoints.
 R37_PROMPT = (Path(__file__).parent / "fixtures" / "home_prompt_r37.md").read_text(encoding="utf-8").strip()
 R37_INSTRUCTIONS_DIGEST = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
 # The new Home prompts, pinned per family so any further change is deliberate.
@@ -92,7 +92,7 @@ def test_crlf_profile_files_give_the_same_prompt(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "AGENT", copy)
     for selection, prompt in expected.items():
         assert home_instructions(tmp_path / "c", selection) == prompt
-    assert runtime._turn_guidance(NAVIGATOR, 2) == (AGENT / "bounded_turn.md").read_text(encoding="utf-8").strip()
+    assert short_turn_note(NAVIGATOR, 2) == (AGENT / "bounded_turn.md").read_text(encoding="utf-8").strip()
 
 
 def test_the_same_model_on_two_routes_gets_the_same_home_prompt(tmp_path):
@@ -143,7 +143,7 @@ def test_a_user_message_no_longer_repeats_the_static_guidance(home, monkeypatch)
     (GENERIC, 2, False), (NEMOTRON_IN_URL, 2, False),
 ])
 def test_only_the_short_turn_note_stays_per_turn(selection, steps, expected):
-    text = runtime._turn_guidance(selection, steps)
+    text = short_turn_note(selection, steps)
     assert text == ((AGENT / "bounded_turn.md").read_text(encoding="utf-8").strip() if expected else "")
     assert "Answer hypothetical decisions" not in text
 
@@ -175,7 +175,7 @@ def _sent(tmp_path, selection, instructions, steps):
 @pytest.mark.parametrize("steps", [1, 3, 4, 60])
 def test_non_home_nemotron_sessions_send_what_they_sent_before(tmp_path, binary, monkeypatch, steps):
     """B5, workers and investigations: start_turn never added per-turn text to a non-Home
-    session (nor at HEAD before P3.3), and they receive no profile, so both B5 arms are unchanged."""
+    session before Home prompt profiles existed, and they receive no profile, so both B5 arms are unchanged."""
     from amazonia import providers
     monkeypatch.setenv(providers.credential_name(providers.credential_scope(NAVIGATOR)), "test-key")
     base = AGENT.joinpath("instructions.md").read_text(encoding="utf-8").strip()
@@ -219,12 +219,12 @@ def test_reporting_guidance_names_failed_and_the_last_execution():
 
 def test_the_previous_home_prompt_is_recorded_for_the_migration():
     assert digest(R37_PROMPT) == R37_INSTRUCTIONS_DIGEST
-    assert hashlib.sha256((R37_PROMPT + "\n").encode()).hexdigest() == runtime.R37_HOME_PROMPT_SHA256
-    # A checkpoint the previous release wrote carries exactly that prompt as its system message.
+    assert hashlib.sha256((R37_PROMPT + "\n").encode()).hexdigest() == home_migration.R37_HOME_PROMPT_SHA256
+    # The archived checkpoint fixture carries exactly that prompt as its system message.
     fixture = json.loads((Path(__file__).parents[1] / "fixtures" /
                           "r38-p31-previous-release-navigator-home.json").read_text(encoding="utf-8"))
     system = fixture["state"]["messages"][0]["content"].partition("\n\n# Environment\n")[0]
-    assert hashlib.sha256((system.replace("\r\n", "\n") + "\n").encode()).hexdigest() == runtime.R37_HOME_PROMPT_SHA256
+    assert hashlib.sha256((system.replace("\r\n", "\n") + "\n").encode()).hexdigest() == home_migration.R37_HOME_PROMPT_SHA256
 
 
 def test_the_new_home_prompts_are_pinned(tmp_path):
@@ -235,7 +235,7 @@ def test_the_new_home_prompts_are_pinned(tmp_path):
 def test_tool_specs_and_fingerprints_are_unchanged(home, core_call):
     assert digest(Capabilities(create_tools(home, Actions(home), "binding")).specs) == HOME_SPECS_SHA256
     from amazonia.user_turn import record_user_turn
-    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # R39 F2.2 gate
+    record_user_turn(home.store, "replay", "remember to use the reviewed pipeline")  # records a user request, which the remember gate requires
     failed, proposal = core_call("propose", {"action": "remember", "parameters": {
         "project": "project-1", "text": "Use the reviewed pipeline."}})
     assert not failed

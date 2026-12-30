@@ -1,4 +1,4 @@
-"""Pin the Egin release assets of one tag into src/amazonia/egin_prebuilt.py (R38 P4.5).
+"""Pin the Egin release assets of one tag into src/amazonia/egin_prebuilt.py.
 
 Step two of the release (docs/DEPLOYMENT.md, "Prebuilt Egin binaries"): after the
 egin-binaries workflow has uploaded the assets of TAG, download them with `gh`, verify each
@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "src" / "amazonia" / "egin_prebuilt.py"
+CLI_DESCRIPTION = "Pin the Egin release assets of one tag into src/amazonia/egin_prebuilt.py (R38 P4.5)."
 TRIPLES = ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
 BLOCK = re.compile(r"# BEGIN PINS.*?\n# END PINS\n", re.S)
 
@@ -59,7 +60,7 @@ def render(pins):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("tag")
     parser.add_argument("--repo", default="Luna-san-2911/AMAZONIA")
     parser.add_argument("--check", action="store_true", help="Verify only; do not write")

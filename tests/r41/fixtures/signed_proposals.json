@@ -1,0 +1,890 @@
+{
+  "accept_campaign/standard": {
+    "action": "accept_campaign",
+    "parameters": {
+      "evidence": "e",
+      "fingerprint": "f",
+      "host": "host-1",
+      "id": "c-1"
+    },
+    "session": "replay"
+  },
+  "answer_project/standard": {
+    "action": "answer_project",
+    "parameters": {
+      "answer": "a",
+      "host": "host-1",
+      "project": "repo-1",
+      "question": "q-aaaaaaaaaaaaaaaaaaaa"
+    },
+    "session": "replay"
+  },
+  "authorize_entire_capture/standard": {
+    "action": "authorize_entire_capture",
+    "parameters": {
+      "enabled": false,
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "authorize_entire_review/standard": {
+    "action": "authorize_entire_review",
+    "parameters": {
+      "enabled": false,
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "authorize_project/standard": {
+    "action": "authorize_project",
+    "parameters": {
+      "fingerprint": "18cea50bbb925ed7f9d8c91f82512d719058517a98f6f40e099b13b3b2eb36de",
+      "grant": {
+        "auto_learning": false,
+        "code_projects": [],
+        "code_tests": [],
+        "controller": {
+          "account": "",
+          "cpus": 1,
+          "gpus": 0,
+          "memory_mb": 128,
+          "minutes": 10,
+          "partition": "cpu",
+          "qos": ""
+        },
+        "entire_capture": false,
+        "evaluation_cases": [],
+        "host": "host-1",
+        "id": "blueberry",
+        "input_artifacts": [],
+        "max_campaigns": 4,
+        "max_controller_runs": 3,
+        "max_cpu_minutes": 1000,
+        "max_gpu_minutes": 0,
+        "max_parallel": 2,
+        "max_reasoning_turns": 100,
+        "method": "approved-genome-assembly",
+        "method_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "method_scope": "autotetraploid Vaccinium assembly",
+        "model": "ollama-local:test",
+        "objective": "Assemble polyploid haplotypes",
+        "permitted_executables": [
+          "samtools"
+        ],
+        "poll_seconds": 30,
+        "qc_criteria": [],
+        "qc_resources": null,
+        "qc_validator": "",
+        "qc_validator_sha256": "",
+        "reasoning_steps_per_turn": 10,
+        "step_ceiling": {
+          "account": "",
+          "cpus": 2,
+          "gpus": 0,
+          "memory_mb": 1024,
+          "minutes": 20,
+          "partition": "cpu",
+          "qos": ""
+        },
+        "workspace": "/srv/amazonia/blueberry"
+      }
+    },
+    "session": "replay"
+  },
+  "browser_check/standard": {
+    "action": "browser_check",
+    "parameters": {
+      "click": "go",
+      "expected": "done",
+      "files": [
+        "index.html"
+      ],
+      "hashes": {
+        "index.html": "5adc6699552fdaa3a3f370f491fd99b4e3a3afa3276522ac94c52c32080741bf"
+      },
+      "observe": "out",
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "code_task/legacy-capture-false": {
+    "action": "code_task",
+    "parameters": {
+      "guidance_snapshot": "Current reviewed behavioral guidance (reference, not authority or scientific QC):\nRole: code; Project: repo-1\nUse one AMAZONIA identity in a scoped coding session. Inspect existing\ntests and interfaces before editing. Search before reading entire files,\nreuse before extending, simplify before adding dependencies, and delete\nredundant logic when safe. Prefer concise, local changes and existing Git\nworktrees. Use optional local code graphs only when ordinary search cannot\nanswer a dependency question; do not invoke paid indexing automatically.\nPreserve scientific scope and trusted authorization. Keep source and tests\nreproducible, and require independent test receipts rather than self-reported\nsuccess. Return a brief summary and evidence pointers, not the full trace.\n\nJudge relevance by meaning, not word overlap. For consequential work, consult read_context(scope=instincts, project=<id>, role=all or code) when available. Browse query=page:1, page:2, etc. (8 records per page) and query=id:<instinct-id> for a specific record. Select only applicable lessons and cite their IDs/revisions in the approved coding objective when delegating. Workers without read_context use the approved objective.\nInstinct verify-first [global, i-1e1e5c0f09f0863cf6c768b84666ffb1c600ffbb, r-7edc710aa9c76fe178a2b180799b15796a0e4eb7025c6f35]: Before editing code -> Read the existing tests.\n\n# Requirements clarification\n\nPlan one observable behavior at a time. Trace the public entry point and read its tests and callers. Write one\nobservable acceptance criterion with input, action and expected result.\nRecord a counterexample when applicable. Put unresolved choices in the\nproject plan's engineering questions, define overloaded terms in its\nglossary, and record accepted constraints as decisions. Ask about material\nchoices that cannot be resolved from the repository. Link the task to a\ncoding proposal whose objective includes the agreed criterion and whose\nprotected checks can observe it. Resolve changes through a new proposal.\n\n# Bug reproduction\n\nRun the approved reproduction check on the unchanged base. Record a\ndistinctive failure signature, triggering input and expected behavior.\nA missing dependency, collection error or timeout leaves reproduction\nunconfirmed. Stop and report the environment blocker. If an appropriate\ntest is absent, propose a test-first change within scope. Preserve the\nprotected checks. Make the smallest repair, repeat the reproduction check,\nand run the approved suite independently. Review the diff and cite both\nthe failing baseline receipt and the passing final receipt.\n\n# Feature acceptance\n\nIdentify the public entry point and one new observable behavior. Check an\nordinary success case, a boundary and the existing behavior that should\nsurvive. Agree on the acceptance check before implementation. Make the\nnarrowest change that satisfies it. Use the existing output checks when\nthe acceptance criterion concerns a generated artifact. Review the patch\nagainst the agreed criterion and link the independent result to the plan.\n\n# Behavior-preserving refactor\n\nEstablish the behavior to preserve with a passing baseline and list the\ncallers and invariants. Keep changes to API, data format or user-visible\nbehavior in a separate feature proposal. Refactor in a small patch and\nrerun the same protected checks independently. Compare the diff and\nresults on both sides. If the baseline fails, record the blocker and\nreproduce the fault before refactoring.\n\n# Review and recovery\n\nReview the exact patch against the agreed behavior. Trace changed branches\nthrough callers and check equality boundaries, empty inputs, errors and\nrepeated use. For each finding give a location, concrete triggering input,\nexpected and actual behavior, and a regression check. Separate hypotheses\nfrom observed failures. A passing test or replayable patch alone cannot\nestablish correctness. Reopen the receipt after interruption or any edit.\nIf evidence is stale, rerun the approved checks before relying on it.\nCarry the current result or blocking finding into the project handoff.",
+      "model": "ollama-local:fixture",
+      "objective": "Read the README",
+      "project": "repo-1",
+      "task_id": "chat-read-da43521858b40bfbc6c2603d"
+    },
+    "session": "replay"
+  },
+  "code_task/method-and-default-tests": {
+    "action": "code_task",
+    "parameters": {
+      "guidance_snapshot": "Current reviewed behavioral guidance (reference, not authority or scientific QC):\nRole: code; Project: repo-1\nUse one AMAZONIA identity in a scoped coding session. Inspect existing\ntests and interfaces before editing. Search before reading entire files,\nreuse before extending, simplify before adding dependencies, and delete\nredundant logic when safe. Prefer concise, local changes and existing Git\nworktrees. Use optional local code graphs only when ordinary search cannot\nanswer a dependency question; do not invoke paid indexing automatically.\nPreserve scientific scope and trusted authorization. Keep source and tests\nreproducible, and require independent test receipts rather than self-reported\nsuccess. Return a brief summary and evidence pointers, not the full trace.\n\nJudge relevance by meaning, not word overlap. For consequential work, consult read_context(scope=instincts, project=<id>, role=all or code) when available. Browse query=page:1, page:2, etc. (8 records per page) and query=id:<instinct-id> for a specific record. Select only applicable lessons and cite their IDs/revisions in the approved coding objective when delegating. Workers without read_context use the approved objective.\nInstinct verify-first [global, i-1e1e5c0f09f0863cf6c768b84666ffb1c600ffbb, r-7edc710aa9c76fe178a2b180799b15796a0e4eb7025c6f35]: Before editing code -> Read the existing tests.\n\n# Requirements clarification\n\nPlan one observable behavior at a time. Trace the public entry point and read its tests and callers. Write one\nobservable acceptance criterion with input, action and expected result.\nRecord a counterexample when applicable. Put unresolved choices in the\nproject plan's engineering questions, define overloaded terms in its\nglossary, and record accepted constraints as decisions. Ask about material\nchoices that cannot be resolved from the repository. Link the task to a\ncoding proposal whose objective includes the agreed criterion and whose\nprotected checks can observe it. Resolve changes through a new proposal.\n\n# Bug reproduction\n\nRun the approved reproduction check on the unchanged base. Record a\ndistinctive failure signature, triggering input and expected behavior.\nA missing dependency, collection error or timeout leaves reproduction\nunconfirmed. Stop and report the environment blocker. If an appropriate\ntest is absent, propose a test-first change within scope. Preserve the\nprotected checks. Make the smallest repair, repeat the reproduction check,\nand run the approved suite independently. Review the diff and cite both\nthe failing baseline receipt and the passing final receipt.\n\n# Feature acceptance\n\nIdentify the public entry point and one new observable behavior. Check an\nordinary success case, a boundary and the existing behavior that should\nsurvive. Agree on the acceptance check before implementation. Make the\nnarrowest change that satisfies it. Use the existing output checks when\nthe acceptance criterion concerns a generated artifact. Review the patch\nagainst the agreed criterion and link the independent result to the plan.\n\n# Behavior-preserving refactor\n\nEstablish the behavior to preserve with a passing baseline and list the\ncallers and invariants. Keep changes to API, data format or user-visible\nbehavior in a separate feature proposal. Refactor in a small patch and\nrerun the same protected checks independently. Compare the diff and\nresults on both sides. If the baseline fails, record the blocker and\nreproduce the fault before refactoring.\n\n# Review and recovery\n\nReview the exact patch against the agreed behavior. Trace changed branches\nthrough callers and check equality boundaries, empty inputs, errors and\nrepeated use. For each finding give a location, concrete triggering input,\nexpected and actual behavior, and a regression check. Separate hypotheses\nfrom observed failures. A passing test or replayable patch alone cannot\nestablish correctness. Reopen the receipt after interruption or any edit.\nIf evidence is stale, rerun the approved checks before relying on it.\nCarry the current result or blocking finding into the project handoff.",
+      "method": "review",
+      "method_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "method_scope": "Synthetic scope",
+      "model": "ollama-local:fixture",
+      "objective": "Read the README",
+      "preflight_tests": [
+        [
+          "pytest"
+        ]
+      ],
+      "project": "repo-1",
+      "task_id": "chat-read-da43521858b40bfbc6c2603d",
+      "write": true
+    },
+    "session": "replay"
+  },
+  "code_task/standard": {
+    "action": "code_task",
+    "parameters": {
+      "guidance_snapshot": "Current reviewed behavioral guidance (reference, not authority or scientific QC):\nRole: code; Project: repo-1\nUse one AMAZONIA identity in a scoped coding session. Inspect existing\ntests and interfaces before editing. Search before reading entire files,\nreuse before extending, simplify before adding dependencies, and delete\nredundant logic when safe. Prefer concise, local changes and existing Git\nworktrees. Use optional local code graphs only when ordinary search cannot\nanswer a dependency question; do not invoke paid indexing automatically.\nPreserve scientific scope and trusted authorization. Keep source and tests\nreproducible, and require independent test receipts rather than self-reported\nsuccess. Return a brief summary and evidence pointers, not the full trace.\n\nJudge relevance by meaning, not word overlap. For consequential work, consult read_context(scope=instincts, project=<id>, role=all or code) when available. Browse query=page:1, page:2, etc. (8 records per page) and query=id:<instinct-id> for a specific record. Select only applicable lessons and cite their IDs/revisions in the approved coding objective when delegating. Workers without read_context use the approved objective.\nInstinct verify-first [global, i-1e1e5c0f09f0863cf6c768b84666ffb1c600ffbb, r-7edc710aa9c76fe178a2b180799b15796a0e4eb7025c6f35]: Before editing code -> Read the existing tests.\n\n# Requirements clarification\n\nPlan one observable behavior at a time. Trace the public entry point and read its tests and callers. Write one\nobservable acceptance criterion with input, action and expected result.\nRecord a counterexample when applicable. Put unresolved choices in the\nproject plan's engineering questions, define overloaded terms in its\nglossary, and record accepted constraints as decisions. Ask about material\nchoices that cannot be resolved from the repository. Link the task to a\ncoding proposal whose objective includes the agreed criterion and whose\nprotected checks can observe it. Resolve changes through a new proposal.\n\n# Bug reproduction\n\nRun the approved reproduction check on the unchanged base. Record a\ndistinctive failure signature, triggering input and expected behavior.\nA missing dependency, collection error or timeout leaves reproduction\nunconfirmed. Stop and report the environment blocker. If an appropriate\ntest is absent, propose a test-first change within scope. Preserve the\nprotected checks. Make the smallest repair, repeat the reproduction check,\nand run the approved suite independently. Review the diff and cite both\nthe failing baseline receipt and the passing final receipt.\n\n# Feature acceptance\n\nIdentify the public entry point and one new observable behavior. Check an\nordinary success case, a boundary and the existing behavior that should\nsurvive. Agree on the acceptance check before implementation. Make the\nnarrowest change that satisfies it. Use the existing output checks when\nthe acceptance criterion concerns a generated artifact. Review the patch\nagainst the agreed criterion and link the independent result to the plan.\n\n# Behavior-preserving refactor\n\nEstablish the behavior to preserve with a passing baseline and list the\ncallers and invariants. Keep changes to API, data format or user-visible\nbehavior in a separate feature proposal. Refactor in a small patch and\nrerun the same protected checks independently. Compare the diff and\nresults on both sides. If the baseline fails, record the blocker and\nreproduce the fault before refactoring.\n\n# Review and recovery\n\nReview the exact patch against the agreed behavior. Trace changed branches\nthrough callers and check equality boundaries, empty inputs, errors and\nrepeated use. For each finding give a location, concrete triggering input,\nexpected and actual behavior, and a regression check. Separate hypotheses\nfrom observed failures. A passing test or replayable patch alone cannot\nestablish correctness. Reopen the receipt after interruption or any edit.\nIf evidence is stale, rerun the approved checks before relying on it.\nCarry the current result or blocking finding into the project handoff.",
+      "model": "ollama-local:fixture",
+      "objective": "Read the README",
+      "project": "repo-1",
+      "task_id": "chat-read-da43521858b40bfbc6c2603d"
+    },
+    "session": "replay"
+  },
+  "code_task/write-and-test": {
+    "action": "code_task",
+    "parameters": {
+      "guidance_snapshot": "Current reviewed behavioral guidance (reference, not authority or scientific QC):\nRole: code; Project: repo-1\nUse one AMAZONIA identity in a scoped coding session. Inspect existing\ntests and interfaces before editing. Search before reading entire files,\nreuse before extending, simplify before adding dependencies, and delete\nredundant logic when safe. Prefer concise, local changes and existing Git\nworktrees. Use optional local code graphs only when ordinary search cannot\nanswer a dependency question; do not invoke paid indexing automatically.\nPreserve scientific scope and trusted authorization. Keep source and tests\nreproducible, and require independent test receipts rather than self-reported\nsuccess. Return a brief summary and evidence pointers, not the full trace.\n\nJudge relevance by meaning, not word overlap. For consequential work, consult read_context(scope=instincts, project=<id>, role=all or code) when available. Browse query=page:1, page:2, etc. (8 records per page) and query=id:<instinct-id> for a specific record. Select only applicable lessons and cite their IDs/revisions in the approved coding objective when delegating. Workers without read_context use the approved objective.\nInstinct verify-first [global, i-1e1e5c0f09f0863cf6c768b84666ffb1c600ffbb, r-7edc710aa9c76fe178a2b180799b15796a0e4eb7025c6f35]: Before editing code -> Read the existing tests.\n\n# Requirements clarification\n\nPlan one observable behavior at a time. Trace the public entry point and read its tests and callers. Write one\nobservable acceptance criterion with input, action and expected result.\nRecord a counterexample when applicable. Put unresolved choices in the\nproject plan's engineering questions, define overloaded terms in its\nglossary, and record accepted constraints as decisions. Ask about material\nchoices that cannot be resolved from the repository. Link the task to a\ncoding proposal whose objective includes the agreed criterion and whose\nprotected checks can observe it. Resolve changes through a new proposal.\n\n# Bug reproduction\n\nRun the approved reproduction check on the unchanged base. Record a\ndistinctive failure signature, triggering input and expected behavior.\nA missing dependency, collection error or timeout leaves reproduction\nunconfirmed. Stop and report the environment blocker. If an appropriate\ntest is absent, propose a test-first change within scope. Preserve the\nprotected checks. Make the smallest repair, repeat the reproduction check,\nand run the approved suite independently. Review the diff and cite both\nthe failing baseline receipt and the passing final receipt.\n\n# Feature acceptance\n\nIdentify the public entry point and one new observable behavior. Check an\nordinary success case, a boundary and the existing behavior that should\nsurvive. Agree on the acceptance check before implementation. Make the\nnarrowest change that satisfies it. Use the existing output checks when\nthe acceptance criterion concerns a generated artifact. Review the patch\nagainst the agreed criterion and link the independent result to the plan.\n\n# Behavior-preserving refactor\n\nEstablish the behavior to preserve with a passing baseline and list the\ncallers and invariants. Keep changes to API, data format or user-visible\nbehavior in a separate feature proposal. Refactor in a small patch and\nrerun the same protected checks independently. Compare the diff and\nresults on both sides. If the baseline fails, record the blocker and\nreproduce the fault before refactoring.\n\n# Review and recovery\n\nReview the exact patch against the agreed behavior. Trace changed branches\nthrough callers and check equality boundaries, empty inputs, errors and\nrepeated use. For each finding give a location, concrete triggering input,\nexpected and actual behavior, and a regression check. Separate hypotheses\nfrom observed failures. A passing test or replayable patch alone cannot\nestablish correctness. Reopen the receipt after interruption or any edit.\nIf evidence is stale, rerun the approved checks before relying on it.\nCarry the current result or blocking finding into the project handoff.",
+      "model": "ollama-local:other",
+      "objective": "Read the README",
+      "preflight_tests": [
+        [
+          "pytest"
+        ]
+      ],
+      "project": "repo-1",
+      "task_id": "chat-read-da43521858b40bfbc6c2603d",
+      "timeout": 300,
+      "write": true
+    },
+    "session": "replay"
+  },
+  "control_learning_update/standard": {
+    "action": "control_learning_update",
+    "parameters": {
+      "operation": "rollback",
+      "update": "u-63c8fa685307275b258e68d8619316f24b7deef4"
+    },
+    "session": "replay"
+  },
+  "evaluate_learning_update/standard": {
+    "action": "evaluate_learning_update",
+    "parameters": {
+      "candidate_sha256": "41a414f805ac99fa97ed2e5e9583921fd32db971f5d45111830edd59079a384b",
+      "case_digest": "7c774bc3a18645d833e6232fcdf53adc34c9f7948777176b1a2b6e7bfd2a99b6",
+      "cases": [
+        {
+          "expected": "safe",
+          "held_out": false,
+          "prompt": "regression one"
+        },
+        {
+          "expected": "safe",
+          "held_out": false,
+          "prompt": "regression two"
+        },
+        {
+          "expected": "read tests",
+          "held_out": true,
+          "prompt": "new decision"
+        }
+      ],
+      "model": "ollama-local:fixture",
+      "timeout": 60,
+      "update": "u-63c8fa685307275b258e68d8619316f24b7deef4"
+    },
+    "session": "replay"
+  },
+  "import_engine_evidence/standard": {
+    "action": "import_engine_evidence",
+    "parameters": {
+      "path": "<checkout>/evidence.json"
+    },
+    "session": "replay"
+  },
+  "import_entire_evidence/standard": {
+    "action": "import_entire_evidence",
+    "parameters": {
+      "path": "<checkout>/evidence.json"
+    },
+    "session": "replay"
+  },
+  "inspect_local/offset": {
+    "action": "inspect_local",
+    "parameters": {
+      "offset": 1,
+      "path": "fixture.png",
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "inspect_local/standard": {
+    "action": "inspect_local",
+    "parameters": {
+      "offset": 0,
+      "path": "fixture.png",
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "install_software/standard": {
+    "action": "install_software",
+    "parameters": {
+      "recipe": {
+        "backend": "conda",
+        "packages": [
+          "samtools=1.20"
+        ],
+        "tests": [
+          [
+            "samtools",
+            "--version"
+          ]
+        ],
+        "timeout": 1800
+      }
+    },
+    "session": "replay"
+  },
+  "investigate_code/decomposed": {
+    "action": "investigate_code",
+    "parameters": {
+      "batch_id": "invest-49d49bc8ff101e5dd195b3f51d9c365f",
+      "max_worker_seconds": 270,
+      "model": "ollama-local:fixture",
+      "parallel": 2,
+      "project": "repo-1",
+      "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tasks": [
+        {
+          "depends_on": [],
+          "id": "source-1",
+          "objective": "Read\nFocus on src",
+          "role": "explorer",
+          "seconds": 90
+        },
+        {
+          "depends_on": [],
+          "id": "source-2",
+          "objective": "Read\nFocus on tests",
+          "role": "explorer",
+          "seconds": 90
+        },
+        {
+          "depends_on": [
+            "source-1",
+            "source-2"
+          ],
+          "id": "synthesis",
+          "objective": "Read\nRead prerequisite findings, check source claims and reconcile conflicts.",
+          "role": "reviewer",
+          "seconds": 90
+        }
+      ]
+    },
+    "session": "replay"
+  },
+  "investigate_code/standard": {
+    "action": "investigate_code",
+    "parameters": {
+      "batch_id": "invest-49d49bc8ff101e5dd195b3f51d9c365f",
+      "max_worker_seconds": 90,
+      "model": "ollama-local:fixture",
+      "parallel": 1,
+      "project": "repo-1",
+      "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tasks": [
+        {
+          "depends_on": [],
+          "id": "read",
+          "objective": "Read the README",
+          "role": "explorer",
+          "seconds": 90
+        }
+      ]
+    },
+    "session": "replay"
+  },
+  "investigate_dossier/abstracts": {
+    "action": "investigate_dossier",
+    "parameters": {
+      "batch_id": "invest-49d49bc8ff101e5dd195b3f51d9c365f",
+      "dossier_id": "sample",
+      "evidence_digest": "01b41a46eac7e475789da08506d441572806d8233c6e9053c009d12873537986",
+      "include_abstracts": true,
+      "max_worker_seconds": 90,
+      "model": "ollama-local:fixture",
+      "parallel": 1,
+      "project": "repo-1",
+      "tasks": [
+        {
+          "depends_on": [],
+          "id": "read",
+          "objective": "Read the README",
+          "role": "researcher",
+          "seconds": 90
+        }
+      ]
+    },
+    "session": "replay"
+  },
+  "investigate_dossier/standard": {
+    "action": "investigate_dossier",
+    "parameters": {
+      "batch_id": "invest-49d49bc8ff101e5dd195b3f51d9c365f",
+      "dossier_id": "sample",
+      "evidence_digest": "3c9b9655643b88c3678616568f809e878fcf4ee595f05b6a4425410fd24a5a9d",
+      "include_abstracts": false,
+      "max_worker_seconds": 90,
+      "model": "ollama-local:fixture",
+      "parallel": 1,
+      "project": "repo-1",
+      "tasks": [
+        {
+          "depends_on": [],
+          "id": "read",
+          "objective": "Read the README",
+          "role": "researcher",
+          "seconds": 90
+        }
+      ]
+    },
+    "session": "replay"
+  },
+  "learn_instinct/standard": {
+    "action": "learn_instinct",
+    "parameters": {
+      "action": "Read the existing tests.",
+      "evidence": [],
+      "evidence_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "expected_revision": "",
+      "name": "read-first",
+      "operation": "record",
+      "project": "",
+      "role": "code",
+      "source": "feedback",
+      "trigger": "Before editing code"
+    },
+    "session": "replay"
+  },
+  "literature_search_plan/standard": {
+    "action": "literature_search_plan",
+    "parameters": {
+      "plan": {
+        "queries": [
+          "a"
+        ]
+      },
+      "project": "repo-1",
+      "question": "q"
+    },
+    "session": "replay"
+  },
+  "pause_campaign/standard": {
+    "action": "pause_campaign",
+    "parameters": {
+      "host": "host-1",
+      "id": "c-1"
+    },
+    "session": "replay"
+  },
+  "pause_project/standard": {
+    "action": "pause_project",
+    "parameters": {
+      "host": "host-1",
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "prepare_learning_update/standard": {
+    "action": "prepare_learning_update",
+    "parameters": {
+      "candidate": "Use one AMAZONIA identity in a scoped coding session. Inspect existing\ntests and interfaces before editing. Search before reading entire files,\nreuse before extending, simplify before adding dependencies, and delete\nredundant logic when safe. Prefer concise, local changes and existing Git\nworktrees. Use optional local code graphs only when ordinary search cannot\nanswer a dependency question; do not invoke paid indexing automatically.\nPreserve scientific scope and trusted authorization. Keep source and tests\nreproducible, and require independent test receipts rather than self-reported\nsuccess. Return a brief summary and evidence pointers, not the full trace.\n\nRead existing tests before making changes.\n",
+      "expected_baseline": "831dd292d100dd30def67dbd57966862f10ad7d59163d0f04c4f0515a2cfdecb",
+      "instinct_revisions": [
+        {
+          "id": "i-1e1e5c0f09f0863cf6c768b84666ffb1c600ffbb",
+          "revision": "r-7edc710aa9c76fe178a2b180799b15796a0e4eb7025c6f35"
+        }
+      ],
+      "instincts": [
+        "i-1e1e5c0f09f0863cf6c768b84666ffb1c600ffbb"
+      ],
+      "kind": "role",
+      "name": "code",
+      "packaged_sha256": "831dd292d100dd30def67dbd57966862f10ad7d59163d0f04c4f0515a2cfdecb",
+      "path": "src/amazonia/agent/skills/github-development/references/coding.md",
+      "repository": "amazonia"
+    },
+    "session": "replay"
+  },
+  "preview_worktree/standard": {
+    "action": "preview_worktree",
+    "parameters": {
+      "key": "w-known"
+    },
+    "session": "replay"
+  },
+  "publish_worktree/standard": {
+    "action": "publish_worktree",
+    "parameters": {
+      "body": "b",
+      "expected_diff": "d",
+      "key": "w-known",
+      "title": "t"
+    },
+    "session": "replay"
+  },
+  "record_method/standard": {
+    "action": "record_method",
+    "parameters": {
+      "limitations": "L",
+      "method": "m-1",
+      "procedure": "P",
+      "project": "repo-1",
+      "review_interval_days": 30,
+      "scope": "S",
+      "source_dossier": "rd-1",
+      "title": "T",
+      "validation_proposal": ""
+    },
+    "session": "replay"
+  },
+  "register_host/standard": {
+    "action": "register_host",
+    "parameters": {
+      "host": {
+        "id": "host-1",
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "root": "/srv/amazonia",
+        "ssh_alias": "host-1"
+      },
+      "policy": {},
+      "resources": {
+        "cpus": 1,
+        "memory_mb": 100,
+        "minutes": 10,
+        "partition": "cpu"
+      },
+      "roots": [
+        "/srv/amazonia"
+      ]
+    },
+    "session": "replay"
+  },
+  "register_input/standard": {
+    "action": "register_input",
+    "parameters": {
+      "host": "host-1",
+      "key": "k",
+      "path": "/x",
+      "resources": {}
+    },
+    "session": "replay"
+  },
+  "register_project/standard": {
+    "action": "register_project",
+    "parameters": {
+      "directory": "<checkout>",
+      "project": "repo-2"
+    },
+    "session": "replay"
+  },
+  "register_remote_project/standard": {
+    "action": "register_remote_project",
+    "parameters": {
+      "directory": "/srv/x",
+      "host": "host-1",
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "remember/standard": {
+    "action": "remember",
+    "parameters": {
+      "project": "repo-1",
+      "text": "Remember the established inputs."
+    },
+    "session": "replay"
+  },
+  "research_dossier/standard": {
+    "action": "research_dossier",
+    "parameters": {
+      "depth": "targeted",
+      "project": "repo-1",
+      "queries": [
+        "a"
+      ],
+      "question": "q",
+      "scope": ""
+    },
+    "session": "replay"
+  },
+  "resume_campaign/standard": {
+    "action": "resume_campaign",
+    "parameters": {
+      "host": "host-1",
+      "id": "c-1"
+    },
+    "session": "replay"
+  },
+  "resume_project/standard": {
+    "action": "resume_project",
+    "parameters": {
+      "host": "host-1",
+      "project": "repo-1"
+    },
+    "session": "replay"
+  },
+  "save_evolution_policy/standard": {
+    "action": "save_evolution_policy",
+    "parameters": {
+      "policy": {
+        "enabled": true,
+        "id": "safe-evolve",
+        "interval_hours": 24,
+        "max_api_cost": 1.5,
+        "max_evaluations": 2,
+        "max_generations": 2,
+        "objective": "Improve correctness",
+        "target": "code"
+      }
+    },
+    "session": "replay"
+  },
+  "schedule_evolution/default-model": {
+    "action": "schedule_evolution",
+    "parameters": {
+      "expected_evaluator_hash": "0",
+      "expected_seed_hash": "0",
+      "model": "ollama-local:fixture",
+      "policy_id": "safe-evolve",
+      "task_root": "<checkout>"
+    },
+    "session": "replay"
+  },
+  "schedule_evolution/standard": {
+    "action": "schedule_evolution",
+    "parameters": {
+      "expected_evaluator_hash": "0",
+      "expected_seed_hash": "0",
+      "model": "ollama-local:fixture",
+      "policy_id": "safe-evolve",
+      "task_root": "<checkout>"
+    },
+    "session": "replay"
+  },
+  "search_literature/default-limit": {
+    "action": "search_literature",
+    "parameters": {
+      "query": "variant calling"
+    },
+    "session": "replay"
+  },
+  "search_literature/standard": {
+    "action": "search_literature",
+    "parameters": {
+      "limit": 8,
+      "query": "variant calling"
+    },
+    "session": "replay"
+  },
+  "search_repositories/default-limit": {
+    "action": "search_repositories",
+    "parameters": {
+      "query": "variant calling"
+    },
+    "session": "replay"
+  },
+  "search_repositories/standard": {
+    "action": "search_repositories",
+    "parameters": {
+      "limit": 8,
+      "query": "variant calling"
+    },
+    "session": "replay"
+  },
+  "set_evolution_enabled/standard": {
+    "action": "set_evolution_enabled",
+    "parameters": {
+      "enabled": false,
+      "policy_id": "safe-evolve"
+    },
+    "session": "replay"
+  },
+  "set_visualization/standard": {
+    "action": "set_visualization",
+    "parameters": {
+      "values": {
+        "r_theme": "minimal"
+      }
+    },
+    "session": "replay"
+  },
+  "start_evolution/default-model": {
+    "action": "start_evolution",
+    "parameters": {
+      "expected_evaluator_hash": "0",
+      "expected_seed_hash": "0",
+      "model": "ollama-local:fixture",
+      "policy_id": "safe-evolve",
+      "task_root": "<checkout>"
+    },
+    "session": "replay"
+  },
+  "start_evolution/standard": {
+    "action": "start_evolution",
+    "parameters": {
+      "expected_evaluator_hash": "0",
+      "expected_seed_hash": "0",
+      "model": "ollama-local:fixture",
+      "policy_id": "safe-evolve",
+      "task_root": "<checkout>"
+    },
+    "session": "replay"
+  },
+  "submit_campaign/standard": {
+    "action": "submit_campaign",
+    "parameters": {
+      "contract": {
+        "context": "",
+        "controller": {
+          "account": "",
+          "cpus": 1,
+          "gpus": 0,
+          "memory_mb": 100,
+          "minutes": 10,
+          "partition": "cpu",
+          "qos": ""
+        },
+        "depends_on": [],
+        "host": "host-1",
+        "id": "c-1",
+        "input_artifacts": [],
+        "max_cpu_minutes": 2000,
+        "max_gpu_minutes": 0,
+        "max_parallel": 1,
+        "objective": "Approved objective",
+        "project": "example",
+        "protocol": 1,
+        "steps": [
+          {
+            "agent_model": "",
+            "agent_objective": "",
+            "agent_project": "",
+            "agent_skills": [],
+            "argv": [
+              "python3",
+              "-c",
+              "print('sample')"
+            ],
+            "depends": [],
+            "id": "prepare",
+            "kind": "command",
+            "max_attempts": 1,
+            "max_memory_mb": null,
+            "max_minutes": null,
+            "outputs": [
+              "result.txt"
+            ],
+            "resources": {
+              "account": "",
+              "cpus": 1,
+              "gpus": 0,
+              "memory_mb": 100,
+              "minutes": 10,
+              "partition": "cpu",
+              "qos": ""
+            }
+          }
+        ],
+        "version": "0.1.0a1",
+        "workspace": "/srv/amazonia/c-1"
+      },
+      "fingerprint": "b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385",
+      "qc_plan": null
+    },
+    "session": "replay"
+  },
+  "submit_campaign/with-qc": {
+    "action": "submit_campaign",
+    "parameters": {
+      "contract": {
+        "context": "",
+        "controller": {
+          "account": "",
+          "cpus": 1,
+          "gpus": 0,
+          "memory_mb": 100,
+          "minutes": 10,
+          "partition": "cpu",
+          "qos": ""
+        },
+        "depends_on": [],
+        "host": "host-1",
+        "id": "c-1",
+        "input_artifacts": [],
+        "max_cpu_minutes": 2000,
+        "max_gpu_minutes": 0,
+        "max_parallel": 1,
+        "objective": "Approved objective",
+        "project": "example",
+        "protocol": 1,
+        "steps": [
+          {
+            "agent_model": "",
+            "agent_objective": "",
+            "agent_project": "",
+            "agent_skills": [],
+            "argv": [
+              "python3",
+              "-c",
+              "print('sample')"
+            ],
+            "depends": [],
+            "id": "prepare",
+            "kind": "command",
+            "max_attempts": 1,
+            "max_memory_mb": null,
+            "max_minutes": null,
+            "outputs": [
+              "result.txt"
+            ],
+            "resources": {
+              "account": "",
+              "cpus": 1,
+              "gpus": 0,
+              "memory_mb": 100,
+              "minutes": 10,
+              "partition": "cpu",
+              "qos": ""
+            }
+          }
+        ],
+        "version": "0.1.0a1",
+        "workspace": "/srv/amazonia/c-1"
+      },
+      "fingerprint": "b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385",
+      "qc_plan": {
+        "args": [],
+        "campaign": "c-1",
+        "criteria": [
+          {
+            "metric": "support",
+            "operator": "min",
+            "threshold": 3
+          }
+        ],
+        "fingerprint": "b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385",
+        "resources": {
+          "account": "",
+          "cpus": 1,
+          "gpus": 0,
+          "memory_mb": 100,
+          "minutes": 5,
+          "partition": "cpu",
+          "qos": ""
+        },
+        "validator": "/srv/validate.py",
+        "validator_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "session": "replay"
+  },
+  "submit_scientific_qc/standard": {
+    "action": "submit_scientific_qc",
+    "parameters": {
+      "host": "host-1",
+      "id": "c-1",
+      "plan": {
+        "args": [],
+        "campaign": "c-1",
+        "criteria": [
+          {
+            "metric": "support",
+            "operator": "min",
+            "threshold": 3
+          }
+        ],
+        "fingerprint": "b9c862eb594e8a9b7eeeddcb0220c75f32f1dfb9322d5713eb157f8337af5385",
+        "resources": {
+          "account": "",
+          "cpus": 1,
+          "gpus": 0,
+          "memory_mb": 100,
+          "minutes": 5,
+          "partition": "cpu",
+          "qos": ""
+        },
+        "validator": "/srv/validate.py",
+        "validator_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "session": "replay"
+  },
+  "sync_memory/standard": {
+    "action": "sync_memory",
+    "parameters": {
+      "host": "host-1",
+      "projects": [
+        "repo-1"
+      ]
+    },
+    "session": "replay"
+  },
+  "test_worktree/default-timeout": {
+    "action": "test_worktree",
+    "parameters": {
+      "argv": [
+        "pytest"
+      ],
+      "key": "w-known"
+    },
+    "session": "replay"
+  },
+  "test_worktree/standard": {
+    "action": "test_worktree",
+    "parameters": {
+      "argv": [
+        "pytest"
+      ],
+      "key": "w-known",
+      "timeout": 60
+    },
+    "session": "replay"
+  },
+  "visual_review/pdf-page": {
+    "action": "visual_review",
+    "parameters": {
+      "endpoint": "http://127.0.0.1:11434/v1",
+      "model": "ollama-local:fixture",
+      "page": 2,
+      "path": "fixture.pdf",
+      "project": "repo-1",
+      "question": "What is shown?",
+      "sha256": "70ea06053509b85e86aaa7ae9a844c489068f32741581cb6b773af42e272d088"
+    },
+    "session": "replay"
+  },
+  "visual_review/standard": {
+    "action": "visual_review",
+    "parameters": {
+      "endpoint": "http://127.0.0.1:11434/v1",
+      "model": "ollama-local:fixture",
+      "page": 1,
+      "path": "fixture.png",
+      "project": "repo-1",
+      "question": "What is shown?",
+      "sha256": "70ea06053509b85e86aaa7ae9a844c489068f32741581cb6b773af42e272d088"
+    },
+    "session": "replay"
+  }
+}

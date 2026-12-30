@@ -1,4 +1,4 @@
-"""Terminal-only `amazonia inspect add-root|remove-root|list` (R39 F1.3).
+"""Terminal-only `amazonia inspect add-root|remove-root|list`.
 
 Only the CLI imports this module, so no capability path can change the extra roots.
 """

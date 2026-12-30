@@ -14,7 +14,7 @@ logs and stray prints go to stderr. A reader thread dispatches messages, a lock 
 writes, and each `session/prompt` runs in its own thread so a `session/cancel` or the answer to
 a permission request can arrive while it waits.
 
-Approvals follow R40 decision D1: a `client` proposal (non-floor, not NEVER_AUTO) is offered to the
+Approvals are split by class: a `client` proposal (non-floor, not NEVER_AUTO) is offered to the
 client with the exact record and fingerprint and runs only after an allow answer that carries that
 fingerprint in its option id. Floor-class and NEVER_AUTO proposals are never offered: they wait for
 the trusted terminal. The engine refuses them on its own as well (ChatEngine.approve). The prompt
@@ -32,12 +32,10 @@ import uuid
 from contextlib import ExitStack
 
 from . import __version__
-from .auto_continue import status as continuation_status
+from .auto_continue import route_status
 from .acp_approvals import ApprovalsMixin
-from .acp_protocol import (APPROVAL_POLL, APPROVAL_WAIT_DEFAULT, APPROVAL_WAIT_MAX, BUSY, INTERNAL,  # noqa: F401
-                           INVALID_PARAMS, MAX_APPROVALS_PER_PROMPT, METHOD_NOT_FOUND, PARSE_ERROR,
-                           PROTOCOL_VERSION, READ_TOOLS, RpcError, prompt_text, text_content as _text_content,
-                           tool_kind, tool_title)
+from .acp_protocol import (APPROVAL_POLL, BUSY, INTERNAL, INVALID_PARAMS, METHOD_NOT_FOUND, PARSE_ERROR,
+                           PROTOCOL_VERSION, RpcError, prompt_text)
 from .acp_render import RenderMixin
 from .chat_engine import ChatEngine
 from .events import EventBus, turn_warnings
@@ -47,8 +45,8 @@ from .storage import Blocked
 def _default_agent(home, egin_session, model, session, actions):
     from .core_tools import create_tools
     from .egin_runtime import EginSession
-    return EginSession(home.store, egin_session, model, "", create_tools(home, actions, session),
-                       local_session=True)
+    tools = create_tools(home, actions, session, route_status=route_status(home.store, model))
+    return EginSession(home.store, egin_session, model, "", tools, local_session=True)
 
 
 class AcpSession:
@@ -193,7 +191,6 @@ class AcpServer(RenderMixin, ApprovalsMixin):
             raise RpcError(INTERNAL, str(exc)) from None
         actions = Actions(self.home)
         self.home.active_model = self.model
-        self.home.continuation_status = continuation_status
         agent = self.make_agent(self.home, egin_session, self.model, sid, actions)
         self.sessions[sid] = AcpSession(sid, stack, ChatEngine(self.home, agent, actions, sid), actions, agent)
         return {"sessionId": sid}
@@ -246,7 +243,8 @@ class AcpServer(RenderMixin, ApprovalsMixin):
     def _continues(self, sess):
         """True when a spent budget goes on by itself, so the first slice does not end the turn."""
         from . import auto_continue as ac
-        limits = ac.default_limits(self.home.store, sess.id)
+        from .autonomy import default_limits
+        limits = default_limits(self.home.store, sess.id)
         return limits is not None and ac.allowed(self.home.store, self.model, limits)[0]
 
     def _continue(self, sess, bus, exc, started):
@@ -256,26 +254,37 @@ class AcpServer(RenderMixin, ApprovalsMixin):
         --all-sessions`. `session/cancel` stops the loop between slices.
         """
         from . import auto_continue as ac
+        from .autonomy import default_limits
         from .chat_engine import TurnOutcome
-        limits = ac.default_limits(self.home.store, sess.id)
+        if bus.grammar.state != "sliced":
+            self.message(sess, f"AMAZONIA: {exc}. " + self._commands(default_limits(self.home.store, sess.id)))
+            return None
+        limits = default_limits(self.home.store, sess.id)
         if limits is None:
             self.message(sess, f"AMAZONIA: {exc}. " + self._commands(None))
+            bus.emit("turn_finished", text="", stop="budget", warnings=[])
             return None
-        ok, why = ac.allowed(self.home.store, self.model, limits)
-        if not ok:
-            self.message(sess, f"AMAZONIA: {exc}. {why}")
+        try:
+            reply, reason, _ = ac.continue_turn(sess.agent, limits, store=self.home.store, session=sess.id,
+                                                model=self.model, bus=bus, should_stop=sess.cancel.is_set)
+        except (OSError, KeyError, TypeError, ValueError) as failure:
+            from .events import GrammarError
+            if isinstance(failure, GrammarError):
+                raise
+            self.message(sess, f"AMAZONIA: {type(failure).__name__}: {failure}")
+            bus.emit("turn_finished", text="", stop="blocked", warnings=[])
             return None
-        reply, reason, _ = ac.continue_turn(sess.agent, limits, store=self.home.store, session=sess.id,
-                                            model=self.model, bus=bus, should_stop=sess.cancel.is_set)
         if reply is None:
             if reason == "pending_proposal":
                 outcome = TurnOutcome({"text": "", "turn_events": []})
                 outcome.proposals = sess.engine.new_proposals(started)
+                bus.emit("turn_finished", text="", stop="waiting_approval", warnings=[])
                 return outcome
             if reason != "cancelled":
                 self.message(sess, f"AMAZONIA: continuation stopped ({reason}). "
                              + ac.stop_text(reason, self.home.store, self.model, limits)
                              + " " + self._commands(limits))
+            bus.emit("turn_finished", text="", stop="blocked" if reason == "blocked" else "budget", warnings=[])
             return None
         outcome = TurnOutcome(reply)
         outcome.proposals = sess.engine.new_proposals(started)
@@ -285,7 +294,8 @@ class AcpServer(RenderMixin, ApprovalsMixin):
     def _commands(self, limits):
         """The exact terminal commands that let this route continue by itself."""
         from . import auto_continue as ac
-        limits = limits or ac.ContinuationLimits(5, 2)
+        from .autonomy import ContinuationLimits
+        limits = limits or ContinuationLimits(5, 2)
         text = (f"To continue automatically, run in a terminal: amazonia autonomy continue --slices "
                 f"{limits.slices} --hours {limits.hours:g} --all-sessions")
         if not ac.covered_routes.free_route(self.model):

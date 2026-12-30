@@ -1,4 +1,4 @@
-"""Summarise Egin checkpoints into aggregate R38 reliability metrics, read-only.
+"""Summarise Egin checkpoints into aggregate reliability metrics, read-only.
 
 Paths with a component starting with pytest or test_ (relative to a root) are pytest fixtures and
 are skipped unless --include-fixtures is given. egin_markers_in_context is a lower bound: it sees
@@ -15,6 +15,12 @@ from pathlib import Path
 from amazonia.step_log import OPAQUE, error_code  # one classifier for metrics, step log and trace
 
 DEFAULT_ROOTS = (Path.home() / ".amazonia", Path.home() / "AMAZONIA-bench")
+CLI_DESCRIPTION = """Summarise Egin checkpoints into aggregate R38 reliability metrics, read-only.
+
+Paths with a component starting with pytest or test_ (relative to a root) are pytest fixtures and
+are skipped unless --include-fixtures is given. egin_markers_in_context is a lower bound: it sees
+only the harness markers that survive in each checkpoint's final context.
+"""
 GENERIC = "Check required fields, types and bounds"
 SAFE_NAME = re.compile(r"[\w.:\-]{1,80}")
 NUDGES = frozenset({"egin_leak_nudge", "egin_empty_nudge", "egin_jobs_nudge", "egin_output_nudge",
@@ -204,7 +210,7 @@ def build_report(roots, include_fixtures=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--root", action="append", type=Path,
                         help="Directory to scan for egin_sessions (repeatable)")
     parser.add_argument("--include-fixtures", action="store_true",

@@ -1,4 +1,4 @@
-"""R39 F2.1: every action has exactly one effect class, and the plan's table equals the code."""
+"""Every action has exactly one effect class, and docs/ACTIONS.md equals the registry."""
 from __future__ import annotations
 
 import subprocess
@@ -8,25 +8,17 @@ from pathlib import Path
 from amazonia.action_effects import CLASSES, EFFECT_CLASS, FLOOR, effect_class, is_floor, render
 from amazonia.action_names import ACTION_NAMES
 
-PLAN = Path(__file__).resolve().parents[2] / "docs" / "R39_PLAN.md"
-PLAN_CLASSES = {"read", "local-write", "egress-query", "project-setup", "remote-maintenance",
+DOCS = Path(__file__).resolve().parents[2] / "docs" / "ACTIONS.md"
+DOC_CLASSES = {"read", "local-write", "egress-query", "project-setup", "remote-maintenance",
                 "pause", "cluster", "cost", "self-change", "publish-credentials", "local-exec"}
 
 
-def _plan_table():
-    """{class: (floor?, [actions])} from the first markdown table after the F2.1 line."""
+def _docs_table():
+    """{class: (floor?, [actions])} from the markdown table of docs/ACTIONS.md."""
     rows = {}
-    lines = PLAN.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if "F2.1" in line)
-    in_table = False
-    for line in lines[start + 1:]:
-        if not line.strip().startswith("|"):
-            if in_table:
-                break
-            continue
-        in_table = True
+    for line in DOCS.read_text(encoding="utf-8").splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) != 3 or cells[0] in {"Class", ""} or set(cells[0]) <= {"-"}:
+        if not line.startswith("|") or len(cells) != 3 or cells[0] == "Class" or set(cells[0]) <= {"-"}:
             continue
         cls, floor, actions = cells
         assert cls not in rows, cls
@@ -40,24 +32,29 @@ def test_every_action_tagged_exactly_once_and_no_extras():
 
 
 def test_classes_are_known():
-    assert set(CLASSES) == PLAN_CLASSES
-    assert set(EFFECT_CLASS.values()) <= PLAN_CLASSES
+    assert set(CLASSES) == DOC_CLASSES
+    assert set(EFFECT_CLASS.values()) <= DOC_CLASSES
 
 
-def test_floor_is_the_plans():
+def test_floor_classes():
     assert FLOOR == {"cluster", "cost", "self-change", "publish-credentials", "local-exec"}
 
 
-def test_plan_table_matches_code():
-    table = _plan_table()
-    assert set(table) == PLAN_CLASSES
-    from_plan = {}
+def test_docs_table_matches_code():
+    table = _docs_table()
+    assert set(table) == DOC_CLASSES
+    from_docs = {}
     for cls, (floor, actions) in table.items():
         assert floor == (cls in FLOOR), cls
         for action in actions:
-            assert action not in from_plan, action
-            from_plan[action] = cls
-    assert from_plan == EFFECT_CLASS
+            assert action not in from_docs, action
+            from_docs[action] = cls
+    assert from_docs == EFFECT_CLASS
+
+
+def test_docs_file_is_current():
+    from amazonia.action_registry import render as render_docs
+    assert DOCS.read_text(encoding="utf-8") == render_docs(), "run python -m amazonia.action_registry --write-docs"
 
 
 def test_helpers():

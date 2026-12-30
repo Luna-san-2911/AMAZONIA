@@ -1,6 +1,6 @@
 """Multi-source scholarly search with snowballing and de-duplication.
 
-Why a library first: the approved action (wave 2) must only validate a bounded
+Why a library first: the approved action must only validate a bounded
 plan and call `search`; every network detail lives here and is testable offline
 because `fetch` is injected. Results are untrusted metadata. A provider failure
 is recorded, never raised. Operator settings (contact email, API keys) arrive
@@ -17,9 +17,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 from .literature_providers import _SEARCH, _SNOWBALL, _Client, _q
-from .literature_records import (_tag, norm_doi, norm_title, parse_arxiv, parse_crossref,  # noqa: F401
-                                 parse_europepmc, parse_openalex, parse_pubmed_summary, parse_s2,
-                                 record)
+from .literature_records import _tag, norm_title
 from .storage import Blocked
 from .tool_errors import ArgumentError, ToolError
 

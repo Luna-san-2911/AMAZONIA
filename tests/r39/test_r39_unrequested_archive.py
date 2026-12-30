@@ -1,4 +1,4 @@
-"""F1.4: `user_turns` moves with its chat on archive and comes back on restore.
+"""`user_turns` moves with its chat on archive and comes back on restore.
 
 Modelled on tests/r38/test_r38_session_archive.py (round trip of NAME_KEYED records).
 """

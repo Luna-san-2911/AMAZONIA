@@ -1,4 +1,4 @@
-"""R40 P2: the deterministic task ledger is bounded, tolerant of old state and content-derived."""
+"""The task ledger is deterministic, bounded, tolerant of old state and content-derived."""
 import json
 
 import pytest

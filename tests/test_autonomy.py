@@ -1,10 +1,10 @@
-"""R37: terminal-granted workspace autonomy, stall detection and prompt migration."""
+"""Terminal-granted workspace autonomy, stall detection and prompt migration."""
 import hashlib
 from copy import deepcopy
 
 import pytest
 
-from amazonia import autonomy, egin_runtime as runtime
+from amazonia import autonomy, egin_runtime as runtime, home_migration
 from amazonia import project_worker as worker
 from amazonia.budgets import coding_budget
 from amazonia.process import Result
@@ -87,7 +87,7 @@ def test_supervised_worker_keeps_spending_rounds_on_repeated_failure(tmp_path, m
 
 @pytest.mark.parametrize("outcome", ["settled", "paused", "inflight"])
 def test_r36_home_chat_migrates_to_the_current_prompt(outcome):
-    """R36 chats written by 746ccda code (tests/fixtures/r38_p35_generate.py); never in flight."""
+    """Chats written by the 746ccda code (tests/fixtures/r38_p35_generate.py); never in flight."""
     import json
     from pathlib import Path
     fixture = json.loads((Path(__file__).parent / "fixtures" / "r38-p35-r36-home.json").read_text(encoding="utf-8"))
@@ -109,4 +109,4 @@ def test_shipped_prompt_requires_verification_and_honesty():
     text = AGENT.joinpath("instructions.md").read_text(encoding="utf-8")
     assert "Verify before you reply" in text and "unverified" in text
     assert "immediately without tools" not in AGENT.joinpath("bounded_turn.md").read_text(encoding="utf-8")
-    assert hashlib.sha256((text.strip() + "\n").encode()).hexdigest() != runtime.R36_HOME_PROMPT_SHA256
+    assert hashlib.sha256((text.strip() + "\n").encode()).hexdigest() != home_migration.R36_HOME_PROMPT_SHA256

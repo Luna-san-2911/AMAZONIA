@@ -1,4 +1,4 @@
-"""R40 P1: the ACP v1 server driven by a scripted client over in-memory pipes (no network, no model)."""
+"""The ACP v1 server is driven by a scripted client over in-memory pipes (no network, no model)."""
 from __future__ import annotations
 
 import io
@@ -299,7 +299,7 @@ def test_a_second_prompt_while_one_runs_is_refused(make_client, agents):
     assert answers[901]["result"]["stopReason"] == "end_turn"
 
 
-# approvals (D1)
+# approvals
 
 def test_client_proposal_asks_permission_then_runs_once_with_the_exact_fingerprint(make_client, agents, home, tmp_path):
     client = make_client()

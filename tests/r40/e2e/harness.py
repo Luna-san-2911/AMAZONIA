@@ -33,7 +33,7 @@ class Native:
         self.env.update(PYTHONPATH=SRC, AMAZONIA_EGIN_BIN=str(binary), AMAZONIA_EGIN_SHA256=sha,
                         HOME=str(tmp_path / "home"), NO_COLOR="1",
                         # ACP keeps a prompt open while a floor proposal waits for `amazonia approve`
-                        # (R40 W4-1); a 1 s wait lets the floor scenario end with the proposal pending.
+                        # A 1 s wait lets the floor scenario end with the proposal pending.
                         AMAZONIA_ACP_APPROVAL_WAIT="1")
         (tmp_path / "home").mkdir(exist_ok=True)
 

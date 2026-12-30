@@ -1,29 +1,18 @@
-"""The structural and lint gates CI runs on every push, so the local suite fails the same way."""
-import shutil
+"""The gates CI runs on every push, run by the suite from the same list (scripts/ci_gates.py)."""
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _ruff():
-    found = shutil.which("ruff") or str(Path(sys.executable).with_name("ruff"))
-    return found if Path(found).exists() else None
+def test_ci_gates_pass_as_in_ci():
+    done = subprocess.run([sys.executable, "scripts/ci_gates.py"], cwd=ROOT, capture_output=True, text=True,
+                          timeout=600)
+    assert done.returncode == 0, done.stdout[-2500:] + done.stderr[-500:]
 
 
-def test_architecture_check_passes_as_in_ci():
-    done = subprocess.run([sys.executable, "scripts/architecture_check.py", "--check"], cwd=ROOT,
-                          capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0, done.stderr[-2000:] or done.stdout[-500:]
-
-
-def test_ruff_passes_as_in_ci():
-    ruff = _ruff()
-    if ruff is None:
-        pytest.skip("ruff is not installed")
-    done = subprocess.run([ruff, "check", "src/amazonia", "--select", "E4,E7,E9,F821,F822,F823",
-                           "--output-format", "concise"], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0, done.stdout[-2000:]
+def test_ci_workflow_calls_the_gate_script():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "python scripts/ci_gates.py" in workflow
+    assert "architecture_check.py" not in workflow

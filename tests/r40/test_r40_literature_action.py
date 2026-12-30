@@ -1,4 +1,4 @@
-"""R40 D2: `literature_search_plan` end to end, offline.
+"""`literature_search_plan` runs end to end offline.
 
 Recorded provider fixtures (tests/r40/fixtures/literature) stand in for the network; the search
 is replaced only by the real `literature.search` with an injected fetch, clock and sleep.
@@ -250,7 +250,7 @@ def test_config_comes_from_operator_environment_only(home, net, monkeypatch):
 def test_the_handler_ignores_everything_but_the_three_parameters(home, net, monkeypatch):
     called = {}
     monkeypatch.setattr(research, "literature_dossier", lambda store, root, **kw: called.update(kw) or {})
-    action_dispatch._literature_search_plan(home, home.store, ACTION, {**PARAMS, "config": "x", "fetch": "y"})
+    action_dispatch._HANDLERS[ACTION](home, home.store, ACTION, {**PARAMS, "config": "x", "fetch": "y"})
     assert set(called) == {"project", "question", "plan"}
 
 

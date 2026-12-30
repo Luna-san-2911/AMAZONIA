@@ -1,18 +1,19 @@
-"""F2.2 security review: execution-time conditions for auto-running under a class grant.
+"""Execution-time security conditions for auto-running under a class grant.
 
-Each check fails closed: any doubt, missing value or error means "ask the owner".
-- visual_review (F3.4): only a stored loopback Ollama model; NaviGator would send the image away.
+Each folder names its check in `grant_condition` (action_defs/definition.py). Each check fails
+closed: any doubt, missing value or error means "ask the owner".
+- visual_review: only a stored loopback Ollama model; NaviGator would send the image away.
 - code_task, investigate_code: every model route the run could use is free and local
   (the covered_routes.free_route rule: loopback Ollama, no cloud tag) or the NaviGator BYOK route,
   the owner's authorized free route. Any other provider might be paid, so it asks.
-- code_task with preflight_tests or a reproduction_test (R39 deep fix 6):
+- code_task with preflight_tests or a reproduction_test:
   also the test_worktree sandbox rule below.
 - test_worktree: on Home it runs only in the managed Docker `--network=none` sandbox; a custom
   AMAZONIA_TEST_SANDBOX wrapper (or its pin alone) asks, because its isolation is unknown.
 - browser_check: needs no condition. It runs an offline Chromium context
   (`offline=True`, every request routed to the approved files, host resolution mapped to
   NOTFOUND), so it cannot reach the network.
-- search_literature, search_repositories (F2.3): every string in the parameters (the
+- search_literature, search_repositories: every string in the parameters (the
   `query` sent to Europe PMC and Crossref, or to GitHub) passes `public_query`. research_dossier
   and investigate_dossier never auto-run (action_effects.NEVER_AUTO).
 After any egress-query action the user turn is tainted (user_turn.taint_after_egress) and
@@ -52,7 +53,7 @@ def _free(selection) -> bool:
 def free_model_route(home, store, parameters) -> bool:
     """True only when the model the proposal fixed is free (see module doc).
 
-    F3.4: only the model stored in the prepared contract counts (Actions.propose resolves it
+    Only the model stored in the prepared contract counts (Actions.propose resolves it
     for code_task; prepare_investigation and prepare_review for investigate_code and
     visual_review); nothing is re-resolved here, so no stored model asks."""
     chosen = parameters.get("model") if isinstance(parameters, dict) else None
@@ -70,7 +71,7 @@ with approved tests, also the managed offline sandbox that test_worktree require
 
 
 def loopback_model_route(home, store, parameters) -> bool:
-    """F3.4 visual_review: the image leaves the machine on any remote route, free or not,
+    """For visual_review, the image leaves the machine on any remote route, free or not,
     so only a stored loopback Ollama model auto-runs."""
     chosen = parameters.get("model") if isinstance(parameters, dict) else None
     try:
@@ -90,7 +91,7 @@ def offline_test_sandbox(home, store, parameters) -> bool:
         return False
 
 
-# F2.3 query check: conservative, fail closed; a refusal only means a y/N.
+# query check: conservative, fail closed; a refusal only means a y/N.
 MAX_QUERY = 300
 _DATA_EXT = (r"fastq|fq|bam|bai|sam|cram|vcf|bcf|gtf|gff|gff3|bed|bigwig|bw|fa|fasta|fna|faa"
              r"|h5|h5ad|loom|mtx|csv|tsv|txt|xlsx?|parquet|npy|npz|rds|rdata|gz|bz2|zip|tar|json"
@@ -174,7 +175,7 @@ def _names_in(text, names) -> bool:
 
 
 def public_query(text, names) -> bool:
-    """True only if `text` may leave the machine without a y/N (module doc, docs/R39_PLAN F2.3).
+    """Return True only when `text` may leave the machine without terminal approval.
 
     NFKC first (fullwidth `／` becomes `/`); then anything outside printable ASCII is refused,
     which covers zero-width characters, homoglyphs and diacritics; then URL-encoding."""
@@ -198,16 +199,12 @@ def public_egress(home, store, parameters) -> bool:
         return False
 
 
-CONDITIONS = {
-    "search_literature": public_egress,
-    "search_repositories": public_egress,
-    "code_task": code_task_route_and_sandbox,
-    "investigate_code": free_model_route,
-    "test_worktree": offline_test_sandbox,
-    "visual_review": loopback_model_route,  # F3.4: the artifact stays on this machine
-}
-
-
 def holds(home, store, action, parameters) -> bool:
-    check = CONDITIONS.get(action)
-    return True if check is None else bool(check(home, store, parameters))
+    """Whether a class grant may run this action now; an undeclared condition asks the owner."""
+    from .action_defs.definition import Always
+    from .action_registry import registry
+    known = registry().actions.get(action)
+    rule = known.grant_condition if known else None
+    if rule is None:
+        return False
+    return isinstance(rule, Always) or bool(rule(home, store, parameters))

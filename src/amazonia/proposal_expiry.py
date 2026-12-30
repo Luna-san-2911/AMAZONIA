@@ -1,4 +1,4 @@
-"""F1.5: a pending proposal expires; computed when it is read, never by a background job.
+"""A pending proposal expires when read; no background job changes proposal state.
 
 The window is `proposal_expiry_hours` in home-config.json (24 by default; a missing,
 non-numeric or non-positive value uses the default). Only status `pending` expires: a

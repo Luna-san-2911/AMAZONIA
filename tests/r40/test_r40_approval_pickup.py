@@ -1,4 +1,4 @@
-"""R40 W4-1: the process that owns a session picks up a terminal approval and runs the follow-up once."""
+"""The process that owns a session picks up a terminal approval and runs the follow-up once."""
 from __future__ import annotations
 
 import threading

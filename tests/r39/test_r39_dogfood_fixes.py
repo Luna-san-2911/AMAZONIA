@@ -1,10 +1,10 @@
-"""F3.4: fixes from the 2026-12-27 dogfood session r39-coder (AMAZONIA coding itself).
+"""Auto-run limits and terminal approval handle repeated inspect_local requests correctly.
 
-Evidence (raw ~/.amazonia, read-only): the cap of 3 auto-runs per user turn was spent on
-`read`-class inspect_local calls, so later identical reads went pending with the same
-fingerprint and a bare "Proposed only" message; the model re-proposed them. A bare "y" at
-the chat prompt went to the model as a new user turn instead of answering the one pending
-proposal. Offline only: recording handlers, the scripted Remote, the placeholder Egin binary.
+Regressions covered: the cap of 3 auto-runs per user turn was spent on `read`-class
+inspect_local calls, so later identical reads went pending with the same fingerprint and a
+bare "Proposed only" message, and the model re-proposed them. A bare "y" at the chat prompt
+went to the model as a new user turn instead of answering the one pending proposal. Offline
+only: recording handlers, the scripted Remote, the placeholder Egin binary.
 """
 from __future__ import annotations
 

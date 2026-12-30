@@ -58,7 +58,7 @@ def _stuck(store, key, decision):
         return rec, work, None  # abandon: the proposal alone is stuck
     owner = record.get("proposal")
     # A record that names its proposal is decisive: a /resume refused with "contract differs" (model
-    # or autonomy changed since) must still be settleable. The text only rules out ownerless R38 rows.
+    # or autonomy changed since) must still be settleable. The text only rules out ownerless rows.
     if owner != key if owner else record.get("run") or "contract differs" in str(rec.get("error") or ""):
         raise Blocked(f"Proposal {key} has no worker run of its own on {work}; nothing to settle")
     earlier = (record.get("settlement") or {}).get("decision")

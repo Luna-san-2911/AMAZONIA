@@ -1,12 +1,11 @@
-"""R38 Stage A: recorded failing tool calls replayed through the capability bridge (P1.2 targets).
+"""Recorded failing tool calls replayed through the capability bridge.
 
-Argument sets are replayed from recorded Home and benchmark checkpoints (tool_call
-arguments paired by call_id with an ``error:`` tool_result), with host names, IPs,
-project names and paths replaced by placeholders. Each xfail case encodes the target
-behaviour of a later R38 task; strict xfail turns an unexpected pass into a failure,
-so the marker must be removed when the task lands.
+Argument sets are replayed from recorded Home and benchmark checkpoints: each tool_call's
+arguments are paired by call_id with its ``error:`` tool_result. Host names, IPs, project
+names and paths are replaced by placeholders. The checks require an error to identify the
+offending field and validate any allowed-value or suggestion details.
 
-Assumed P1.2 shape: a single offending field is reported as ``error["field"]`` (a
+Expected argument-error shape: a single offending field is reported as ``error["field"]`` (a
 ToolError detail); allowed values and did-you-mean suggestions may appear in the
 message or any other detail key, including ``suggested_tools``.
 """
@@ -115,7 +114,7 @@ def worker_caps():
     return Capabilities([list_code, read_prerequisite_report, run_solution])
 
 
-# P2.3: a tool without parameters ignores these recorded stray arguments, runs and says so.
+# A tool without parameters ignores the recorded stray arguments, runs, and reports that it used none.
 NOTE = "run_solution takes no parameters; the arguments were ignored and it ran with none."
 ZERO_ARG = [
     ("zero-arg-scope", "list_code", {"scope": ""}, "solution.py"),

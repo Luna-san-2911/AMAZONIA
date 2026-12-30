@@ -99,7 +99,7 @@ def run_shinka(policy: EvolutionPolicy, task_root: Path, *, model: str,
     Shinka's max_api_costs is a soft reservation cap, not a hard spend limit.
     Require an external budget enforcement/isolation wrapper for actual runs.
     This function executes INSIDE that wrapper and is given no Home store
-    path: its lease is a file in a private directory (R38 P5.7). Only a
+    path: its lease is a file in a private directory. Only a
     separate-uid or container wrapper keeps it from opening the store anyway.
     """
     import os

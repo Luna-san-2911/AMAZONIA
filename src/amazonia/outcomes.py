@@ -106,47 +106,15 @@ def code_record(params, result):
 
 
 def _assess(action, params, result):
-    if action == "browser_check":
-        views = result.get("viewports", [])
-        return record("web", [("approved files", params["hashes"], result.get("hashes")),
-                              ("desktop and mobile", [1280, 390], [r["width"] for r in views
-                               if r.get("passed") is True and r.get("sha256")]),
-                              ("interaction", True, result.get("passed"))],
-                      failure=None if result.get("passed") else "browser")
-    if action == "investigate_code" and params.get("acceptance"):
-        summary = result.get("synthesis", {})
-        return record("candidate_review", [
-            ("batch completed", "completed", result.get("status")),
-            ("inspected independent patches", "reviewed", summary.get("review")),
-            ("selected candidate", True, bool(summary.get("selected_worktree")))],
-            next_step="Review the selected patch, failed tasks and outstanding evidence before publication.")
-    if action == "evaluate_learning_update":
-        return record("paired_learning", [("no regressions", 0, result.get("regressions")),
-                      ("held-out improvement", True, bool(result.get("held_out_gains"))),
-                      ("paired evaluation", True, result.get("passed"))])
-    if action == "code_task":
-        return code_record(params, result)
-    if action == "test_worktree":
-        return record("code", [("exit code", 0, result.get("exit_code")),
-                               ("stable candidate", True, result.get("worktree_unchanged_during_tests"))],
-                      failure="application" if result.get("passed") is False else None)
-    if action == "install_software":
-        return software_record(result)
-    if action == "accept_campaign":
-        return record("campaign", [("approved contract", params["fingerprint"], result.get("fingerprint")),
-                                   ("registered outputs", True, bool(result.get("artifacts"))),
-                                   ("reviewed QC receipt", True, bool(result.get("qc_receipt_sha256")))])
-    if action in {"submit_campaign", "submit_scientific_qc", "resume_campaign", "register_input"}:
-        return record("campaign" if action != "register_input" else "input",
-                      [("scheduler receipt", True, bool(result.get("job_id"))), ("final outcome", True, None)],
-                      next_step="Inspect scheduler accounting and verify the registered outputs and required QC.")
-    if action in {"register_project", "register_remote_project"}:
-        return record("repository", [("project", params["project"], result.get("id")),
-                                     ("Git revision", True, bool(result.get("head")))])
-    if action == "publish_worktree":
-        return record("publication", [("commit", True, bool(result.get("commit"))),
-                                      ("draft PR", True, bool(result.get("pull_request")) and result.get("draft"))])
-    return record(action, [("independent outcome", True, None)])
+    from .action_registry import registry
+    known = registry().actions.get(action)
+    if known is None or known.assess is None:
+        return record(action, [("independent outcome", True, None)])
+    outcome = known.assess(params, result)
+    proven = bool(outcome["checks"]) and all(item["passed"] for item in outcome["checks"])
+    if outcome["status"] == "verified" and (outcome.get("failure") or not proven):
+        raise RuntimeError(f"action_defs/{action}: verified without passing checks")
+    return outcome
 
 
 def assess(proposal, result=None, error=None, *, no_effect=False):

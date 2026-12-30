@@ -89,7 +89,7 @@ def test_coding_approval_freezes_guidance_and_keeps_tool_count(tmp_path, monkeyp
     home = Home(tmp_path / "state", tmp_path / "vault")
     actions = Actions(home)
     known(home, "coffee")
-    # The code_task preflight requires a registered repository and a verified Egin binary (R38 P1.5).
+    # The code_task preflight requires a registered repository and a verified Egin binary (precondition guard).
     home.store.put("projects", "coffee", {"id": "coffee", "path": str(tmp_path), "head": "0" * 40})
     monkeypatch.setattr("amazonia.project_worker.verified_binary", lambda *_: (tmp_path / "egin", "a" * 64))
     first = approve(actions, "learn_instinct", feedback("coffee"))
@@ -164,7 +164,7 @@ def test_behavioral_guidance_is_not_repeated_before_it_changes(tmp_path):
 
 
 def test_native_egin_counters_are_used_without_inventing_tokens():
-    from amazonia.egin_runtime import _usage_deltas
+    from amazonia.egin_step import _usage_deltas
     assert _usage_deltas({"input_tokens": 100}, {"input_tokens": 130,
                                                  "output_tokens": 15}) == {
         "input_tokens": 30, "output_tokens": 15}

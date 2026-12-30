@@ -10,6 +10,7 @@ import re
 import time
 from pathlib import Path
 
+from .action_defs.definition import MEMORY_KINDS, MEMORY_OUTCOMES, MEMORY_PROVEN, Memory
 from .storage import Blocked, Store, atomic_bytes, checksum, contained, digest, ident, read_json
 
 from .project_context import (_projects, _mentioned_projects, BRIEF_CHARS, REMOTE_BRIEF_CHARS, SESSION_BRIEF_CHARS, brief,
@@ -21,39 +22,23 @@ HISTORY_LIMIT = 128
 INCIDENT_LIMIT = 24
 LESSON_LIMIT = 8
 # All event strings originate in AMAZONIA, never arbitrary tool output.
-KINDS = {"project", "decision", "research", "code", "test", "campaign",
-         "remote_observation"}
-OUTCOMES = {"registered", "saved", "collected", "submitted", "completed",
-            "verified", "accepted", "failed", "unconfirmed", "observed"}
+KINDS = MEMORY_KINDS | {"remote_observation"}
+OUTCOMES = MEMORY_OUTCOMES
+
+
+def _memory(action: str):
+    """The memory rule an action folder declares, or None for an unknown or untracked action."""
+    from .action_registry import registry
+
+    found = registry().actions.get(action)
+    memory = found.memory if found else None
+    return memory if isinstance(memory, Memory) else None
 
 
 def action_scope(store: Store, action: str, parameters: dict) -> tuple[str, str] | None:
-    """Derive project and retry scope from durable, approved identifiers."""
-    if action in {"browser_check", "visual_review"}:
-        return ident(parameters["project"]), action + ":" + ident(parameters["project"])
-    if action in {"investigate_code", "investigate_dossier"}:
-        return ident(parameters["project"]), "investigation:" + ident(parameters["batch_id"])
-    if action == "register_project":
-        return ident(parameters["project"]), "project:" + ident(parameters["project"])
-    if action in {"remember", "research_dossier", "record_method", "code_task", "register_remote_project"}:
-        project = ident(parameters["project"])
-        if action == "code_task":
-            return project, "code:" + ident(parameters["task_id"])
-        return project, action + ":" + project
-    if action == "submit_campaign":
-        c = parameters["contract"]
-        return ident(c["project"]), "campaign:" + ident(c["id"])
-    if action in {"resume_campaign", "pause_campaign", "accept_campaign",
-                  "submit_scientific_qc"}:
-        delegation = store.get("delegations", ident(parameters["id"]))
-        if delegation:
-            return ident(delegation["contract"]["project"]), "campaign:" + ident(parameters["id"])
-    if action in {"test_worktree", "preview_worktree", "publish_worktree"}:
-        work = store.get("worktrees", ident(parameters["key"]))
-        if work:
-            project = ident(work["project"])
-            return project, "worktree:" + ident(parameters["key"])
-    return None
+    """Derive project and retry scope from durable, approved identifiers; the action folder owns the rule."""
+    memory = _memory(action)
+    return memory.scope(store, parameters) if memory else None
 
 
 def _event_record(source: str, kind: str, scope: str, outcome: str,
@@ -272,42 +257,16 @@ def track_action(home, proposal: dict) -> dict | None:
     if not selected:
         return None
     project, scope = selected
-    mapping = {
-        "register_project": ("project", "registered"),
-        "register_remote_project": ("project", "registered"),
-        "remember": ("decision", "saved"),
-        "research_dossier": ("research", "collected"),
-        "record_method": ("research", "saved"),
-        "submit_campaign": ("campaign", "submitted"),
-        "resume_campaign": ("campaign", "submitted"),
-        "pause_campaign": ("campaign", "observed"),
-        "code_task": ("code", "completed"),
-        "test_worktree": ("test", "completed"),
-        "publish_worktree": ("code", "completed"),
-        "accept_campaign": ("campaign", "accepted"),
-    }
-    if action not in mapping:
+    memory = _memory(action)
+    if memory.event is None:
         return None
-    kind, outcome = mapping[action]
-    verified, reference = False, ""
-    if action == "test_worktree" and isinstance(result, dict):
-        if not result.get("evidence"):
-            outcome = "unconfirmed"
-        else:
-            outcome = "verified" if result.get("passed") is True else "failed"
-        verified = outcome == "verified"
-        reference = "test:" + ident(params["key"]) if verified else ""
-    elif action == "code_task" and isinstance(result, dict):
-        preflight = result.get("preflight")
-        if isinstance(preflight, dict) and preflight.get("passed") is True and preflight.get("evidence"):
-            outcome, verified = "verified", True
-            reference = "preflight:" + ident(params["task_id"])
-    elif action == "accept_campaign":
-        verified = isinstance(result, dict) and bool(result.get("qc_receipt_sha256"))
-        if not verified:
-            outcome = "observed"
-        else:
-            reference = "qc:" + ident(params["id"])
+    kind, outcome = memory.event
+    reference = ""
+    if memory.proof is not None:
+        outcome, reference = memory.proof(params, result)
+    verified = outcome in MEMORY_PROVEN and bool(reference)
+    if not verified:
+        outcome, reference = "unconfirmed" if outcome in MEMORY_PROVEN else outcome, ""
     if verified and "verification" in stored and stored["verification"].get("status") != "verified":
         outcome, verified, reference = "unconfirmed", False, ""
     return observe(home.vault, project, "proposal:" + stored["id"], kind, scope,
@@ -339,17 +298,12 @@ def track_failure(home, proposal: dict, exc: Exception) -> dict | None:
     if not selected:
         return None
     project, scope = selected
-    action = stored["action"]
-    # Worker preflight failures have local, independently run checks.
     # SSH errors / unknown exceptions can follow a successful external action
     # and must remain unconfirmed rather than being labeled a failure.
-    confirmed = (action == "code_task" and isinstance(exc, Blocked)
-                 and str(exc).startswith("Sandbox preflight failed")
-                 and _independent_preflight_failure(home.store, project,
-                                                    stored["parameters"]["task_id"]))
+    memory = _memory(stored["action"])
+    confirmed = bool(memory.confirmed_failure and memory.confirmed_failure(home.store, stored["parameters"], exc))
     return observe(home.vault, project, "proposal:" + stored["id"],
-                   "code" if action == "code_task" else "campaign" if action.endswith("campaign") else "project",
-                   scope, "failed" if confirmed else "unconfirmed")
+                   memory.failure_kind, scope, "failed" if confirmed else "unconfirmed")
 
 
 def track_remote_import(home, update: dict, receipt: dict) -> dict:

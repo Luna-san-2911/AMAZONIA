@@ -2,7 +2,7 @@
 from __future__ import annotations
 import sys
 from .actions import Actions
-from .auto_continue import status as continuation_status
+from .auto_continue import route_status
 from .chat_approvals import _pick_up, _review_input
 from .chat_display import _acknowledge_behavior, _banner, _display_turn
 from .chat_engine import ChatEngine, prepare_prompt
@@ -13,8 +13,7 @@ from .egin_runtime import TurnBudgetExhausted
 from .events import EventBus, TerminalSink
 from .storage import Blocked, ident
 from .verification import verification_status
-# Re-exported: these moved by responsibility; existing imports keep working.
-from .chat_commands import _command, active_limits, continue_exhausted  # noqa: F401  (tests/test_r5.py imports it here)
+from .chat_commands import _command, active_limits, continue_exhausted
 
 
 def chat(home, *, model, session, plain=False):
@@ -49,19 +48,33 @@ def _pick_up_quietly(engine, home, session, actions, terminal):
         terminal.line(f"AMAZONIA: {exc}", style="yellow")
 
 
-def _budget_spent(home, session, agent, actions, terminal, exc):
+def _budget_spent(home, session, agent, actions, terminal, exc, *, bus=None):
     """A turn spent its budget: continue by itself within the terminal-set limits, else say how."""
     from .auto_continue import allowed
     limits = active_limits(home, session)
     note = ""
+    open_slice = bus is not None and bus.grammar.state == "sliced"
+    if limits is not None and (open_slice or bus is None):
+        model = getattr(agent, "selection", None) or home.active_model
+        continue_exhausted(home, session, agent, actions, terminal, limits, bus=bus)
+        return
+    if open_slice:
+        bus.emit("turn_finished", text="", stop="budget", warnings=[])
     if limits is not None:
         model = getattr(agent, "selection", None) or home.active_model
-        ok, why = allowed(home.store, model, limits)
-        if ok:
-            continue_exhausted(home, session, agent, actions, terminal, limits)
-            return
-        note = " " + why
+        _, note = allowed(home.store, model, limits)
+        note = " " + note
     terminal.line(f"AMAZONIA: {exc}; or type /continue N [HOURS] to let it go on by itself.{note}", style="yellow")
+
+
+def _will_continue(home, session, agent):
+    """Whether the engine should leave this exhausted turn open for terminal continuation."""
+    from .auto_continue import allowed
+    limits = active_limits(home, session)
+    if limits is None:
+        return False
+    model = getattr(agent, "selection", None) or home.active_model
+    return allowed(home.store, model, limits)[0]
 
 
 def _chat_owned(home, *, model, session, egin_session, terminal):
@@ -76,14 +89,14 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     verified_binary(home.store)
     actions = Actions(home)
     home.active_model = model
-    home.continuation_status = continuation_status
-    agent = EginSession(home.store, egin_session, model, "",
-                        create_tools(home, actions, session), local_session=True,
+    tools = create_tools(home, actions, session, route_status=route_status(home.store, model))
+    agent = EginSession(home.store, egin_session, model, "", tools, local_session=True,
                         review_steering=_steering_review(home.store, session, terminal))
     engine = ChatEngine(home, agent, actions, session, prepare=lambda *a: _prepare_prompt(*a))
     _banner(home, terminal, model=model, session=session, egin_session=egin_session)
     while True:
         _pick_up_quietly(engine, home, session, actions, terminal)
+        bus = None
         try:
             user = input("\nYou > ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -107,12 +120,13 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
             _pick_up_quietly(engine, home, session, actions, terminal)
             with terminal.activity("Preparing conversation context") as progress:
                 bus = EventBus(session, TerminalSink(progress))
-                outcome = engine.run_turn(user, bus, steering_id=steering_id)
+                outcome = engine.run_turn(user, bus, steering_id=steering_id,
+                                          budget_continues=lambda: _will_continue(home, session, agent))
             reply, memory_receipt, learning_receipt = outcome.reply, outcome.memory_receipt, outcome.learning_receipt
             _acknowledge_behavior(home, session, learning_receipt)
             _display_turn(home, session, reply, memory_receipt, actions, terminal)
         except TurnBudgetExhausted as exc:
-            _budget_spent(home, session, agent, actions, terminal, exc)
+            _budget_spent(home, session, agent, actions, terminal, exc, bus=bus)
         except (EOFError, KeyboardInterrupt):
             terminal.line("Chat interrupted.")
             return 130

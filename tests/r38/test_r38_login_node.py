@@ -1,4 +1,4 @@
-"""R38 P5.4: status and answer from the cluster login node, with no Home involved.
+"""Status and answer from the cluster login node, with no Home involved.
 
 A researcher in a plain SSH or Open OnDemand shell runs the Remote's own installation.
 `remote-status` is read-only; `remote-answer` reads the answer from stdin or a prompt
@@ -21,7 +21,7 @@ from amazonia.storage import Blocked, Store
 from . import test_r38_answer as p53
 
 QUESTION, ask = p53.QUESTION, p53.ask
-project = p53.project  # the P5.3 fixture Remote store
+project = p53.project  # the Remote store fixture from the answer tests
 
 REV = "a" * 40
 

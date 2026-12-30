@@ -1,4 +1,4 @@
-"""R38 P1.3 native: the step log through the installed Egin binary and the loopback mock provider.
+"""The step log through the installed Egin binary and the loopback mock provider.
 
 Skipped unless AMAZONIA_EGIN_TEST_STATE names an installed Egin state directory.
 No model or network calls are made.
@@ -10,6 +10,7 @@ import pytest
 
 from amazonia import cli
 from amazonia import egin_runtime as runtime
+from amazonia.provider_errors import ProviderRefused
 from amazonia.storage import Store
 from .native_state import verified_native_binary
 
@@ -45,7 +46,14 @@ def test_native_steps_log_actual_usage_codes_and_a_fatal_status(tmp_path, provid
     provider.replies.extend([("amazonia__ping", {"value": SECRET + HOME_FILE}), 400, "verified"])
     pings = []
     store, session = agent(tmp_path, pings)
-    assert session.turn("Check " + SECRET, timeout=60, max_steps=5)["text"] == "verified"
+    with pytest.raises(ProviderRefused, match="resume-turn") as error:
+        session.turn("Check " + SECRET, timeout=60, max_steps=5)
+    assert error.value.http_status == 400 and len(provider.requests) == 2
+    checkpoint = store.get("egin_sessions", "native")
+    assert checkpoint["status"] == "running" and not checkpoint["inflight"]
+    assert checkpoint["last_recovery"]["reason"] == "native_error"
+    assert session.turn(None, timeout=60, max_steps=5)["text"] == "verified"
+    assert pings == [SECRET + HOME_FILE] and len(provider.requests) == 3
     steps = store.get("egin_step_log", "native")["steps"]
     assert [(s["status"], s["reason"]) for s in steps] == [("running", None), ("stopped", "native_error"),
                                                           ("done", None)]

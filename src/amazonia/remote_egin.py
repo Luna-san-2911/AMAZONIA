@@ -1,4 +1,4 @@
-"""Prebuilt Linux Egin for the Remote bootstrap (R38 P5.2).
+"""Prebuilt Linux Egin for the Remote bootstrap.
 
 Home side: home_asset downloads the asset pinned for (EGIN_REVISION,
 x86_64-unknown-linux-gnu) and checks it against the pin, and stage sends it to an
@@ -151,7 +151,7 @@ def reconcile(store: Store, host_id: str, host: dict, status) -> dict:
     """Record the Remote's Egin outcome in the host row; the fields `hosts` shows."""
     egin = status.get("egin") if isinstance(status, dict) else None
     if not isinstance(egin, dict):
-        return {"egin": "unknown"}  # a Remote older than P5.2
+        return {"egin": "unknown"} # A Remote without Egin status returns unknown.
     with store.transaction("hosts"):
         current = store.get("hosts", host_id)
         if current and current.get("host") == host:

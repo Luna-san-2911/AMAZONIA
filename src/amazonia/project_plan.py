@@ -3,7 +3,6 @@ from .storage import Blocked, canonical, digest, ident
 
 MAX_TASKS = 12
 MAX_PLAN_BYTES = 16_384
-_PLAN_ACTIONS = {"register_project", "code_task", "investigate_code"}
 
 
 def _line(value, label, limit=300):
@@ -85,9 +84,10 @@ def _ordered(tasks):
 
 
 def _linked(actions, project, proposal):
+    from .action_registry import registry
     store = actions.store
     row = store.get("proposals", proposal, {})
-    if (row.get("id") != proposal or row.get("action") not in _PLAN_ACTIONS
+    if (row.get("id") != proposal or row.get("action") not in registry().plan_evidence
             or row.get("parameters", {}).get("project") != project):
         raise Blocked("Select a supported proposal from this project")
     return actions.get(proposal, row["session"])

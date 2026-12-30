@@ -47,7 +47,7 @@ class Host:
         absolute_posix(self.root)
         if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
             raise ValueError("A full Git commit SHA is required")
-        # "python3" stays allowed: Host records predate P5.1 and are not migrated, and
+        # "python3" stays allowed because Host records are not migrated, and
         # the bootstrap job sets a PATH fallback so the bare name still resolves.
         if self.bootstrap_python != "python3":
             absolute_posix(self.bootstrap_python)

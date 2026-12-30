@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from amazonia import literature as lit
+from amazonia import literature as lit, literature_records as recs
 
 FIX = Path(__file__).parent / "fixtures" / "literature"
 
@@ -72,7 +72,7 @@ def run(net=None, config=None, **kw):
 # --- providers ------------------------------------------------------------------------------
 
 def test_openalex_parsing():
-    first, second = lit.parse_openalex(json.loads(fx("openalex_search.json")))
+    first, second = recs.parse_openalex(json.loads(fx("openalex_search.json")))
     assert first["doi"] == "10.1234/alpha" and first["openalex"] == "W100"
     assert first["pmid"] == "111" and first["pmcid"] == "PMC999"
     assert first["abstract"] == "Forest carbon flux" and first["oa_url"] == "https://example.org/alpha.pdf"
@@ -81,29 +81,29 @@ def test_openalex_parsing():
 
 
 def test_s2_parsing_and_edges():
-    (paper,) = lit.parse_s2(json.loads(fx("s2_search.json")))
+    (paper,) = recs.parse_s2(json.loads(fx("s2_search.json")))
     assert paper["s2"] == "abc123" and paper["doi"] == "10.1234/alpha" and paper["pmid"] == "111"
     assert paper["oa_url"].endswith("s2alpha.pdf") and paper["cited_by_count"] == 45
-    (ref,) = lit.parse_s2(json.loads(fx("s2_references.json")), "citedPaper")
-    (cit,) = lit.parse_s2(json.loads(fx("s2_citations.json")), "citingPaper")
+    (ref,) = recs.parse_s2(json.loads(fx("s2_references.json")), "citedPaper")
+    (cit,) = recs.parse_s2(json.loads(fx("s2_citations.json")), "citingPaper")
     assert ref["doi"] == "10.8888/s2ref" and cit["s2"] == "cit1"
 
 
 def test_pubmed_parsing():
-    a, b = lit.parse_pubmed_summary(json.loads(fx("pubmed_esummary.json")))
+    a, b = recs.parse_pubmed_summary(json.loads(fx("pubmed_esummary.json")))
     assert (a["pmid"], a["doi"], a["pmcid"], a["year"]) == ("111", "10.1234/alpha", "PMC999", 2020)
     assert b["venue"] == "Nature" and b["doi"] == ""
 
 
 def test_europepmc_parsing_flags_preprints():
-    paper, preprint = lit.parse_europepmc(json.loads(fx("europepmc_search.json")))
+    paper, preprint = recs.parse_europepmc(json.loads(fx("europepmc_search.json")))
     assert paper["abstract"] == "Background Forest carbon flux." and paper["authors"] == ["Silva A", "Chen B"]
     assert paper["oa_url"].startswith("https://europepmc.org") and not paper["is_preprint"]
     assert preprint["is_preprint"] and preprint["venue"] == "bioRxiv"
 
 
 def test_arxiv_parsing():
-    (entry,) = lit.parse_arxiv(fx("arxiv.xml"))
+    (entry,) = recs.parse_arxiv(fx("arxiv.xml"))
     assert entry["title"].split() == ["Beta", "soil", "respiration", "(preprint)"]
     assert entry["arxiv"] == "2101.00001" and entry["year"] == 2021 and entry["is_preprint"]
     assert entry["oa_url"].endswith("2101.00001v2") and entry["authors"] == ["Dee Park"]
@@ -111,18 +111,18 @@ def test_arxiv_parsing():
 
 def test_arxiv_refuses_doctype_and_entities():
     with pytest.raises(ValueError):
-        lit.parse_arxiv(fx("arxiv_doctype.xml"))
+        recs.parse_arxiv(fx("arxiv_doctype.xml"))
     with pytest.raises(ValueError):
-        lit.parse_arxiv(b'<?xml version="1.0"?><!ENTITY a "b"><feed/>')
+        recs.parse_arxiv(b'<?xml version="1.0"?><!ENTITY a "b"><feed/>')
     with pytest.raises(ValueError):
-        lit.parse_arxiv(b"<feed")
+        recs.parse_arxiv(b"<feed")
     out = lit.search(plan(sources=["arxiv"]), Net(extra={"arxiv.org": fx("arxiv_doctype.xml")}),
                      clock=lambda: 0.0, sleep=lambda s: None)
     assert out["records"] == [] and out["errors"] == [{"source": "arxiv", "error": "ArgumentError"}]
 
 
 def test_crossref_parsing():
-    a, b = lit.parse_crossref(json.loads(fx("crossref.json")))
+    a, b = recs.parse_crossref(json.loads(fx("crossref.json")))
     assert a["doi"] == "10.1234/alpha" and a["year"] == 2020 and a["authors"] == ["Ana Silva"]
     assert b["is_preprint"] and b["abstract"] == "Wetlands."
 
@@ -145,14 +145,14 @@ def test_dedup_merges_ids_and_keeps_all_sources():
 
 
 def test_merge_priority_and_title_year():
-    a = lit.record("x", title="The  Same, Title!", year=2001, doi="10.1/a")
-    b = lit.record("y", title="the same title", year=2001, pmid="5")
-    c = lit.record("z", title="the same title", year=2001, doi="10.1/OTHER")
-    d = lit.record("w", title="the same title", year=2002)
+    a = recs.record("x", title="The  Same, Title!", year=2001, doi="10.1/a")
+    b = recs.record("y", title="the same title", year=2001, pmid="5")
+    c = recs.record("z", title="the same title", year=2001, doi="10.1/OTHER")
+    d = recs.record("w", title="the same title", year=2002)
     out = lit.merge([a, b, c, d])
     assert len(out) == 3  # b merges into a by title+year; c has a conflicting DOI; d has another year
     assert out[0]["pmid"] == "5" and out[0]["sources"] == ["x", "y"]
-    pre = lit.record("p", title="the same title", year=2001, doi="10.1101/zz")
+    pre = recs.record("p", title="the same title", year=2001, doi="10.1101/zz")
     assert len(lit.merge([a, pre])) == 1  # preprint of the same title may fuse with a DOI'd paper
 
 

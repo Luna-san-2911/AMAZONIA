@@ -1,10 +1,11 @@
-"""R38 P4.1: the chat banner shows route, mode, context, approvals and cluster owners.
+"""The chat banner shows route, mode, context, approvals and cluster owners.
 
 Terminal output only: the banner reads the local store and never contacts a Remote, a
 provider or Docker. Every value from the store passes through terminal sanitization.
 """
 import json
 import socket
+import sys
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -100,7 +101,7 @@ def test_supervised_banner_explains_workspace_autonomy(home, capsys, monkeypatch
 def test_autonomy_banner_shows_limits_approval_and_paid_route_cost(home, capsys, monkeypatch):
     from amazonia import chat_banner
     _docker(monkeypatch)
-    # F3.4: with a recorded image the engine is probed; mocked, this fixture forbids processes.
+    # With a recorded image the Docker engine is probed; mocked, this fixture forbids processes.
     monkeypatch.setattr(chat_banner, "engine_state", lambda: "engine reachable")
     autonomy.set_workspace(home.store, True)
     home.store.put("runtime", "test_image", {"id": "sha256:" + "a" * 64, "smoke_passed": True})
@@ -168,7 +169,7 @@ def test_local_model_is_free_and_provider_routes_are_not(home, capsys, monkeypat
 
 
 def test_navigator_route_gets_the_nemotron_profile():
-    """Guidance follows the model family (P3.3), so the banner's route needs no byte-identical copy."""
+    """Guidance follows the model family, so the banner's route needs no byte-identical copy."""
     from amazonia.model_profiles import family_of
     assert family_of(NAVIGATOR) == "nemotron"
 
@@ -378,7 +379,7 @@ def test_an_ascii_console_gets_an_encodable_banner(home, monkeypatch):
     from types import SimpleNamespace
 
     from amazonia import chat_banner
-    monkeypatch.setattr(chat_banner.sys, "stdout", SimpleNamespace(encoding="ascii"))
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(encoding="ascii"))
     rows = chat_banner.lines(home.store, model="byok:chat-completions:https://gw.example.org/v1|mod\u00e8le",
                              session=SESSION)
     text = "\n".join(row for row, _ in rows)

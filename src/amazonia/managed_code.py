@@ -45,7 +45,7 @@ def docker_available(endpoint=None):
 def exploration_endpoint(store):
     """Exploratory commands need a verified local Docker sandbox."""
     if is_remote(store):
-        return cluster_endpoint(store)  # never Docker on a cluster Remote (P5.5)
+        return cluster_endpoint(store) # Never use Docker on a cluster Remote.
     rec = store.get("runtime", "test_image", {})
     if not rec.get("smoke_passed") or not re.fullmatch(r"sha256:[a-f0-9]{64}", rec.get("id", "")):
         return None

@@ -380,7 +380,7 @@ def test_planned_commit_runs_record_their_identity_and_refuse_mismatches(repo, t
     assert plan["limits"] == {"model_steps": 60, "worker_attempts": 10, "wall_seconds": 3600}
     assert set(plan["scripts_sha256"]) == {"benchmark_b3.py", "benchmark_b5_lib.py", "benchmark_b2.py",
                                            "benchmark_b2_pilot.py", "benchmark_b5_context.py"}
-    assert "model_context" not in plan  # a source before R38 P3.1 has no per-route ceiling
+    assert "model_context" not in plan  # a source from before context ceilings were pinned has no per-route ceiling
     assert plan["scripts_clean"] is False and len(plan["scripts_commit"]) == 40
     assert set(plan["inputs"]["leaf-classification"]) == {"public", "private"}
     assert call("freeze", "b5-t", "--commit", sha, "--steps", "60", "--executions", "10",
@@ -668,7 +668,7 @@ def test_summarize_flags_early_stops_and_unverified_identity(tmp_path):
     write_run(runs, "b5-f-s4", {**base, "sample": 4, "first_message_matches_identity": False}, good)
     write_run(runs, "b5-f-s5", {**base, "sample": 5, "session_identity_checked": False}, good)
     legacy = {**good, "summary": "Blocked: Egin turn budget exhausted; checkpoint preserved"}
-    write_run(runs, "b5-f-s6", {**base, "sample": 6}, legacy)  # R5/R12 end a used-up budget this way
+    write_run(runs, "b5-f-s6", {**base, "sample": 6}, legacy)  # older benchmark formats end a used-up budget this way
     group, = b3["summarize"](tmp_path, "b5-f-")
     assert group["flags"] == ["ok", "no_model_call", "stopped_early", "unverified", "unverified", "ok"]
     # valid stays the official grader count; only unverified arm identity is excluded.
@@ -702,7 +702,7 @@ def test_first_message_digest_ignores_the_per_step_egin_workspace():
     assert digest(None) is None
 
 
-# R38 P3.6: the run store carries the NaviGator model_contexts record ----------------------------
+# The run store carries the NaviGator model_contexts record ----------------------------
 
 ROUTE = "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b"
 CONTEXT_STORAGE = '''import hashlib
@@ -890,7 +890,7 @@ def test_session_guard_binds_store_and_selection_by_name():
 
 def test_context_check_uses_the_real_route_context(tmp_path, monkeypatch):
     from amazonia import route_context, storage
-    # B5 plans measure the phase-3 source, whose table capped NaviGator at 131072 (R39 raised it).
+    # B5 plans measure the earlier source, whose table capped NaviGator at 131072 (the reported ceiling later increased).
     monkeypatch.setitem(route_context.CEILINGS, ROUTE, 131072)
     ctx = b3["ctx"]
     assert ctx.ROUTE == route_context.NAVIGATOR_NEMOTRON and ctx.applies(route_context)

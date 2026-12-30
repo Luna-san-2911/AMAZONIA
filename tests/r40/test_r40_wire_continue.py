@@ -1,4 +1,4 @@
-"""R40 wave 3: automatic continuation wired into chat, `amazonia run`, ACP and inspect_status."""
+"""Automatic continuation is wired into chat, `amazonia run`, ACP and inspect_status."""
 from __future__ import annotations
 
 import io
@@ -10,7 +10,8 @@ import pytest
 
 from amazonia import acp, auto_continue as ac, chat, chat_commands, cli, covered_routes, egin_runtime
 from amazonia.actions import Actions
-from amazonia.auto_continue import ContinuationLimits, default_limits, set_default, slice_usage
+from amazonia.continuation_view import slice_usage, step_usage
+from amazonia.autonomy import LIMITS, ContinuationLimits, default_limits, set_default
 from amazonia.egin_runtime import EginSession, TurnBudgetExhausted
 from amazonia.home import Home
 from amazonia.storage import Blocked
@@ -94,7 +95,7 @@ def test_the_loop_stops_with_steps_before_a_slice_that_would_pass_the_declared_c
 
     got = ac.run(turn, ContinuationLimits(9, 1), store=store, session="s", steps_per_slice=30, cap=60)
     assert got == (None, "steps", 2) and len(turn_calls) == 2
-    assert ac.step_usage(store, "s") == 60 and slice_usage(store, "s") == 2
+    assert step_usage(store, "s") == 60 and slice_usage(store, "s") == 2
     # Steps already used by earlier continuations of the session count too.
     assert ac.run(turn, ContinuationLimits(9, 1), store=store, session="s", steps_per_slice=30, cap=60)[1] == "steps"
     assert len(turn_calls) == 2
@@ -200,7 +201,7 @@ def test_continue_command_runs_now_with_its_limits_and_is_not_persisted(chat_env
     assert "REPLY via command" in terminal.text() and "Continuing (slice 2 of 3)..." in terminal.text()
     assert chat_commands.PROCESS_LIMITS[SESSION] == ContinuationLimits(3, 2.0)
     assert default_limits(home.store, SESSION) is None  # chat-typed limits never reach the store
-    assert list(home.store.items(ac.LIMITS)) == []
+    assert list(home.store.items(LIMITS)) == []
     # Later budget stops in this process continue with them; a new process knows nothing of them.
     later = FakeTerminal()
     again = ScriptedAgent(done("again"))
@@ -407,13 +408,13 @@ def test_acp_on_a_paid_route_names_the_covered_route_command_with_the_step_count
 
 def overview(home, session):
     from amazonia.core_tools import create_tools
-    tools = {t.__name__: t for t in create_tools(home, Actions(home), session)}
+    tools = {t.__name__: t for t in create_tools(home, Actions(home), session,
+                                                      route_status=ac.route_status(home.store, home.active_model))}
     return tools["inspect_status"]("overview")
 
 
 def test_inspect_status_overview_reports_the_continuation_and_the_ledger(home, binary, monkeypatch):  # noqa: F811
     monkeypatch.setattr(home, "active_model", FREE, raising=False)
-    monkeypatch.setattr(home, "continuation_status", ac.status, raising=False)  # what the surfaces install
     first = overview(home, SESSION)
     assert first["continuation"] is None and isinstance(first["ledger"], dict)
     set_default(home.store, ContinuationLimits(4, 1.5), session=SESSION)
@@ -423,5 +424,5 @@ def test_inspect_status_overview_reports_the_continuation_and_the_ledger(home, b
     monkeypatch.setattr(home, "active_model", PAID, raising=False)
     shown = overview(home, SESSION)["continuation"]
     assert shown["allowed"] is False and "--max-steps 120" in shown["reason"]
-    assert "autonomy" in overview(home, SESSION)  # the R39 mode report is unchanged
+    assert "autonomy" in overview(home, SESSION)  # the mode report is unchanged
 

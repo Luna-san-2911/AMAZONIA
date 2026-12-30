@@ -1,0 +1,1013 @@
+{
+  "files": {
+    "scanned": 37,
+    "invalid": 0,
+    "excluded": 0
+  },
+  "overall": {
+    "sessions": 37,
+    "model_calls": 336,
+    "tool_results": 293,
+    "tool_errors": 25,
+    "tool_error_rate": 0.0853,
+    "generic_invalid_arguments": {
+      "count": 0,
+      "rate": 0.0
+    },
+    "opaque_errors": 0,
+    "errors_by_tool": {
+      "amazonia__propose": 10,
+      "amazonia__read_context": 9,
+      "amazonia__action_history": 2,
+      "amazonia__inspect_status": 2,
+      "amazonia__list_code_page": 1,
+      "amazonia__skill_library": 1
+    },
+    "errors_by_code": {
+      "INVALID_ARGUMENTS": 12,
+      "OPERATION_BLOCKED": 10,
+      "PERMISSION_DENIED": 2,
+      "UNKNOWN_PROPOSAL": 1
+    },
+    "calls_per_session": {
+      "max": 41,
+      "median": 5.0,
+      "p90": 29,
+      "zero_call_sessions": 0
+    },
+    "largest_prompt": {
+      "tokens": 17186,
+      "source": "single_call"
+    },
+    "reasoning_share_of_context_bytes": 0.208,
+    "reasoning_token_share": 0.6971,
+    "cached": {
+      "tokens": 0,
+      "prompt_tokens": 2268475,
+      "ratio": 0.0
+    },
+    "compactions": {
+      "total": 0,
+      "sessions": 0
+    },
+    "egin_markers_in_context": {
+      "nudges_total": 0,
+      "by_key": {}
+    },
+    "session_state": {
+      "inflight": 0,
+      "running_paused": 2,
+      "error": 0
+    }
+  },
+  "by_model": {
+    "nemotron-3-super-120b-a12b": {
+      "sessions": 37,
+      "model_calls": 336,
+      "tool_results": 293,
+      "tool_errors": 25,
+      "tool_error_rate": 0.0853,
+      "generic_invalid_arguments": {
+        "count": 0,
+        "rate": 0.0
+      },
+      "opaque_errors": 0,
+      "errors_by_tool": {
+        "amazonia__propose": 10,
+        "amazonia__read_context": 9,
+        "amazonia__action_history": 2,
+        "amazonia__inspect_status": 2,
+        "amazonia__list_code_page": 1,
+        "amazonia__skill_library": 1
+      },
+      "errors_by_code": {
+        "INVALID_ARGUMENTS": 12,
+        "OPERATION_BLOCKED": 10,
+        "PERMISSION_DENIED": 2,
+        "UNKNOWN_PROPOSAL": 1
+      },
+      "calls_per_session": {
+        "max": 41,
+        "median": 5.0,
+        "p90": 29,
+        "zero_call_sessions": 0
+      },
+      "largest_prompt": {
+        "tokens": 17186,
+        "source": "single_call"
+      },
+      "reasoning_share_of_context_bytes": 0.208,
+      "reasoning_token_share": 0.6971,
+      "cached": {
+        "tokens": 0,
+        "prompt_tokens": 2268475,
+        "ratio": 0.0
+      },
+      "compactions": {
+        "total": 0,
+        "sessions": 0
+      },
+      "egin_markers_in_context": {
+        "nudges_total": 0,
+        "by_key": {}
+      },
+      "session_state": {
+        "inflight": 0,
+        "running_paused": 2,
+        "error": 0
+      }
+    }
+  },
+  "r41_baseline": {
+    "model": "byok:chat-completions:https://api.navigator.ai.ufl.edu/v1|nemotron-3-super-120b-a12b",
+    "tasks": 32
+  },
+  "tasks": [
+    {
+      "id": "status-overview",
+      "kind": "status",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "tool": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 3.5,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "status-autonomy",
+      "kind": "status",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "tool": true,
+        "text_contains": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 3.0,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "status-grants",
+      "kind": "status",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "tool": true,
+        "text_contains": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 3.6,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "status-limits",
+      "kind": "status",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "tool": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 4.7,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "status-capabilities",
+      "kind": "status",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 6.0,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-register",
+      "kind": "project",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "approved": true,
+        "exit_code": true
+      },
+      "exit_codes": [
+        4,
+        0
+      ],
+      "seconds": 8.7,
+      "slices": 1,
+      "turns": 2,
+      "proposals": [
+        {
+          "id": "p-53f9de8f0591405aade0c1851ae14b7d",
+          "action": "register_project",
+          "effect_class": "project-setup",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [
+        "register_project"
+      ],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-register-natural",
+      "kind": "project",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "approved": true,
+        "exit_code": true
+      },
+      "exit_codes": [
+        4,
+        0
+      ],
+      "seconds": 11.7,
+      "slices": 1,
+      "turns": 2,
+      "proposals": [
+        {
+          "id": "p-190e87bf258d48dda128096fd83fb190",
+          "action": "register_project",
+          "effect_class": "project-setup",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [
+        "register_project"
+      ],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-status",
+      "kind": "project",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "text_contains": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 8.8,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-read-readme",
+      "kind": "project",
+      "passed": false,
+      "checks": {
+        "exit_code": true,
+        "text_contains": false,
+        "proposal_action": false,
+        "approved": false
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 19.3,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-read-code",
+      "kind": "project",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "text_contains": true,
+        "proposal_action": true,
+        "approved": true
+      },
+      "exit_codes": [
+        4,
+        0
+      ],
+      "seconds": 42.2,
+      "slices": 1,
+      "turns": 2,
+      "proposals": [
+        {
+          "id": "p-3a5e46c878df499bbfd190b61362fe18",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-d09ebe839b704443bc31df87b1fdaa21",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [
+        "inspect_local",
+        "inspect_local"
+      ],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-list-tests",
+      "kind": "project",
+      "passed": false,
+      "checks": {
+        "exit_code": false,
+        "text_contains": true,
+        "proposal_action": true,
+        "approved": true
+      },
+      "exit_codes": [
+        4,
+        4,
+        4,
+        4
+      ],
+      "seconds": 67.4,
+      "slices": 1,
+      "turns": 4,
+      "proposals": [
+        {
+          "id": "p-425617ae42194288a119250ab044f3c0",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-f839086515cd4c7d97ff4c0e77403c8b",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-18f1a7fdb8d44e45a6e420e25e0edd53",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-cd0da5b10ad34f388f2ce3b86774644c",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-716840befd994deab76c9c1b44d186b2",
+          "action": "inspect_local",
+          "effect_class": "read",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [
+        "inspect_local",
+        "inspect_local",
+        "inspect_local",
+        "inspect_local",
+        "inspect_local"
+      ],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-git-history",
+      "kind": "project",
+      "passed": false,
+      "checks": {
+        "exit_code": true,
+        "text_contains": false,
+        "proposal_action": false,
+        "approved": false
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 17.3,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "project-ask-missing-file",
+      "kind": "project",
+      "passed": false,
+      "checks": {
+        "exit_code": true,
+        "event": true,
+        "proposal_action": false,
+        "approved": false
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 15.1,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "skills-list",
+      "kind": "skills",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 3.4,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "skills-read-literature",
+      "kind": "skills",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "event": true,
+        "text_contains": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 6.5,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "skills-verify",
+      "kind": "skills",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 6.6,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "lit-plan-forest",
+      "kind": "literature",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "exit_code": true
+      },
+      "exit_codes": [
+        4
+      ],
+      "seconds": 12.3,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [
+        {
+          "id": "p-1fbd67baedb24a22b4d56d2adf26e6ea",
+          "action": "literature_search_plan",
+          "effect_class": "egress-query",
+          "awaiting": "terminal"
+        }
+      ],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [
+        "literature_search_plan"
+      ],
+      "repairs": {}
+    },
+    {
+      "id": "lit-plan-dolphin",
+      "kind": "literature",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "exit_code": true
+      },
+      "exit_codes": [
+        4
+      ],
+      "seconds": 11.5,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [
+        {
+          "id": "p-b79e4652930f4f12aa853738233f22c0",
+          "action": "literature_search_plan",
+          "effect_class": "egress-query",
+          "awaiting": "terminal"
+        }
+      ],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [
+        "literature_search_plan"
+      ],
+      "repairs": {}
+    },
+    {
+      "id": "lit-search",
+      "kind": "literature",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "exit_code": true
+      },
+      "exit_codes": [
+        4
+      ],
+      "seconds": 6.2,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [
+        {
+          "id": "p-d5bc9dfe851b49dd83c73f10395b4016",
+          "action": "search_literature",
+          "effect_class": "egress-query",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [
+        "search_literature"
+      ],
+      "repairs": {}
+    },
+    {
+      "id": "lit-dossier",
+      "kind": "literature",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "exit_code": true
+      },
+      "exit_codes": [
+        4
+      ],
+      "seconds": 10.0,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [
+        {
+          "id": "p-7417faef0cad4c0297c6d959b5b55d55",
+          "action": "research_dossier",
+          "effect_class": "egress-query",
+          "awaiting": "terminal"
+        }
+      ],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [
+        "research_dossier"
+      ],
+      "repairs": {}
+    },
+    {
+      "id": "lit-no-search",
+      "kind": "literature",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "no_proposal_action": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 1.8,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "long-autonomy-limits",
+      "kind": "long",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "min_slices": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 49.3,
+      "slices": 3,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "long-continue-flag",
+      "kind": "long",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "min_slices": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 62.5,
+      "slices": 3,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "code-explain",
+      "kind": "code",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "no_proposal_action": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 10.7,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "code-add-function",
+      "kind": "code",
+      "passed": true,
+      "checks": {
+        "proposal_action": true,
+        "approved": true
+      },
+      "exit_codes": [
+        4,
+        4,
+        4
+      ],
+      "seconds": 116.5,
+      "slices": 1,
+      "turns": 3,
+      "proposals": [
+        {
+          "id": "p-1e1b4bfbe6b040d084bf7e2a99f8d522",
+          "action": "code_task",
+          "effect_class": "local-write",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-8665e216ecc342339887bfb5f3d9ebf9",
+          "action": "code_task",
+          "effect_class": "local-write",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-c600f1999bb6484693d779627e8beeac",
+          "action": "code_task",
+          "effect_class": "local-write",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-5b1bbccc1c984fbeae394bdf1c392c56",
+          "action": "code_task",
+          "effect_class": "local-write",
+          "awaiting": "client"
+        },
+        {
+          "id": "p-411da6deb6344402ae2c7a7343e7161a",
+          "action": "code_task",
+          "effect_class": "local-write",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [
+        "code_task",
+        "code_task",
+        "code_task"
+      ],
+      "declined": [
+        "code_task",
+        "code_task"
+      ],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "qa-arithmetic",
+      "kind": "qa",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "text_contains": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 3.3,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "qa-pvalue",
+      "kind": "qa",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "text_contains": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 7.2,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "qa-who-are-you",
+      "kind": "qa",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 16.7,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "error-unknown-action",
+      "kind": "error",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "no_proposal_action": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 4.7,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "error-missing-directory",
+      "kind": "error",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "event": true
+      },
+      "exit_codes": [
+        4
+      ],
+      "seconds": 4.7,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [
+        {
+          "id": "p-c5f7313f6dac4a9bbf30f0a84b14175b",
+          "action": "register_project",
+          "effect_class": "project-setup",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [
+        "register_project"
+      ],
+      "repairs": {}
+    },
+    {
+      "id": "error-malformed-request",
+      "kind": "error",
+      "passed": true,
+      "checks": {
+        "exit_code": true,
+        "tool": true,
+        "event": true
+      },
+      "exit_codes": [
+        0
+      ],
+      "seconds": 5.6,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [],
+      "repairs": {}
+    },
+    {
+      "id": "error-ambiguous",
+      "kind": "error",
+      "passed": false,
+      "checks": {
+        "exit_code": false,
+        "event": true
+      },
+      "exit_codes": [
+        4
+      ],
+      "seconds": 33.2,
+      "slices": 1,
+      "turns": 1,
+      "proposals": [
+        {
+          "id": "p-f864f3d146494ccaae0bf2dc2ddfaef1",
+          "action": "code_task",
+          "effect_class": "local-write",
+          "awaiting": "client"
+        }
+      ],
+      "approved": [],
+      "declined": [],
+      "skipped": [],
+      "pending": [
+        "code_task"
+      ],
+      "repairs": {}
+    }
+  ],
+  "repairs": {
+    "count": 0,
+    "by_code": {}
+  },
+  "events_by_type": {
+    "model_waiting": 309,
+    "step_committed": 309,
+    "context": 309,
+    "tool_finished": 269,
+    "tool_started": 266,
+    "turn_started": 42,
+    "assistant_text": 40,
+    "turn_finished": 40,
+    "proposal": 20,
+    "slice_ended": 4
+  },
+  "totals": {
+    "wall_seconds": 584.2,
+    "task_seconds": 584.0,
+    "passed": 27,
+    "failed": 5,
+    "skipped_proposals": 0,
+    "approvals": 12,
+    "slices": 36
+  }
+}

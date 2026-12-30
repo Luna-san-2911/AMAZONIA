@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 
 from .actions import Actions
-from .auto_continue import status as continuation_status
+from .auto_continue import route_status
 from .chat_engine import ChatEngine
 from .core_tools import create_tools
 from .events import WARNING_TEXT, EventBus, JsonlSink, turn_warnings
@@ -61,9 +61,8 @@ def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, co
     with open_interactive(home.store, session, model) as egin_session:
         actions = Actions(home)
         home.active_model = model
-        home.continuation_status = continuation_status
-        agent = EginSession(home.store, egin_session, model, "",
-                            create_tools(home, actions, session), local_session=True)
+        tools = create_tools(home, actions, session, route_status=route_status(home.store, model))
+        agent = EginSession(home.store, egin_session, model, "", tools, local_session=True)
         engine = ChatEngine(home, agent, actions, session)
         bus = EventBus(session, JsonlSink(out))
         started = time.time()
@@ -93,7 +92,7 @@ def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, co
 
 def _limits(home, session, slices, hours):
     """The continuation limits of this run: the flags, else the terminal-set defaults, else None."""
-    from .auto_continue import ContinuationLimits, default_limits
+    from .autonomy import ContinuationLimits, default_limits
     limits = default_limits(home.store, session)
     if slices is not None:
         limits = ContinuationLimits(slices, hours if hours is not None else (limits.hours if limits else 1.0))
@@ -111,15 +110,25 @@ def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours
     """Continue a spent turn: a TurnOutcome when it finished, else the exit code to return."""
     from .auto_continue import allowed, continue_turn, stop_text
     from .chat_engine import TurnOutcome
+    if bus.grammar.state != "sliced":
+        limits = _limits(home, session, slices, hours)
+        note = allowed(home.store, model, limits)[1] if limits is not None else ""
+        print(f"AMAZONIA: {exc}" + (f". {note}" if note else ""), file=err)
+        return BUDGET
     limits = _limits(home, session, slices, hours)
     if limits is None:
         print(f"AMAZONIA: {exc}", file=err)
+        bus.emit("turn_finished", text="", stop="budget", warnings=[])
         return BUDGET
-    ok, why = allowed(home.store, model, limits)
-    if not ok:
-        print(f"AMAZONIA: {exc}. {why}", file=err)
-        return BUDGET
-    reply, reason, _ = continue_turn(agent, limits, store=home.store, session=session, model=model, bus=bus)
+    try:
+        reply, reason, _ = continue_turn(agent, limits, store=home.store, session=session, model=model, bus=bus)
+    except (OSError, KeyError, TypeError, ValueError) as failure:
+        from .events import GrammarError
+        if isinstance(failure, GrammarError):
+            raise
+        print(f"AMAZONIA: {type(failure).__name__}: {failure}", file=err)
+        bus.emit("turn_finished", text="", stop="blocked", warnings=[])
+        return FAILED
     if reply is None:
         print(f"AMAZONIA: continuation stopped ({reason}). " + stop_text(reason, home.store, model, limits),
               file=err)

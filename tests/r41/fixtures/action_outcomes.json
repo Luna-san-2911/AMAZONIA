@@ -1,0 +1,1081 @@
+{
+ "accept_campaign/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "approved contract",
+    "expected": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "registered outputs",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "reviewed QC receipt",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Collect independent evidence for approved contract, registered outputs, reviewed QC receipt",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "accept_campaign/unverified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "approved contract",
+    "expected": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "observed": "0000000000000000000000000000000000000000000000000000000000000000",
+    "passed": false
+   },
+   {
+    "criterion": "registered outputs",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "reviewed QC receipt",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Collect independent evidence for approved contract",
+  "result_sha256": "8a6474c5206197bcddb271af8d8cf1f3046952a98c227d5ebcabb298809f3524",
+  "status": "unverified"
+ },
+ "accept_campaign/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "approved contract",
+    "expected": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "observed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "passed": true
+   },
+   {
+    "criterion": "registered outputs",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "reviewed QC receipt",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "78942266af71c2399dfaf6360b5b21af37a27027d5e11921bf360bc762b622ea",
+  "status": "verified"
+ },
+ "browser_check/failed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "approved files",
+    "expected": {
+     "index.html": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "observed": {
+     "index.html": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "passed": true
+   },
+   {
+    "criterion": "desktop and mobile",
+    "expected": [
+     1280,
+     390
+    ],
+    "observed": [
+     1280,
+     390
+    ],
+    "passed": true
+   },
+   {
+    "criterion": "interaction",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "web",
+  "failure": "browser",
+  "next_step": "Collect independent evidence for interaction",
+  "result_sha256": "de1d9ec05d624e995f0c631b8758cf5846985dae669b48ec416de7fd7a97e856",
+  "status": "failed"
+ },
+ "browser_check/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "approved files",
+    "expected": {
+     "index.html": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "desktop and mobile",
+    "expected": [
+     1280,
+     390
+    ],
+    "observed": [],
+    "passed": false
+   },
+   {
+    "criterion": "interaction",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "web",
+  "failure": "browser",
+  "next_step": "Collect independent evidence for approved files, desktop and mobile, interaction",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "failed"
+ },
+ "browser_check/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "approved files",
+    "expected": {
+     "index.html": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "observed": {
+     "index.html": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "passed": true
+   },
+   {
+    "criterion": "desktop and mobile",
+    "expected": [
+     1280,
+     390
+    ],
+    "observed": [
+     1280,
+     390
+    ],
+    "passed": true
+   },
+   {
+    "criterion": "interaction",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "web",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "76449164d94522c9e3e70168be005b9343289efa0dca3550d88de2d3ff0a4d17",
+  "status": "verified"
+ },
+ "code_task/bug_repair": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent suite",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "nonempty test coverage",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "reproduction",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "bug_repair",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "f18684f2172136099725a8b374adca4097aa66da25f3c5c49616a09c8d64a86e",
+  "status": "verified"
+ },
+ "code_task/failed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent suite",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "nonempty test coverage",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "code",
+  "failure": "infrastructure",
+  "next_step": "Collect independent evidence for independent suite, stable candidate, nonempty test coverage",
+  "result_sha256": "c34947c66525265154bbc004cf0a5aaef51d8caee356ad572073da516927027d",
+  "status": "failed"
+ },
+ "code_task/file": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent suite",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "nonempty test coverage",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "output validation",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "file",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "5ea93c12d17fd25d1051bc8a043ac422eae2e9821ad9479a398d24ff779f6cfb",
+  "status": "verified"
+ },
+ "code_task/malformed": {
+  "checks": [],
+  "domain": "code_task",
+  "failure": null,
+  "next_step": "Inspect the recorded result. Verification was incomplete.",
+  "status": "unverified"
+ },
+ "code_task/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent suite",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "nonempty test coverage",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "code",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "4c503847c02041692a61b1ae7635fdacbd40446a604223cbd76cfc2776a441f7",
+  "status": "verified"
+ },
+ "code_task/web": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent suite",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "nonempty test coverage",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "rendering and interaction",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "web",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "988efa6b959d96f7b288084f35f6826fb4681a77cb949b6043af5cf4d650e64f",
+  "status": "verified"
+ },
+ "evaluate_learning_update/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "no regressions",
+    "expected": 0,
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "held-out improvement",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "paired evaluation",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "paired_learning",
+  "failure": null,
+  "next_step": "Collect independent evidence for no regressions, held-out improvement, paired evaluation",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "evaluate_learning_update/unverified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "no regressions",
+    "expected": 0,
+    "observed": 1,
+    "passed": false
+   },
+   {
+    "criterion": "held-out improvement",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "paired evaluation",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "paired_learning",
+  "failure": null,
+  "next_step": "Collect independent evidence for no regressions",
+  "result_sha256": "d845736a478c76b00ed84c853c9a7e0cb605efca86743387e03002d50bc83c52",
+  "status": "unverified"
+ },
+ "evaluate_learning_update/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "no regressions",
+    "expected": 0,
+    "observed": 0,
+    "passed": true
+   },
+   {
+    "criterion": "held-out improvement",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "paired evaluation",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "paired_learning",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "4e18952085e84397267b34f8d46f9bebd7e66382d941b5a62119c3d04c22cf0f",
+  "status": "verified"
+ },
+ "install_software/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "resolved environment",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "executables",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "version probe",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "functional smoke test",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "software",
+  "failure": null,
+  "next_step": "Collect independent evidence for resolved environment, executables, version probe, functional smoke test",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "install_software/unverified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "resolved environment",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "executables",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "version probe",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "functional smoke test",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "software",
+  "failure": null,
+  "next_step": "Collect independent evidence for executables, version probe, functional smoke test",
+  "result_sha256": "57a8800c69a26595ee574f89ed677c9ae5c02009a620c05c0824fc1cab0db302",
+  "status": "unverified"
+ },
+ "install_software/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "resolved environment",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "executables",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "version probe",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "functional smoke test",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "software",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "0cb24c357203d48f613683cb82ce62a0c2d1eb4bd3b3e26519953a71618b8863",
+  "status": "verified"
+ },
+ "investigate_code/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "batch completed",
+    "expected": "completed",
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "inspected independent patches",
+    "expected": "reviewed",
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "selected candidate",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "candidate_review",
+  "failure": null,
+  "next_step": "Review the selected patch, failed tasks and outstanding evidence before publication.",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "investigate_code/no_acceptance": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "investigate_code",
+  "failure": null,
+  "next_step": "Collect independent evidence for independent outcome",
+  "result_sha256": "d0765f73cd5d1df39be353d538ea7c47a017d66a8bd001dc4707240dbb71e58c",
+  "status": "unverified"
+ },
+ "investigate_code/unverified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "batch completed",
+    "expected": "completed",
+    "observed": "partial",
+    "passed": false
+   },
+   {
+    "criterion": "inspected independent patches",
+    "expected": "reviewed",
+    "observed": "incomplete_or_stale",
+    "passed": false
+   },
+   {
+    "criterion": "selected candidate",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "candidate_review",
+  "failure": null,
+  "next_step": "Review the selected patch, failed tasks and outstanding evidence before publication.",
+  "result_sha256": "b16de3f00f5023d66cb598ea52ccd1ec20a6df047cf4668f01e451e4dadfbdf3",
+  "status": "unverified"
+ },
+ "investigate_code/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "batch completed",
+    "expected": "completed",
+    "observed": "completed",
+    "passed": true
+   },
+   {
+    "criterion": "inspected independent patches",
+    "expected": "reviewed",
+    "observed": "reviewed",
+    "passed": true
+   },
+   {
+    "criterion": "selected candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "candidate_review",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "d52475291341fb0882b7eee8494a56d1b0292869212395ee794fc15aa770bfec",
+  "status": "verified"
+ },
+ "no_such_action/default": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "no_such_action",
+  "failure": null,
+  "next_step": "Collect independent evidence for independent outcome",
+  "result_sha256": "a902c5b1c4b9867a1aceb9d0109d423f0e7f7e5d87240f9320d385a8568ca292",
+  "status": "unverified"
+ },
+ "publish_worktree/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "commit",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "draft PR",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "publication",
+  "failure": null,
+  "next_step": "Collect independent evidence for commit, draft PR",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "publish_worktree/unverified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "commit",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "draft PR",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "publication",
+  "failure": null,
+  "next_step": "Collect independent evidence for draft PR",
+  "result_sha256": "81a411a8578299a8dc87622f2749c567514044633d6d3a5401bf215098df04c9",
+  "status": "unverified"
+ },
+ "publish_worktree/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "commit",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "draft PR",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "publication",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "064cb4a0959b3bbcaa5e14b66465a7b7ece50cab48162464261b25f25f59a715",
+  "status": "verified"
+ },
+ "register_input/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "input",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "register_input/receipt": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "input",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "3eb93d2a3fc122e6609042de8a8ffef318420ba0be910719d5f0c18559a7ed70",
+  "status": "unverified"
+ },
+ "register_project/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "project",
+    "expected": "repo-1",
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "Git revision",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "repository",
+  "failure": null,
+  "next_step": "Collect independent evidence for project, Git revision",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "register_project/unverified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "project",
+    "expected": "repo-1",
+    "observed": "other",
+    "passed": false
+   },
+   {
+    "criterion": "Git revision",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "repository",
+  "failure": null,
+  "next_step": "Collect independent evidence for project",
+  "result_sha256": "848d39e007d2e6fd5e3bc2db69cd78fa4813a4797ffea19dfcb0889e770231b5",
+  "status": "unverified"
+ },
+ "register_project/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "project",
+    "expected": "repo-1",
+    "observed": "repo-1",
+    "passed": true
+   },
+   {
+    "criterion": "Git revision",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "repository",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "b539b82c5c3cb25011440db6f5e86427a9df5776b2b3bac372537a44af53a180",
+  "status": "verified"
+ },
+ "register_remote_project/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "project",
+    "expected": "repo-1",
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "Git revision",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   }
+  ],
+  "domain": "repository",
+  "failure": null,
+  "next_step": "Collect independent evidence for project, Git revision",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "register_remote_project/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "project",
+    "expected": "repo-1",
+    "observed": "repo-1",
+    "passed": true
+   },
+   {
+    "criterion": "Git revision",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "repository",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "b539b82c5c3cb25011440db6f5e86427a9df5776b2b3bac372537a44af53a180",
+  "status": "verified"
+ },
+ "remember/default": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "independent outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "remember",
+  "failure": null,
+  "next_step": "Collect independent evidence for independent outcome",
+  "result_sha256": "fd5c54dc69d08b4b1c7717f97b87beb88eda9c7a43085703c60872aa147899b4",
+  "status": "unverified"
+ },
+ "resume_campaign/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "resume_campaign/receipt": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "6da1cf7d6b3da7283ed5bca9f509ee660597b00f4436ffcfde989f36547138f6",
+  "status": "unverified"
+ },
+ "submit_campaign/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": false,
+    "passed": false
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "submit_campaign/receipt": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "9548d0995365f9bf617626283b9e557aab52c977be567326392279be4a051526",
+  "status": "unverified"
+ },
+ "submit_scientific_qc/malformed": {
+  "checks": [],
+  "domain": "submit_scientific_qc",
+  "failure": null,
+  "next_step": "Inspect the recorded result. Verification was incomplete.",
+  "status": "unverified"
+ },
+ "submit_scientific_qc/receipt": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "scheduler receipt",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   },
+   {
+    "criterion": "final outcome",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "campaign",
+  "failure": null,
+  "next_step": "Inspect scheduler accounting and verify the registered outputs and required QC.",
+  "result_sha256": "71f68fcb7e3dbda9c23659ce8b777f6580e9ac69d0050b944a1a1c76c8933170",
+  "status": "unverified"
+ },
+ "test_worktree/failed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "exit code",
+    "expected": 0,
+    "observed": 1,
+    "passed": false
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "code",
+  "failure": "application",
+  "next_step": "Collect independent evidence for exit code",
+  "result_sha256": "6ddd4504c6f43d14195754abb178208e6f96c84c4e953f301c26499157e3639f",
+  "status": "failed"
+ },
+ "test_worktree/malformed": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "exit code",
+    "expected": 0,
+    "observed": null,
+    "passed": false
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": null,
+    "passed": false
+   }
+  ],
+  "domain": "code",
+  "failure": null,
+  "next_step": "Collect independent evidence for exit code, stable candidate",
+  "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "status": "unverified"
+ },
+ "test_worktree/verified": {
+  "approval": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "checks": [
+   {
+    "criterion": "exit code",
+    "expected": 0,
+    "observed": 0,
+    "passed": true
+   },
+   {
+    "criterion": "stable candidate",
+    "expected": true,
+    "observed": true,
+    "passed": true
+   }
+  ],
+  "domain": "code",
+  "failure": null,
+  "next_step": null,
+  "result_sha256": "b7c92f8921ee83d0df550adc0a02960411ed3eed49b09c1e88f217958e92a4c3",
+  "status": "verified"
+ }
+}

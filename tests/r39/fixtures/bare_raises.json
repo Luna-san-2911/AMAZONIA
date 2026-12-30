@@ -1,8 +1,8 @@
 {
  "acceptance": 14,
- "action_dispatch": 3,
- "actions": 24,
- "actions_prepare": 5,
+ "action_defs.code_task": 1,
+ "action_dispatch": 1,
+ "actions": 8,
  "artifact_inspection": 11,
  "autonomy": 5,
  "bootstrap_package": 17,

@@ -43,7 +43,6 @@ import stat
 import sys
 from pathlib import Path
 
-from .inspect_policy import _NAMES, _PAIRS, _SUFFIXES, _WORDS  # noqa: F401 - re-exported
 from .inspect_policy import _inside, _too_wide, denied_name, denied_parts
 from .inspect_roots import extra_roots
 from .storage import ident
@@ -307,7 +306,7 @@ def inspect(store, p: dict) -> dict:
 def auto_approve(actions, rec, session):
     """Run a fresh inspect_local proposal under a terminal-made grant; else None.
 
-    Kept for callers of the R38 name: the mechanism is class_grants.auto_approve, which
+    Kept for callers of the name: the mechanism is class_grants.auto_approve, which
     honours the /mode inspect grant as a `read` grant restricted to inspect_local.
     """
     if rec.get("action") != "inspect_local":

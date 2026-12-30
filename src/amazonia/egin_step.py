@@ -15,6 +15,7 @@ from .context_window import prepare_step
 from .egin_bridge import bridge, notify_progress
 from .events import emit_event
 from .process import ProcessTimeout
+from .provider_errors import refusal
 from .route_context import OUTPUT_PIN, cut_dispatches, output_cut
 from .step_log import clean_tool
 from .storage import Blocked
@@ -24,7 +25,7 @@ from .telemetry import report_event
 MAX_TRACE = 16_000_000
 _ENVIRONMENT = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
                 "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL",
-                # P5.1: proxy and CA settings the model call needs behind a site proxy.
+                # Proxy and CA settings required for model calls behind a site proxy.
                 "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
                 "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE"}
 
@@ -136,10 +137,12 @@ def step_environment(credentials, url, token):
     return env
 
 
-def _stopped(owner, state, caps, reason, read_only_dispatches, log, **record):
+def _stopped(owner, state, caps, reason, read_only_dispatches, log, *, abandon=False, **record):
     """Record a stopped step that dispatched no unsafe capability as a recovery, then log it."""
     try:
-        advance(caps.task, "recovering")
+        advance(caps.task, "blocked" if abandon else "recovering")
+        if abandon:
+            state.update(status="idle", pending_message=None)
         caps.task.pop("last_read", None)  # the model never saw this step's reads
         state.update(inflight=False, remaining=state["remaining"] - 1,
                      last_recovery={"reason": reason, "read_only_dispatches": read_only_dispatches})
@@ -238,9 +241,19 @@ def run_steps(owner, state, caps, *, connection, directory, binary, env, window,
             if unsafe:
                 log.finish("stopped_unreconciled", response=response, reason=reason, dispatches=dispatches)
                 raise Blocked("Egin stopped after a capability dispatch; reconcile the interrupted step") from exc
+            # Reviewed steering can queue a message inside a turn with committed steps.
+            abandonable = (state.get("pending_message") is not None and calls_after == 0
+                           and state.get("turn_event_start") == len(state["events"])
+                           and "reviewed_steering" not in caps.task["evidence"])
+            refused = (refusal(response, secrets=env.values(), abandon=abandonable)
+                       if reason == "native_error" and response is not None else None)
+            exhausted = retried or state["remaining"] <= 1 or state["expires"] - time.time() < 2
+            final_refusal = refused is not None and (exhausted or not refused.retryable)
             _stopped(owner, state, caps, reason, calls_after - calls_before, log,
-                     response=response, dispatches=dispatches)
-            if retried or not state["remaining"] or state["expires"] - time.time() < 2:
+                     abandon=final_refusal and abandonable, response=response, dispatches=dispatches)
+            if final_refusal:
+                raise refused from exc
+            if exhausted:
                 suffix = ". Use /resume-turn to continue" if owner.home_chat else ""
                 raise Blocked("Egin stopped without an uncertain effect; safe checkpoint preserved" + suffix) from exc
             retried = True

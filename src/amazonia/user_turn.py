@@ -1,7 +1,8 @@
-"""F1.4: reduces unrequested proposals; approval remains the control.
+"""Track requests, approvals, auto-run limits and egress taint for each user turn.
 
-`propose` refuses register_project, register_remote_project, prepare_learning_update,
-learn_instinct and (F2.2) remember and register_input unless the current user turn asks for them. When a turn starts, Home
+`propose` refuses an action whose folder declares a request rule (`requested_by`) unless the
+current user turn passes that rule; a folder without any declaration is always refused until the
+user confirms. When a turn starts, Home
 (chat._prepare_prompt) classifies the raw user text and stores only the outcome under the
 AMAZONIA session:
     {"requested": [...], "affirmed": bool, "at": ts, "turn": n, "consumed": [], "suggested": ""}
@@ -14,72 +15,25 @@ is judged against the user's own words.
   affirmation ("yes", "go ahead", "dale" ...) counts as a request for that action alone.
   The model can set `suggested` only by having a proposal refused.
 
-The classifier is a conservative keyword heuristic, not intent understanding. It fails
-closed: no record, or no matching words, refuses the gated actions.
+Without a record, the gated actions are refused.
 """
 from __future__ import annotations
 
-import re
 import time
 
+from .action_registry import registry
 from .storage import ident
 from .tool_errors import ToolError
 
 COLLECTION = "user_turns"
 
-_NOUN = r"(projects?|repos?|repositor(?:y|ies)|remotes?|workspaces?|folders?|dirs?|directory|directories" \
-        r"|proyectos?|repositorios?|carpetas?|directorios?)"
-_ADD = re.compile(r"\b(add|create|track|onboard|import|set ?up|agrega\w*|a[ñn]ade\w*|crea\w*)\s+(\S+\s+){0,2}"
-                  + _NOUN + r"\b")
-_REGISTER_FORMS = ("register", "registered", "registering", "registration", "registrar", "registra",
-                   "registre", "registralo", "regístralo", "registro")
-_LEARN = re.compile(r"\b(learn\w*|remember\w*|aprend\w*|recuerd\w*|keep (it |this |that )?in mind"
-                    r"|save (it |this |that )?as an? (rule|skill|lesson|instinct)"
-                    r"|update (yourself|your (skills?|instincts?|rules?)))\b")
-_KEEP = re.compile(r"\b(remember\w*|keep (it |this |that )?in mind|note (this|that|it) down|recuerda\w*)\b")
 AUTO_RUNS_PER_TURN = 3
-CAP_EXEMPT = frozenset({"inspect_local"})  # F3.4: local, bounded file reads only
+# Views of the action folders: `requested_by` gates a proposal, `cap_exempt` skips the per-turn count.
+GATED_ACTIONS = registry().request_gates
+CAP_EXEMPT = frozenset(registry().cap_exempt)
 _AFFIRM = {"yes", "yeah", "ok", "okay", "sure", "go ahead", "do it", "please do",
            "sí", "si", "dale", "hazlo", "adelante"}
 
-
-def _near(word, target):
-    """Edit distance of at most 1 (one substitution, insertion or deletion)."""
-    if abs(len(word) - len(target)) > 1:
-        return False
-    i = j = edits = 0
-    while i < len(word) and j < len(target):
-        if word[i] == target[j]:
-            i, j = i + 1, j + 1
-            continue
-        edits += 1
-        if edits > 1:
-            return False
-        if len(word) > len(target):
-            i += 1
-        elif len(word) < len(target):
-            j += 1
-        else:
-            i, j = i + 1, j + 1
-    return edits + (len(word) - i) + (len(target) - j) <= 1
-
-
-def _register(folded):
-    words = re.findall(r"\w+", folded)
-    if any(w.startswith("reg") and w != "registry" and any(_near(w, t) for t in _REGISTER_FORMS)
-           for w in words):
-        return True
-    return bool(_ADD.search(folded))
-
-
-GATED_ACTIONS = {
-    "register_project": _register,
-    "register_remote_project": _register,
-    "prepare_learning_update": lambda folded: bool(_LEARN.search(folded)),
-    "learn_instinct": lambda folded: bool(_LEARN.search(folded)),
-    "remember": lambda folded: bool(_KEEP.search(folded)),
-    "register_input": _register,
-}
 
 MESSAGE = ("Not requested by the user this turn; suggest it in your reply instead of "
            "proposing it. The user can then ask for it explicitly.")
@@ -138,12 +92,12 @@ def consume(store, session, action):
 
 
 def take_auto_run(store, session, action=""):
-    """F2.2: count one grant auto-run in this user turn; False past AUTO_RUNS_PER_TURN.
+    """Count one grant auto-run in this user turn; return False past AUTO_RUNS_PER_TURN.
 
     Call inside the approvals transaction. A new user turn resets the count; without a
     recorded turn the count still accumulates, so a looping model stays bounded.
-    F3.4: only CAP_EXEMPT actions, proven local and cheap, are not counted (dogfood
-    r39-coder spent the cap on inspect_local). Every other action counts, including other
+    Only CAP_EXEMPT actions, proven local and cheap, are not counted, so
+    reading files does not spend the cap. Every other action counts, including other
     `read`-class ones (visual_review calls a model, browser_check launches a browser) and a
     call that names no action; a code_task is one run whatever its worker reads.
     """
@@ -159,7 +113,7 @@ def take_auto_run(store, session, action=""):
 
 
 def auto_runs_left(store, session) -> int:
-    """F2.4: read-only count of grant auto-runs still allowed in this user turn."""
+    """Return the read-only count of grant auto-runs still allowed in this user turn."""
     used = _row(store, session).get("auto_runs", 0)
     used = used if type(used) is int and used >= 0 else AUTO_RUNS_PER_TURN
     return max(0, AUTO_RUNS_PER_TURN - used)
@@ -171,12 +125,12 @@ def has_turn(store, session) -> bool:
 
 
 
-TAINTS = "user_turn_taints"  # F2.3: own collection, so no user_turns read-modify-write drops it
+TAINTS = "user_turn_taints"  # Separate collection prevents user_turns read-modify-write loss.
 UNRESUMED = "taint unavailable; not resumed"
 
 
 def turn_started(store, session):
-    """When the current user turn began (R39 deep fix 5), or None: the only field others read."""
+    """Return when the current user turn began, or None; this is the only field others read."""
     at = _row(store, session).get("at")
     return at if type(at) in (int, float) else None
 
@@ -187,7 +141,7 @@ def _turn(store, session):
 
 
 def taint_after_egress(store, session, action):
-    """F2.3: an egress-query action is about to fetch outside text; taint this user turn.
+    """Taint this user turn when an egress-query action is about to fetch outside text.
 
     Stored as {"turn": n} under the session in TAINTS, written under the approvals lock.
     It holds while n equals the current user turn, so the next user message

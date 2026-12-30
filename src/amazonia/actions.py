@@ -16,22 +16,20 @@ from .tool_errors import ToolError
 from .project_tests import tests_note
 from .user_turn import taint_before_dispatch
 from .proposal_expiry import live, require_fresh, shown_status
-from .models import Resources
-from .remote_transport import Host
 from .worker_continuation import run_parameters, with_continuation
-from .actions_prepare import prepare_code_task, prepare_submit_campaign
 from .action_dispatch import ACTIONS, dispatch_action
+from .action_registry import registry
 from .resume_rules import (code_checkpoint, code_interrupted, intact, investigation_accepted,
                            investigation_settled, walltime_exhausted, walltime_message)
 
 
-# Who approved: the surface, recorded in the receipt (R40). A closed set, never model-chosen.
+# Who approved: the surface, recorded in the receipt. A closed set, never model-chosen.
 APPROVED_VIA = ("terminal", "terminal-cli", "client", "grant")
 STARTED = {"executing", "completed", "failed", "needs_reconciliation"}
 
 
 def approval_source(record):
-    """The surface that approved a started proposal. Receipts written before R40 read as terminal
+    """The surface that approved a started proposal. Older receipts read as terminal
     (or grant when they carry `approved_under`); a proposal nobody approved yet has none."""
     if record.get("status") not in STARTED:
         return None
@@ -45,12 +43,6 @@ class Actions:
     def __init__(self, home):
         self.home = home
         self.store = home.store
-    def _prepare_submit_campaign(self, parameters, session):
-        return prepare_submit_campaign(self.home, parameters, session)
-
-    def _prepare_code_task(self, parameters, session):
-        return prepare_code_task(self.store, parameters, session)
-
 
     def propose(self, action: str, parameters: dict, session: str):
         if action not in ACTIONS or not isinstance(parameters, dict):
@@ -59,110 +51,11 @@ class Actions:
         if len(canonical(parameters)) > 200_000:
             raise Blocked("Proposal exceeds size limit")
         # Validate immutable contracts before displaying the approval request.
-        if action == "browser_check":
-            from .browser_check import prepare_browser
-            parameters = prepare_browser(self.store, parameters)
-        elif action in {"investigate_code", "investigate_dossier", "visual_review"}:
-            from .onboarding import load_home
-            selected = parameters.get("model") or getattr(self.home, "active_model", None) or load_home(self.store.root)
-            if action in {"investigate_code", "investigate_dossier"}:
-                from .investigations import prepare_investigation
-                parameters = prepare_investigation(self.store, parameters, session, selected,
-                                                   scientific=action == "investigate_dossier")
-            else:
-                from .visual_review import prepare_review
-                parameters = prepare_review(self.store, parameters, selected)
-        elif action == "submit_campaign":
-            parameters = self._prepare_submit_campaign(parameters, session)
-        elif action == "authorize_project":
-            from .project_authorization import ProjectGrant, ACTIVE
-            if set(parameters) != {"grant"}:
-                raise ValueError("One immutable scientific project authorization required")
-            grant = ProjectGrant.load(parameters["grant"])
-            self.home.host(grant.host)
-            local = self.store.get("autonomous_home_projects", grant.id)
-            if local and local["fingerprint"] != grant.fingerprint:
-                raise Blocked("Project authorization changed; request a new project ID")
-            if not local and len([r for r in self.store.items("autonomous_home_projects")
-                                  if r.get("status") in ACTIVE]) >= 5:
-                raise Blocked("Maximum five concurrent project authorizations")
-            parameters = {"grant": grant.record(), "fingerprint": grant.fingerprint}
-        elif action in {"pause_project", "resume_project"}:
-            if set(parameters) != {"host", "project"}:
-                raise ValueError("Specify the registered project and Remote host")
-            self.home.host(ident(parameters["host"]))
-            ident(parameters["project"])
-        elif action == "answer_project":
-            from .project_answers import prepare
-            parameters = prepare(self.home, parameters)
-        elif action == "authorize_entire_capture":
-            if set(parameters) != {"project", "enabled"} or type(parameters["enabled"]) is not bool:
-                raise ValueError("Explicit per-Git-project Entire capture permission required")
-            if not self.store.get("projects", ident(parameters["project"])):
-                raise Blocked("Register the Git repository before enabling Entire capture")
-        elif action == "inspect_local":
-            from .local_inspection import prepare
-            parameters = prepare(self.store, parameters)
-        elif action == "install_software":
-            from .software import normalize
-            if set(parameters) != {"recipe"}:
-                raise ValueError("Local software installation requires exactly one recipe")
-            parameters = {"recipe": normalize(parameters["recipe"])}
-        elif action == "record_method":
-            from .method_memory import validate_method_request
-            parameters = validate_method_request(self.store, parameters)
-        elif action == "learn_instinct":
-            from .learning import prepare_instinct
-            parameters = prepare_instinct(self.store, parameters)
-        elif action == "prepare_learning_update":
-            from .learning_assets import prepare_update
-            parameters = prepare_update(self.store, parameters)
-        elif action == "evaluate_learning_update":
-            from .learning_assets import prepare_evaluation
-            parameters = prepare_evaluation(self.store, parameters)
-        elif action == "control_learning_update":
-            if (set(parameters) != {"update", "operation"}
-                    or parameters["operation"] not in {"activate", "rollback"}
-                    or not self.store.get("learning_updates", ident(parameters["update"]))):
-                raise ValueError("Select a recorded learning update and explicit control operation")
-        elif action == "code_task":
-            parameters = self._prepare_code_task(parameters, session)
-        elif action == "register_host":
-            Host(**parameters["host"])
-            Resources(**parameters["resources"])
-        elif action == "authorize_entire_review":
-            key = ident(parameters["project"])
-            if not self.store.get("projects", key):
-                raise Blocked("Register this Git project before authorizing Entire review")
-            if type(parameters.get("enabled")) is not bool:
-                raise ValueError("Entire review approval must explicitly enable or disable access")
-        elif action == "submit_scientific_qc":
-            from .scientific_qc import QCPlan
-            plan = QCPlan.load(parameters["plan"])
-            if plan.campaign != parameters["id"]:
-                raise Blocked("Scientific QC plan and campaign identifier disagree")
-            self.home.host(parameters["host"])
-        elif action == "set_evolution_enabled":
-            if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
-                raise Blocked("Register the evolution policy before changing its state")
-            if type(parameters.get("enabled")) is not bool:
-                raise ValueError("Explicit boolean evolution control required")
-        elif action == "schedule_evolution":
-            if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
-                raise Blocked("Approved evolution policy required")
-        elif action == "start_evolution":
-            if not self.store.get("evolution_policies", ident(parameters["policy_id"])):
-                raise Blocked("Save and approve an evolution policy first")
-        elif action == "save_evolution_policy":
-            from .evolution import EvolutionPolicy
-            EvolutionPolicy(**parameters["policy"])
-        if action in {"code_task", "start_evolution", "schedule_evolution"}:
-            from .onboarding import load_home
-            selected = parameters.get("model") or getattr(self.home, "active_model", None) or load_home(self.store.root)
-            if selected:
-                from .providers import parse_model
-                parse_model(selected)
-                parameters = {**parameters, "model": selected}
+        # Names first, so a wrong parameter is refused with the allowed names before any step runs.
+        known = registry()
+        known.check_parameters(action, parameters)
+        if (prepare := known.actions[action].prepare) is not None:
+            parameters = prepare(self.home, self.store, parameters, session)
         key = "p-" + uuid.uuid4().hex
         body = {"action": action, "parameters": parameters, "session": session}
         rec = {"id": key, **body, "fingerprint": digest(body),
@@ -193,37 +86,20 @@ class Actions:
         result = record.get("result") or {}
         if record["status"] == "completed" and "verification" not in view:
             view["verification"] = outcome_record(record["action"], [], next_step="Legacy receipt. Verify the outcome.")
-        if record["action"] == "browser_check" and result.get("passed"):
-            from .browser_check import receipt_verification
-            view["verification"] = receipt_verification(self.store, record, result) or view.get("verification")
-        if (record["action"] == "investigate_code" and record["parameters"].get("acceptance")
-                and result.get("status") in {"completed", "partial"}):
-            from .investigation_review import summarize
-            latest = summarize(self.store, record["parameters"], result["findings"])
-            view["result"] = {**result, "synthesis": latest}
-            if latest.get("review") == "incomplete_or_stale":
-                view["verification"] = outcome_record("candidate_review", [("current evidence", True, False)],
-                                                      next_step="Recheck candidate patches before relying on review.")
-        if ((record["action"] == "code_task" and result.get("preflight"))
-                or (record["action"] == "test_worktree" and result.get("passed"))):
-            from .code import check_worktree_evidence
-            from pathlib import Path
-            try:
-                if record["action"] == "test_worktree":
-                    from .coding_checks import require_current
-                    from .git_worktrees import git
-                    work = self.store.get("worktrees", record["parameters"]["key"])
-                    if not work:
-                        raise Blocked("Worktree unavailable")
-                    require_current(Path(work["path"]), result, git)
-                else:
-                    work = result["worktree"]
-                    check_worktree_evidence(self.store, work["id"], Path(work["path"]))
-            except (Blocked, OSError):
-                view["result"] = {**result, "verification_status": "stale_or_unresolved"}
-                view["verification"] = outcome_record("code", [("current evidence", True, False)],
-                                                      next_step="Recheck the current worktree and review patch.")
+        known = registry().actions.get(record["action"])
+        if known and known.recheck:
+            view.update(self._rechecked(known.recheck, record, result))
         return with_continuation(record, view, self.store)
+
+    def _rechecked(self, recheck, record, result):
+        """The updates of an action's recheck; only a verification that withdraws is accepted."""
+        updates = recheck(self.store, record, result)
+        verification = updates.get("verification", {"status": "unverified"})
+        withdraws = isinstance(verification, dict) and verification.get("status") in {"unverified", "failed"}
+        if set(updates) - {"result", "verification"} or not withdraws:
+            return {"verification": outcome_record(record["action"], [("current evidence", True, False)],
+                                                   next_step="Recheck the evidence of this action.")}
+        return updates
 
     def get(self, key, session):
         rec = self.store.get("proposals", ident(key))
@@ -254,7 +130,7 @@ class Actions:
             if rec["fingerprint"] != approved_fingerprint or rec["status"] != "pending":
                 raise Blocked("Approval does not match a pending proposal")
             require_fresh(self.store, rec)
-            if approved_under is not None:  # F2.2: the grant, re-checked in this transaction
+            if approved_under is not None:  # Re-check the grant in this transaction.
                 rec["approved_under"] = approved_under(rec)  # raises if it no longer holds
             rec["approved_via"] = approved_via
             rec["task"] = task_state(rec["fingerprint"], constraints={"approval": rec["fingerprint"]},
@@ -304,7 +180,7 @@ class Actions:
     def _finish(self, rec, *, fresh=False):
         key = rec["id"]
         ledger = None
-        taint_before_dispatch(self, rec, fresh)  # F2.3: outside the ledger, before any fetch
+        taint_before_dispatch(self, rec, fresh)  # Taint before any fetch and outside the effect ledger.
         try:
             with effect_ledger() as ledger:
                 result = self._dispatch(rec["action"], run_parameters(rec, fresh))

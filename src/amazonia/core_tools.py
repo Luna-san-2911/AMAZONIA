@@ -10,19 +10,12 @@ from .egin_bridge import MAX_TOOLS, invalid_argument, replay_safe_read
 from .readable_outputs import Raw, activity_summary, presented
 from .tool_errors import ArgumentError, ToolError, require_id
 from .verification import remote_observations, verification_status
+from .continuation_view import status as continuation_status
 from .grant_status import overview as grant_overview
 
 # The approved action names, or blank to list them. A module-level Literal, because the
 # bridge resolves annotations in this module; the sorted tuple keeps the specs deterministic.
 ActionName = Literal[("", *ACTION_NAMES)]
-
-
-def _continuation(home, session):
-    """`continuation` and `ledger` for the overview. The surface that runs turns (chat, headless,
-    ACP) installs `home.continuation_status`; capability code never imports the module that reads
-    the covered-route declarations, so it cannot reach them (tests/r38/test_r38_covered_routes.py)."""
-    report = getattr(home, "continuation_status", None)
-    return report(home.store, session, getattr(home, "active_model", None)) if report else {}
 
 
 def _review_tool(home):
@@ -70,11 +63,12 @@ def _review_tool(home):
     return review_science
 
 
-def create_tools(home, actions, session):
+def create_tools(home, actions, session, *, route_status=None):
     """Expose a small stable capability surface, not every internal operation.
 
     Back-end actions and validators retain their own authorization checks.
     Each scope is closed and typed to prevent arbitrary RPC dispatch.
+    Interactive callers bind a read-only route eligibility lookup for overview.
     """
     @presented
     def inspect_status(scope: Literal["overview", "host", "campaign", "input",
@@ -97,7 +91,7 @@ def create_tools(home, actions, session):
                                      for row in home.ssh_sessions.inventory()],
                     "ssh_verification": verification_status(home, session),
                     "autonomy": grant_overview(home.store, session),
-                    **_continuation(home, session)}
+                    **continuation_status(home.store, session, route_status)}
         if scope == "activity":
             from .telemetry import recent_activity
             # key="raw" returns the full ledger records; the default is a bounded summary.

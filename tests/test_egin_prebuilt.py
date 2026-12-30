@@ -1,4 +1,4 @@
-"""P4.5: hash-pinned prebuilt Egin with a Cargo fallback; no real network."""
+"""Hash-pinned prebuilt Egin with a Cargo fallback; no real network."""
 import hashlib
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

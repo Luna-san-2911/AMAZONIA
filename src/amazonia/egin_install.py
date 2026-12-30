@@ -148,7 +148,7 @@ def install_egin(store: Store, *, reinstall: bool = False, prebuilt: Path | None
     credential is required. No Rust build tree is retained after success.
     An already verified binary is kept unless reinstall is set, because a new
     binary digest changes the binding of every saved Egin checkpoint.
-    prebuilt is a binary Home transferred (P5.2) and is deleted afterwards whatever the
+    The prebuilt is transferred from Home and deleted afterward whatever the
     outcome. With build=False an unusable prebuilt raises Blocked instead of running Cargo.
     """
     try:
