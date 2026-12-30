@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
-from ...storage import PreconditionFailed
+from ...tool_errors import ArgumentError
+from ...storage import PreconditionFailed, ident
 
 
 CONTRACT = {"update": "candidate ID", "operation": "activate or rollback"}
@@ -24,6 +25,14 @@ def dispatch(home, store, action, p):
     return control_update(store, p)
 
 
+def prepare(home, store, parameters, session):
+    if parameters["operation"] not in {"activate", "rollback"} or not store.get(
+        "learning_updates", ident(parameters["update"])
+    ):
+        raise ArgumentError("operation", "Select a recorded learning update and explicit control operation")
+    return parameters
+
+
 ACTION = ActionDef(
     name="control_learning_update",
     effect_class="self-change",
@@ -31,4 +40,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("update", "operation")),
+    prepare=prepare,
 )

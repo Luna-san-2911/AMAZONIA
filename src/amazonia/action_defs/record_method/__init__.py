@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
 
 
@@ -31,6 +31,12 @@ def dispatch(home, store, action, p):
     return record_method(store, home.vault.root, **p)
 
 
+def prepare(home, store, parameters, session):
+    from ...method_memory import validate_method_request
+
+    return validate_method_request(store, parameters)
+
+
 ACTION = ActionDef(
     name="record_method",
     effect_class="self-change",
@@ -38,4 +44,9 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("project", "method", "title", "scope", "procedure", "limitations", "source_dossier"),
+        optional=("review_interval_days", "validation_proposal"),
+    ),
+    prepare=prepare,
 )

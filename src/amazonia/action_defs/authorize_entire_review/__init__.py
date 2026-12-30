@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
-from ...storage import ident
+from ...action_defs.definition import ActionDef, Params
+from ...tool_errors import ArgumentError
+from ...storage import PreconditionFailed, ident
 
 
 CONTRACT = {
@@ -23,6 +24,14 @@ def dispatch(home, store, action, p):
     return {"project": key, "enabled": p["enabled"]}
 
 
+def prepare(home, store, parameters, session):
+    if not store.get("projects", ident(parameters["project"])):
+        raise PreconditionFailed("Register this Git project before authorizing Entire review")
+    if type(parameters["enabled"]) is not bool:
+        raise ArgumentError("enabled", "Entire review approval must explicitly enable or disable access")
+    return parameters
+
+
 ACTION = ActionDef(
     name="authorize_entire_review",
     effect_class="publish-credentials",
@@ -30,4 +39,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    params=Params(required=("project", "enabled")),
+    prepare=prepare,
 )

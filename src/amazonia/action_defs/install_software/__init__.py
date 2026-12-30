@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
 
 
@@ -21,6 +21,12 @@ def dispatch(home, store, action, p):
     return install(store, p["recipe"])
 
 
+def prepare(home, store, parameters, session):
+    from ...software import normalize
+
+    return {"recipe": normalize(parameters["recipe"])}
+
+
 ACTION = ActionDef(
     name="install_software",
     effect_class="local-exec",
@@ -28,4 +34,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("recipe",)),
+    prepare=prepare,
 )

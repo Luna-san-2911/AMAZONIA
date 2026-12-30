@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...effects import require
 
 
@@ -26,6 +26,12 @@ def dispatch(home, store, action, p):
     return inspect(store, p)
 
 
+def prepare(home, store, parameters, session):
+    from ...local_inspection import prepare as prepare_inspection
+
+    return prepare_inspection(store, parameters)
+
+
 ACTION = ActionDef(
     name="inspect_local",
     effect_class="read",
@@ -33,4 +39,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("path",), optional=("project", "offset"), notes=("limits",)),
+    prepare=prepare,
 )

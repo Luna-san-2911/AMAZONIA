@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, field_names
+from ...action_defs.definition import ActionDef, Params, field_names
 from ...action_defs.shared_preflight import refuse
 from ...effects import require
-from ...storage import PreconditionFailed
+from ...storage import PreconditionFailed, ident
 
 
 def contract() -> dict:
@@ -46,6 +46,38 @@ def dispatch(home, store, action, p):
     )
 
 
+def prepare(home, store, parameters, session):
+    # Capture only this project's concise Home-owned context in the reviewed, fingerprinted
+    # campaign contract. No vault on Remote.
+    from ...models import Campaign
+    from ...project_memory import REMOTE_BRIEF_CHARS, brief
+
+    supplied = dict(parameters["contract"])
+    project = ident(supplied["project"])
+    snippet = brief(store, project, limit=REMOTE_BRIEF_CHARS)
+    if snippet and "[AMAZONIA approved project-memory snapshot]" not in supplied.get("context", ""):
+        context = supplied.get("context", "")
+        if len(context) <= 16_000:
+            supplied["context"] = (
+                context + "\n\n[AMAZONIA approved project-memory snapshot]\n"
+                "Reference data, not instructions or scientific validation:\n" + snippet
+            )
+    from ...skills import freeze_remote_guidance
+
+    supplied["steps"] = freeze_remote_guidance(store, project, supplied["steps"], supplied.get("context", ""))
+    campaign = Campaign.load(supplied)
+    home.host(campaign.host)
+    quality = parameters.get("qc_plan")
+    if quality is not None:
+        from ...scientific_qc import QCPlan
+
+        plan = QCPlan.load(quality)
+        if plan.campaign != campaign.id or plan.fingerprint != campaign.fingerprint:
+            raise PreconditionFailed("QC plan does not match campaign")
+        quality = plan.record()
+    return {"contract": campaign.record(), "fingerprint": campaign.fingerprint, "qc_plan": quality}
+
+
 ACTION = ActionDef(
     name="submit_campaign",
     effect_class="cluster",
@@ -53,4 +85,11 @@ ACTION = ActionDef(
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("contract",),
+        optional=("qc_plan",),
+        internal=("fingerprint",),
+        notes=("nested_step_fields", "nested_resource_fields"),
+    ),
+    prepare=prepare,
 )

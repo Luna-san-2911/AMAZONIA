@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import unchanged
 
 
@@ -31,6 +31,12 @@ def dispatch(home, store, action, p):
     return apply_instinct(home.vault, p)
 
 
+def prepare(home, store, parameters, session):
+    from ...learning import prepare_instinct
+
+    return prepare_instinct(store, parameters)
+
+
 ACTION = ActionDef(
     name="learn_instinct",
     effect_class="self-change",
@@ -38,4 +44,10 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(
+        required=("operation", "project", "role", "name", "expected_revision"),
+        optional=("trigger", "action", "source", "evidence"),
+        internal=("evidence_digest",),
+    ),
+    prepare=prepare,
 )

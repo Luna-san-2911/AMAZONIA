@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
+from ...action_defs.shared_prepare import selected_model
 
 
 CONTRACT = {
@@ -20,6 +21,12 @@ def dispatch(home, store, action, p):
     return visual_review(store, p)
 
 
+def prepare(home, store, parameters, session):
+    from ...visual_review import prepare_review
+
+    return prepare_review(store, parameters, selected_model(home, store, parameters))
+
+
 ACTION = ActionDef(
     name="visual_review",
     effect_class="read",
@@ -27,4 +34,8 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    params=Params(
+        required=("project", "path", "question"), optional=("page", "model"), internal=("endpoint", "sha256")
+    ),
+    prepare=prepare,
 )

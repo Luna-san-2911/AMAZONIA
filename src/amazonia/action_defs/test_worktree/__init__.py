@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import WORKTREE_UNAVAILABLE, directory, worktree_record
 from ...effects import require
 
@@ -31,4 +31,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("key", "argv"), optional=("timeout",)),
 )

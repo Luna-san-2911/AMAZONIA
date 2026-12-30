@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import host_known
 
 
@@ -33,4 +33,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=host_known,
     dispatch=dispatch,
+    params=Params(required=("host", "key", "path", "resources"), optional=("expected_sha256",)),
 )

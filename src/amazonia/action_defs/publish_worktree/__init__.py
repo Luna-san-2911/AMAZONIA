@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import review_worktree
 
 
@@ -22,4 +22,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=review_worktree,
     dispatch=dispatch,
+    params=Params(required=("key", "title", "body", "expected_diff")),
 )

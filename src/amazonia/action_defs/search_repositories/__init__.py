@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import search_query
 
 
@@ -22,4 +22,5 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=search_query("repositories"),
     dispatch=dispatch,
+    params=Params(required=("query",), optional=("limit",)),
 )

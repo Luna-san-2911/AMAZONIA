@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef, field_names
+from ...action_defs.definition import ActionDef, Params, field_names
 from ...effects import require
 
 
@@ -46,6 +46,15 @@ def dispatch(home, store, action, p):
     )
 
 
+def prepare(home, store, parameters, session):
+    from ...models import Resources
+    from ...remote_transport import Host
+
+    Host(**parameters["host"])
+    Resources(**parameters["resources"])
+    return parameters
+
+
 ACTION = ActionDef(
     name="register_host",
     effect_class="project-setup",
@@ -53,4 +62,6 @@ ACTION = ActionDef(
     contract=contract,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("host", "resources", "roots", "policy")),
+    prepare=prepare,
 )

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
-from ...action_defs.shared_dispatch import project_directive
+from ...action_defs.definition import ActionDef, Params
+from ...storage import PreconditionFailed
 from ...action_defs.shared_preflight import host_known
 
 
@@ -16,11 +16,35 @@ CONTRACT = {
 }
 
 
+def prepare(home, store, parameters, session):
+    from ...project_answers import prepare as prepare_answer
+
+    return prepare_answer(home, parameters)
+
+
+def dispatch(home, store, action, p):
+    from ...remote_transport import RemoteCheckFailed
+
+    remote = home.remote_factory(home.host(p["host"]))
+    try:
+        return remote.request(
+            "project_directive", project=p["project"], directive="answer",
+            question=p["question"], answer=p["answer"],
+        )
+    except RemoteCheckFailed as exc:
+        # An older Remote refuses the directive before any effect.
+        if exc.reason == "rpc_rejected" and "Unsupported project directive" in str(exc):
+            raise PreconditionFailed("The Remote is too old for answers; upgrade it") from exc
+        raise
+
+
 ACTION = ActionDef(
     name="answer_project",
     effect_class="cluster",
     never_auto=None,
     contract=CONTRACT,
     preflight=host_known,
-    dispatch=project_directive,
+    dispatch=dispatch,
+    params=Params(required=("host", "project", "question", "answer")),
+    prepare=prepare,
 )

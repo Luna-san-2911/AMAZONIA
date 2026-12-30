@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
+from ...action_defs.definition import ActionDef, Params
 from ...action_defs.shared_preflight import refuse
 from ...effects import require
 from ...storage import PreconditionFailed
@@ -34,6 +34,22 @@ def dispatch(home, store, action, p):
     return home.authorize_project(ProjectGrant.load(p["grant"]), p["fingerprint"])
 
 
+def prepare(home, store, parameters, session):
+    from ...project_authorization import ACTIVE, ProjectGrant
+
+    grant = ProjectGrant.load(parameters["grant"])
+    home.host(grant.host)
+    local = store.get("autonomous_home_projects", grant.id)
+    if local and local["fingerprint"] != grant.fingerprint:
+        raise PreconditionFailed("Project authorization changed; request a new project ID")
+    if (
+        not local
+        and len([r for r in store.items("autonomous_home_projects") if r.get("status") in ACTIVE]) >= 5
+    ):
+        raise PreconditionFailed("Maximum five concurrent project authorizations")
+    return {"grant": grant.record(), "fingerprint": grant.fingerprint}
+
+
 ACTION = ActionDef(
     name="authorize_project",
     effect_class="cluster",
@@ -41,4 +57,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=preflight,
     dispatch=dispatch,
+    params=Params(required=("grant",), internal=("fingerprint",)),
+    prepare=prepare,
 )

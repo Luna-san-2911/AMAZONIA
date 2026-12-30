@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from ...action_defs.definition import ActionDef
-from ...storage import ident
+from ...action_defs.definition import ActionDef, Params
+from ...tool_errors import ArgumentError
+from ...storage import PreconditionFailed, ident
 
 
 CONTRACT = {
@@ -26,6 +27,14 @@ def dispatch(home, store, action, p):
     }
 
 
+def prepare(home, store, parameters, session):
+    if type(parameters["enabled"]) is not bool:
+        raise ArgumentError("enabled", "Explicit per-Git-project Entire capture permission required")
+    if not store.get("projects", ident(parameters["project"])):
+        raise PreconditionFailed("Register the Git repository before enabling Entire capture")
+    return parameters
+
+
 ACTION = ActionDef(
     name="authorize_entire_capture",
     effect_class="publish-credentials",
@@ -33,4 +42,6 @@ ACTION = ActionDef(
     contract=CONTRACT,
     preflight=None,
     dispatch=dispatch,
+    params=Params(required=("project", "enabled")),
+    prepare=prepare,
 )
