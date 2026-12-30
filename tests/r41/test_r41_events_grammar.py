@@ -234,8 +234,8 @@ PROOFS = {
 def capture_bus(seen, buses=None):
     bus_type = ev.EventBus
 
-    def make(session, sink):
-        bus = bus_type(session, ev.MultiSink(seen.append, sink), strict=True)
+    def make(session, sink, *, compactions=0):
+        bus = bus_type(session, ev.MultiSink(seen.append, sink), strict=True, compactions=compactions)
         if buses is not None:
             buses.append(bus)
         return bus
@@ -433,6 +433,7 @@ def test_withdrawn_paid_declaration_wins_over_the_zero_cap_and_keeps_its_reason(
         lambda: agent.turn(None), limits, bus=bus, route=withdraw,
         store=home.store, session=SESSION, cap=ac.step_cap(home.store, PAID))
     assert reply is None and reason == "route" and used == 0
+    covered_routes.declare(home.store, PAID, max_steps=60, max_hours=1)
     assert "no covered-route declaration" in stop_text(reason, home.store, PAID, limits)
     assert len(agent.calls) == 0
     bus.emit("turn_finished", text="", stop="budget", warnings=[])
@@ -489,9 +490,37 @@ def test_slice_lifecycle_advances_even_when_one_sink_throws(home, binary):
     run(lambda: done("survived"), ContinuationLimits(2, 1), bus=bus,
         store=home.store, session=SESSION)
     bus.emit("turn_finished", text="survived", stop="end_turn", warnings=[])
-    assert bus.errors == 2
-    assert [row["type"] for row in delivered].count("slice_ended") == 2
+    assert bus.errors == 4
+    assert [row["reason"] for row in delivered if row["type"] == "slice_ended"] == [
+        "budget", "budget", "budget", "done"]
     assert ev.check_order(delivered) == [] and bus.violations == []
+
+
+def test_headless_continues_when_jsonl_drops_slice_events(home, binary, monkeypatch):
+    import io
+    from amazonia import headless
+    from r40.test_r40_wire_continue import FREE, done, fake_turns, spent
+
+    class DropSlices(io.StringIO):
+        def write(self, text):
+            if "slice_ended" in text:
+                raise OSError("display unplugged")
+            return super().write(text)
+
+    calls = fake_turns(monkeypatch, spent(), done("survived"))
+    buses = []
+
+    def capture(session, sink):
+        bus = ev.EventBus(session, sink, strict=True)
+        buses.append(bus)
+        return bus
+
+    monkeypatch.setattr(headless, "EventBus", capture)
+    out = DropSlices()
+    code = headless.run_turn(home, model=FREE, session=SESSION, prompt="go", out=out,
+                             err=io.StringIO(), continue_slices=2)
+    assert code == 0 and len(calls) == 2 and "survived" in out.getvalue()
+    assert len(buses) == 1 and buses[0].errors == 2 and buses[0].violations == []
 
 
 def test_resumed_oserror_closes_the_slice_without_retrying(home, binary):
@@ -517,19 +546,21 @@ def test_explicit_continue_uses_the_saved_compaction_baseline(home, binary, monk
     from amazonia import chat_commands
     from amazonia.actions import Actions
     from amazonia.autonomy import ContinuationLimits
-    from r40.test_r40_wire_continue import FakeTerminal, ScriptedAgent
+    from r40.test_r40_wire_continue import FakeTerminal
 
-    scripted, _ = scripted_engine(home, compacting_script(6))
+    scripted, _ = scripted_engine(home, compacting_script(6)[:-1] + [step([])])
     with pytest.raises(TurnBudgetExhausted):
         scripted.agent.turn("please check", max_steps=7)
     baseline = home.store.get("egin_sessions", SESSION)["context_usage"]["compactions"]
     assert baseline > 0
     resumed, _ = scripted_engine(home, [step([], status="done", text="resumed")])
-    seen = []
-    monkeypatch.setattr(ev, "EventBus", capture_bus(seen))
+    seen, buses = [], []
+    monkeypatch.setattr(ev, "EventBus", capture_bus(seen, buses))
     monkeypatch.setattr("amazonia.chat_display._display_turn", lambda *a: None)
     assert chat_commands.continue_exhausted(home, SESSION, resumed.agent, Actions(home),
                                              FakeTerminal(), ContinuationLimits(2, 1)) is not None
+    assert len(buses) == 1 and buses[0].violations == []
+    assert not any(row["type"] == "compacted" for row in seen)
     assert ev.check_order(seen, compactions=baseline) == []
     assert rules(seen) == {"compactions"}
 

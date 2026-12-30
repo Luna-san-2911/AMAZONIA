@@ -208,4 +208,4 @@ def stop_text(reason, store, model, limits, steps_per_slice=STEPS_PER_SLICE):
             + declare_command(model, limits, steps_per_slice),
             "pending_proposal": "A proposal now waits for approval; approve or reject it first.",
             "blocked": "A tool was refused; check /work before continuing.",
-            "route": allowed(store, model, limits, steps_per_slice=steps_per_slice)[1]}.get(reason, "")
+            "route": "This route is no longer eligible for automatic continuation."}.get(reason, "")
