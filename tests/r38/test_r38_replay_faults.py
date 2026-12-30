@@ -1,7 +1,6 @@
 """Guards for redaction, transport faults, call budgets and the binding inputs.
 
-These hold on main and must keep holding through every phase 1 task. They are plain
-tests (no xfail): a failure means a change broke an invariant, not that a task landed.
+These are plain tests (no xfail): a failure means a change broke an invariant.
 """
 import json
 import sys

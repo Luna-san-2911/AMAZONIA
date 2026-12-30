@@ -104,7 +104,6 @@ def test_the_table_lists_r37_r36_and_pr33_with_their_real_specs():
 
 def test_the_previous_specs_are_packaged():
     assert "agent/previous/*.json" in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "agent/previous/home_specs_fc5ab395.json" in (ROOT / "scripts/check_distribution.py").read_text(encoding="utf-8")
     sys.path.insert(0, str(ROOT / "scripts"))
     try:
         from check_distribution import payload

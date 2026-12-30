@@ -64,9 +64,8 @@ def test_locate_raises_only_structured_errors(home, project):
 
 
 def test_bridge_passes_curated_errors_and_collapses_the_rest(rpc_call):
-    """A ToolError's own details reach the caller; any other exception becomes the generic text.
-
-    The former "Capability failed: <Type>" message (removed in a4f8141) is no longer produced."""
+    """A ToolError's own details reach the caller; any other exception becomes the generic text,
+    which never names the exception type."""
     from amazonia.egin_bridge import Capabilities
     from amazonia.tool_errors import ArgumentError
 

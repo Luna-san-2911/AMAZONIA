@@ -299,7 +299,7 @@ def test_a_second_prompt_while_one_runs_is_refused(make_client, agents):
     assert answers[901]["result"]["stopReason"] == "end_turn"
 
 
-# approvals (D1)
+# approvals
 
 def test_client_proposal_asks_permission_then_runs_once_with_the_exact_fingerprint(make_client, agents, home, tmp_path):
     client = make_client()

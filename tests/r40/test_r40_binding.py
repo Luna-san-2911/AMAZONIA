@@ -110,7 +110,6 @@ def _tools():
 
 def test_the_frozen_file_is_packaged():
     assert "agent/previous/*.json" in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "agent/previous/home_specs_49b2fc4c.json" in (ROOT / "scripts/check_distribution.py").read_text("utf-8")
     from importlib.resources import files
     names = {entry.name for entry in files("amazonia").joinpath("agent", "previous").iterdir()}
     assert names == {row.specs[0] for row in home_migration.DEFINITIONS}

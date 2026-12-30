@@ -96,8 +96,8 @@ def take_auto_run(store, session, action=""):
 
     Call inside the approvals transaction. A new user turn resets the count; without a
     recorded turn the count still accumulates, so a looping model stays bounded.
-    Only CAP_EXEMPT actions, proven local and cheap, are not counted (dogfood
-    r39-coder spent the cap on inspect_local). Every other action counts, including other
+    Only CAP_EXEMPT actions, proven local and cheap, are not counted, so
+    reading files does not spend the cap. Every other action counts, including other
     `read`-class ones (visual_review calls a model, browser_check launches a browser) and a
     call that names no action; a code_task is one run whatever its worker reads.
     """

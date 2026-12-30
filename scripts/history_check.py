@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCANNED = ("src/amazonia", "tests", "scripts")
 LABELS = re.compile(r"\bR\d{1,3}\b|\b[PFB]\d+\.\d+\b|\b20\d\d-\d\d-\d\d\b")
-PHRASES = re.compile(r"previous release|measured on|owner decision", re.IGNORECASE)
+PHRASES = re.compile(r"previous release|measured on|owner decision|dogfood|\b(?:phase|wave) \d", re.IGNORECASE)
 FIX = "say what is true now; history goes to git or docs/"
 UNREADABLE = "unreadable Python"
 UNREADABLE_FIX = "fix the syntax or encoding problem it names so the history check can read the file"

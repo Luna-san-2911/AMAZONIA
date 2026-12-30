@@ -1,6 +1,6 @@
 """Multi-source scholarly search with snowballing and de-duplication.
 
-Why a library first: the approved action (wave 2) must only validate a bounded
+Why a library first: the approved action must only validate a bounded
 plan and call `search`; every network detail lives here and is testable offline
 because `fetch` is injected. Results are untrusted metadata. A provider failure
 is recorded, never raised. Operator settings (contact email, API keys) arrive

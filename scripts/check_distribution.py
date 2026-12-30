@@ -1,6 +1,7 @@
 """Compare the runtime payload of both release archives with the reviewed checkout."""
 from hashlib import sha256
 from pathlib import Path
+import re
 import sys
 import tarfile
 from zipfile import ZipFile
@@ -15,12 +16,13 @@ def payload(source):
     expected = {p.relative_to(source).as_posix(): p.read_bytes() for p in paths}
     required = {"egin_runtime.py", "egin_install.py", "egin_bridge.py", "core_tools.py",
                 "project_worker.py", "agent/agent.toml", "agent/instructions.md", "agent/profiles/generic.md",
-                "action_defs/definition.py", "action_defs/code_task/__init__.py",
-                "agent/previous/home_specs_fc5ab395.json",
-                "agent/previous/home_specs_49b2fc4c.json",
+                "action_defs/definition.py", "home_migration.py",
                 "hub_ui/index.html", "hub_ui/hub.js", "hub_ui/hub.css",
                 "patches/egin-no-runtime-download.patch"}
-    for name in required:
+    # The migration table names the frozen specs that saved Home chats still need.
+    migration = expected.get("amazonia/home_migration.py", b"").decode("utf-8")
+    required |= {"agent/previous/" + name for name in re.findall(r"home_specs_[0-9a-f]{8}\.json", migration)}
+    for name in sorted(required):
         if "amazonia/" + name not in expected:
             raise ValueError("Missing checkout component: " + name)
     if any(n.startswith(("amazonia/skills/", "amazonia/roles/")) or n == "amazonia/pi_managed.mjs"

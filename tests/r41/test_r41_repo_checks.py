@@ -64,7 +64,8 @@ def test_history_check_fails_on_a_docstring_label(tree, capsys):
 
 
 @pytest.mark.parametrize("comment", ["# the previous release kept this", "# measured on 3 runs", "# owner decision: skip",
-                                     "# changed on 2026-12-30", "# see P3.5", "# fixed in F1.5"])
+                                     "# changed on 2026-12-30", "# see P3.5", "# fixed in F1.5",
+                                     "# dogfood spent the cap", "# the approved action (wave 2)", "# every phase 1 task"])
 def test_history_check_patterns(tree, comment):
     (tree / "tests" / "test_new.py").write_text(comment + "\n", encoding="utf-8")
     assert run(tree) == 1

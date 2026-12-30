@@ -15,7 +15,7 @@ from amazonia.autonomy import ContinuationLimits
 from amazonia.storage import Store
 from amazonia.egin_runtime import TurnBudgetExhausted
 from r38.conftest import binary, home, remote  # noqa: F401 - Home and placeholder-binary fixtures
-from r41.grammar_fixtures import SESSION, compacting_script, run_turn, scripted_engine, step
+from r41.grammar_fixtures import SESSION, compacting_script, exchange, run_turn, scripted_engine, step
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "DEPLOYMENT.md"
 
@@ -94,6 +94,19 @@ def test_a_missing_compacted_event_fails_the_compactions_rule_on_the_live_stream
     seen, bus = run_turn(home, compacting_script(6))
     assert "compacted" not in [e["type"] for e in seen]
     assert {rule for rule, _ in bus.violations} == {"compactions"}
+
+
+def test_a_compaction_before_the_first_step_of_a_turn_is_announced(home, binary):
+    """The previous turn ends on large results, so the next one compacts before it runs a step."""
+    large = [message for n in range(8) for message in exchange(n, 5000)]
+    run_turn(home, [step(large, text="read"), step([m for n in range(8, 16) for m in exchange(n, 5000)],
+                                                   status="done", text="read all")])
+    before = home.store.get("egin_sessions", SESSION)["context_usage"]["compactions"]
+    seen, bus = run_turn(home, [step([], status="done", text="x")], compactions=before)
+    kinds = [e["type"] for e in seen]
+    assert kinds.index("compacted") < kinds.index("model_waiting")
+    assert seen[kinds.index("compacted")]["compactions"] > before
+    assert bus.violations == []
 
 
 def test_a_stream_with_its_compacted_events_removed_fails_and_the_complete_one_passes(home, binary):

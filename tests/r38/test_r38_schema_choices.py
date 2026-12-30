@@ -4,7 +4,7 @@ Before the schema change, the model learned the approved action names and the fi
 only from failed calls (argument-validation errors). Now `action_schema.action` carries the action names
 as an enum and every scope-based tool states its fields per scope in its description.
 
-This is binding-breaking by design (phase 3): the specs are part of the Egin binding.
+This is binding-breaking by design: the specs are part of the Egin binding.
 `fixtures/home_specs_r37.json` holds the Home specs of the earlier release, generated from the
 unchanged source (`git archive` of main and of r38/reliability before the schema change, both
 fc5ab395...), so the checkpoint migration can recompute old bindings. Only enum and

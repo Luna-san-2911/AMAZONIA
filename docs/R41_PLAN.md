@@ -69,11 +69,11 @@ import closure, `test_r38_setup_mode.py`, `test_r38_local_inspection.py`, `tests
 A class counts once it happened twice. For each class the fix is the highest level that
 works: (1) architecture, (2) types, (3) a CI check whose error names the fix, (4) a
 behaviour test, (5) prose, only for judgment calls. Every new check is proven against a
-real past mistake (the old commit or a replay of it, kept as a test).
+real past mistake (the old commit or a replay of it); the results are in the proof index below.
 
 | # | Class | Occurrences (evidence) | Level | Why not higher |
 |---|---|---|---|---|
-| C1 | Adding an action means editing ~10 places by hand | 05d8712 (literature_search_plan: names, effects, NEVER_AUTO, contracts, preflight, dispatch, R39_PLAN table, frozen specs, check_distribution, 7 digest tests); a82b7eb (answer_project: 5 action modules); 2b3d3aa (inspect_local: 5 action modules + core_tools) | 1: one folder per action under `src/amazonia/actions/`, a registry that derives names, classes, NEVER_AUTO, contracts, preflight and dispatch; the docs table is generated and checked | Already level 1 |
+| C1 | Adding an action means editing ~10 places by hand | 05d8712 (literature_search_plan: names, effects, NEVER_AUTO, contracts, preflight, dispatch, R39_PLAN table, frozen specs, check_distribution, 7 digest tests); a82b7eb (answer_project: 5 action modules); 2b3d3aa (inspect_local: 5 action modules + core_tools) | 1: one folder per action under `src/amazonia/action_defs/`, a registry that derives names, classes, NEVER_AUTO, contracts, preflight and dispatch; the docs table is generated and checked | Already level 1 |
 | C2 | Specs digest pinned in many tests | 0403add1 pinned in 8 test files; 49b2fc4c edited in 6 commits; W2-1 edited 7 tests for one action | 1: one fixture `tests/fixtures/home_specs_digest.json` + one update command; 3: CI check rejects a 64-hex specs digest literal anywhere else | Already level 1 for the value; the check stops regressions |
 | C3 | A binding change ships without freezing the previous definition | P3.2 (43de8eb) changed the specs, migration came later in P3.5 (620783f); R38/R39 specs were never frozen until R40 W2-1 froze R39 retroactively | 3: CI check: when the current specs/prompt digests differ from the fixture and no `DEFINITIONS` row reproduces the fixture's definition, fail with "run scripts/freeze_definition.py" | 1 fails: which commit is "released" is a release decision the code cannot infer; 2 fails: digests are runtime values |
 | C4 | Guard tests answered with workarounds instead of boundaries | `home.continuation_status` hook (W3-1) because core_tools may not import auto_continue; helper renamed to dodge a grep guard (W3-1); 8 `noqa: F401` re-exports kept for tests (chat.py, egin_runtime.py, local_inspection.py); lambda kept as a test patch point (egin_runtime.py) | 1: redraw boundaries: a read-only status layer that capabilities may import, separate from the code that declares or spends; tests import owners. 3: CI check bans re-export shims and test-only patch points | Guards stay; the boundary makes the workaround unnecessary |
@@ -82,6 +82,25 @@ real past mistake (the old commit or a replay of it, kept as a test).
 | C7 | Lists kept in sync by hand | R39_PLAN effect table vs EFFECT_CLASS (test-enforced, edited in 05d8712); check_distribution's required files (edited in 620783f and 05d8712); trace CONTEXT whitelist missed `tier1_clears` (R40 wave 1, fixed in 880a17c) | 1: derive each list from its owner (registry, DEFINITIONS, the observer's field constant); 3 where derivation is impossible | Already level 1 where possible |
 | C8 | Event-stream contract drift across surfaces | `compacted` not emitted for the first-step compaction (R40 W1); extra `turn_finished` before continuation (R40 W3, fixed W4-1); stale ACP waiting text after `amazonia approve` existed (W2 → W4) | 1: EventBus owns the turn lifecycle (one `turn_started`, one `turn_finished`, enforced at emit); 4: a sequence grammar test every surface runs | Surfaces still choose what to show; the grammar is the contract |
 | C9 | Bare `raise ValueError` and friends where a typed error belongs | ratchet introduced in 6c51a8e; R40 workers converted or moved raises in 4 branches (EventError, ArgumentError, actions_prepare ratchet move) | 2+3: typed errors exist; the ratchet's failure message must name the typed error to use and the command to update the baseline | Already at 2 for new code; ratchet covers the legacy sites |
+
+### Proof index
+
+"Replayed" means today's check ran on the source of the named commit and failed there, or the old
+code was put back and the kept test failed. The replays were run by hand on 2026-12-30 and are not
+part of the suite. "Kept test" is the negative proof the suite runs; *excerpt* uses the old text or
+data, *synthetic* uses a made-up case of the same shape.
+
+| # | Enforced by | Replayed on the real mistake | Kept test (negative proof) | Gap |
+|---|---|---|---|---|
+| C1 | `action_registry` (loads and validates each folder), action-list scan | 05d8712 and ea090d4: 36 hand-kept lists found in each; a82b7eb: 24; 7a8a006: 0. The old `CONDITIONS` list put back in the current source fails too | `test_r41_one_folder_action.py::test_the_old_hand_kept_lists_are_refused` (excerpt), `test_r41_action_memory.py::test_a_project_action_without_a_memory_rule_is_refused` (excerpt of 05d8712) | The scan sees literals with two or more action names, not a chain of `if action == "x"`. An action that reaches a project only through a campaign or worktree ID can omit its memory rule. A new preflight still needs two cases in one central test, whose message names them |
+| C2 | gates `digest-literals`, `specs-digest` | 05d8712: digest found in 7 test files; ea090d4: in 8 | `test_r41_repo_checks.py::test_digest_literal_check_fails_on_a_pinned_copy` (synthetic digest) | Only the current digest is searched, only in `tests/` and `scripts/` |
+| C3 | gate `freeze-definition` | 43de8eb against its parent: "Missing frozen Home specs home_specs_fc5ab395.json"; passes with the freeze added in 620783f | `test_r41_boundaries.py::test_freeze_check_requires_old_specs_and_reproducing_row_after_fixture_update` (real old specs, simulated revision) | The base revision must be supplied; CI passes the pull request base. The replay covers the specs; the prompt half is synthetic |
+| C4 | gate `shims`; `continuation_view` as the read-only layer | ea090d4: 8 re-export shims, among them the real `_usage_deltas` one | `test_r41_boundaries.py::test_reexport_gate_replays_usage_deltas_patch_point` (excerpt), `::test_status_reads_ledger_and_route_without_mutating_home` | Nothing rejects a new hook set on `home`, or a helper renamed to avoid a guard; the boundary only makes them unnecessary |
+| C5 | gate `history` | f81e643: `context_compaction.py` goes from 8 to 9 matches; ea090d4: 444 matches in 149 files | `test_r41_repo_checks.py::test_history_check_fails_on_the_replayed_phase_comment` (excerpt) | A pattern list: history without a label, date or listed phrase needs a reviewer |
+| C6 | `scripts/ci_gates.py`, called by CI and by the suite | parent of 88cb175: the architecture gate fails on `acp` (537 lines); 88cb175 passes | `test_r41_gate_rejections.py` (synthetic), `test_r40_ci_parity.py` | Failures that occur only on Windows (e8915b3, 5e91e45) still appear only in CI |
+| C7 | registry with gate `actions-docs`; `context_window.OBSERVED`; `check_distribution` reads the folders and the migration table | `trace` with the field list before 880a17c fails; `docs/ACTIONS.md` without the 05d8712 row fails; the ea090d4 `check_distribution` leaves out 51 files that the current one compares | `test_r41_events_grammar.py::test_trace_reports_a_field_added_to_the_observer_constant_with_no_other_edit`, `test_r41_action_registry.py::test_docs_are_current_and_the_check_names_the_fix`, `test_r12.py::test_release_payload_needs_every_frozen_spec_the_migration_table_names` | `resume_rules.INVESTIGATIONS` stays a deliberate closed list |
+| C8 | order grammar in `events.py`, checked by every `EventBus` | 2e7270d (first continuation wiring): 5 violations in the headless and ACP streams, none at ea090d4; 0342b97: the first-step `compacted` event is missing, 90c6eba passes | `test_r41_events_grammar.py::test_a_compaction_before_the_first_step_of_a_turn_is_announced`, `::test_an_extra_turn_finished_after_a_slice_fails_the_grammar` (old stream shape) | In production a violation is recorded, not raised. The stale ACP waiting text is wording, which the grammar does not check; it was not replayed |
+| C9 | bare-raise ratchet | parent of f20f549: `action_defs.test_worktree` 0 to 1, total 1150; f20f549: none. This one happened in phase 1 and the ratchet caught it | `test_r41_boundaries.py::test_bare_raise_ratchet_names_typed_errors` (synthetic) | 1149 old sites remain; the count can only go down |
 
 Classes seen once (not acted on in phase 1, watched): cost-unit confusion (slices vs model
 steps, R40 W2-3), machine-specific test assumptions (`tests/r39/test_r39_error_text.py`).
@@ -92,6 +111,12 @@ steps, R40 W2-3), machine-specific test assumptions (`tests/r39/test_r39_error_t
   boundaries that make guard workarounds unnecessary (C4), the historical-comment ban (C5),
   and a rule table in AGENTS.md pairing every rule with what enforces it; rules with nothing
   enforcing them move up a level or go.
+
+### Status (2026-12-30)
+
+The phase 1 code work is done: waves 1 to 3 are merged on `r41/harness`. Still open, and required
+before the phase closes: the same-day pair of baseline runs, AMAZONIA's own review of the phase
+diff (both wait for the NaviGator budget), then the PR, CI and the merge.
 
 ### Waves
 
