@@ -44,6 +44,7 @@ SCOPE_TABLE = [
     ("test_worktree", {"key": "wk1"}, ("coffee", "worktree:wk1")),
     ("preview_worktree", {"key": "wk1"}, ("coffee", "worktree:wk1")),
     ("publish_worktree", {"key": "wk1"}, ("coffee", "worktree:wk1")),
+    ("literature_search_plan", {"project": PROJECT}, ("coffee", "literature_search_plan:coffee")),
 ]
 
 
@@ -270,3 +271,44 @@ def test_a_declared_untracked_action_and_an_action_without_a_project_load(tmp_pa
     built = action_registry.build(package)
     assert built.actions["tracked"].memory.reason == "a read leaves nothing to remember"
     assert built.actions["plain"].memory is None
+
+
+def test_a_completed_literature_search_plan_is_recorded_in_project_memory(tmp_path):
+    home = _home(tmp_path)
+    receipt = _receipt(home, "lit1", "literature_search_plan",
+                       {"project": PROJECT, "question": "does x affect y", "plan": {"queries": ["x y"]}},
+                       {"records": 3})
+    track_action(home, receipt)
+    event = _last_event(home)
+    assert (event["kind"], event["outcome"], event["independently_verified"], event["scope"]) == (
+        "research", "collected", False, "literature_search_plan:coffee")
+
+
+def test_a_project_action_without_a_memory_rule_is_refused(tmp_path, monkeypatch):
+    """Replays the mistake of 05d8712: the literature action was added without its memory line."""
+    import amazonia.action_defs.literature_search_plan as folder_module
+
+    source = Path(folder_module.__file__).read_text(encoding="utf-8")
+    # make_package writes its own header first, so the __future__ line must not come second.
+    kept = [line for line in source.splitlines(keepends=True)
+            if not line.startswith(("    memory=", "from __future__"))]
+    assert len(kept) == len(source.splitlines(keepends=True)) - 2
+    text = "".join(kept).replace("from ...", "from amazonia.")
+    package = make_package(tmp_path, monkeypatch, {"literature_search_plan": text})
+    with pytest.raises(ActionDefinitionError) as caught:
+        action_registry.build(package)
+    message = str(caught.value)
+    assert "action_defs/literature_search_plan/__init__.py" in message
+    assert "it names a project but does not say how project memory records it" in message
+    assert "memory=Memory(scope=...) or memory=Untracked(reason)" in message
+
+
+def test_project_memory_names_no_action(tmp_path):
+    import ast
+
+    from amazonia import project_memory
+    from amazonia.action_registry import registry
+
+    tree = ast.parse(Path(project_memory.__file__).read_text(encoding="utf-8"))
+    literals = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    assert not literals & set(registry().names)
