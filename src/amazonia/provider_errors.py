@@ -27,6 +27,12 @@ class ProviderRefused(Blocked):
     def __init__(self, message, *, http_status, reason=""):
         super().__init__(message)
         self.http_status, self.reason = http_status, reason
+        self.advice = _advice(http_status, reason)
+
+    def as_dict(self):
+        """The safe frontend and JSONL contract for a final provider response."""
+        return {"http_status": self.http_status, "reason": self.reason,
+                "message": str(self), "advice": self.advice}
 
     @property
     def retryable(self):
@@ -99,6 +105,9 @@ def refusal(response, *, secrets=(), abandon=False):
                 next_step = (" The checkpoint is preserved. Continue with `amazonia resume-turn` "
                              "or `/resume-turn` in chat once the provider accepts calls.")
             detail = f", {reason}" if reason else ""
-            text = f"The model provider refused the call: HTTP {status}{detail}. {_advice(status, reason)}{next_step}"
-            return ProviderRefused(text, http_status=status, reason=reason)
+            advice = _advice(status, reason)
+            text = f"The model provider refused the call: HTTP {status}{detail}. {advice}{next_step}"
+            refused = ProviderRefused(text, http_status=status, reason=reason)
+            refused.advice = advice
+            return refused
     return None

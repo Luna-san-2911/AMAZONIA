@@ -28,6 +28,20 @@ from .egin_runtime import TurnBudgetExhausted
 from .storage import Blocked
 from .task_ledger import USAGE
 from .tool_errors import ToolError
+from .provider_errors import ProviderRefused
+
+
+class ContinuationReason(str):
+    """String-compatible stop reason with an optional sanitized provider refusal.
+
+    Existing callers can compare this value with ``"blocked"``. Frontends that need to
+    render a final provider response can inspect ``provider_error`` and its ``as_dict()``.
+    """
+
+    def __new__(cls, value, provider_error=None):
+        result = super().__new__(cls, value)
+        result.provider_error = provider_error
+        return result
 
 def declare_command(model, limits, steps_per_slice=STEPS_PER_SLICE):
     """The exact terminal command that would cover these limits on this route."""
@@ -130,8 +144,11 @@ def run(turn, limits, *, bus=None, clock=time.time, should_stop=lambda: False, r
             used += 1
             _count(store, session, steps_per_slice)
             _emit(bus, "slice_ended", reason="blocked")
-            _emit(bus, "error", message=f"{type(exc).__name__}: {str(exc)[:500]}")
-            return None, "blocked", used
+            fields = {"message": f"{type(exc).__name__}: {str(exc)[:500]}"}
+            if isinstance(exc, ProviderRefused):
+                fields["http_status"] = exc.http_status
+            _emit(bus, "error", **fields)
+            return None, ContinuationReason("blocked", exc if isinstance(exc, ProviderRefused) else None), used
         else:
             used += 1
             _count(store, session, steps_per_slice)
@@ -167,6 +184,9 @@ def continue_turn(agent, limits, *, store, session, model, bus=None, should_stop
 
 def stop_text(reason, store, model, limits, steps_per_slice=STEPS_PER_SLICE):
     """One line for the owner saying why continuation stopped and the terminal command that moves it."""
+    provider_error = getattr(reason, "provider_error", None)
+    if provider_error is not None:
+        return str(provider_error)
     return {"slices": "The continuation limits are spent (slices). Type /continue N [HOURS] to go on.",
             "hours": "The continuation limits are spent (hours). Type /continue N [HOURS] to go on.",
             "steps": "The declared model-step cap is spent. To raise it, run in a terminal: "

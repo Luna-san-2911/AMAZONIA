@@ -8,6 +8,8 @@ AMAZONIA_EGIN_TEST_STATE names an installed Egin state directory. No model call 
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from amazonia import cli, egin_runtime
+from amazonia import auto_continue
 from amazonia.events import check_order, validate
 from amazonia.process import Result
 from amazonia.provider_errors import ProviderRefused, refusal, scrub
@@ -76,6 +79,38 @@ def test_each_status_says_what_the_provider_did_and_what_to_do(status, words):
     assert all(word in text for word in words), text
     assert "checkpoint is preserved" in text and "resume-turn" in text
     assert refused.http_status == status and len(text) < 450
+    assert refused.as_dict() == {"http_status": status, "reason": refused.reason,
+                                 "message": text, "advice": refused.advice}
+
+
+def test_auto_continuation_preserves_the_typed_provider_refusal():
+    refused = refusal(failure(422, BUDGET))
+    events = []
+
+    class Bus:
+        def emit(self, kind, **fields):
+            events.append({"type": kind, **fields})
+
+    def turn():
+        raise refused
+
+    reply, reason, used = auto_continue.run(turn, SimpleNamespace(slices=2, hours=1), bus=Bus())
+    assert reply is None and reason == "blocked" and used == 1
+    assert reason.provider_error is refused
+    assert reason.provider_error.as_dict()["http_status"] == 422
+    assert auto_continue.stop_text(reason, None, MODEL, SimpleNamespace(slices=2, hours=1)) == str(refused)
+    error, = [event for event in events if event["type"] == "error"]
+    assert error["http_status"] == 422 and str(refused) in error["message"]
+
+
+def test_auto_continuation_keeps_generic_tool_refusal_generic():
+    def turn():
+        raise Blocked("tool refused")
+
+    _, reason, _ = auto_continue.run(turn, SimpleNamespace(slices=2, hours=1))
+    assert reason == "blocked" and reason.provider_error is None
+    assert "A tool was refused" in auto_continue.stop_text(reason, None, MODEL,
+                                                            SimpleNamespace(slices=2, hours=1))
 
 
 def test_the_reason_never_carries_a_key_a_long_token_or_a_header():
@@ -326,3 +361,46 @@ def test_native_egin_retries_a_transient_refusal(tmp_path, monkeypatch, status):
     assert check_order(events) == []
     assert events[-1]["text"] == "provider recovered"
     assert not any(event["type"] == "error" for event in events)
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_native_persistent_refusal_hits_home_deadline_without_inventing_status(tmp_path, monkeypatch, status):
+    binary_path, sha = verified_native_binary(monkeypatch)
+    endpoint = Endpoint(status, {"error": {"message": "temporarily unavailable"}})
+    native = Native(tmp_path, endpoint, binary_path, sha)
+    # The Home turn deadline is five seconds; the process allowance is longer so Home's
+    # ProcessTimeout checkpoint is observable instead of the test runner killing the CLI.
+    launcher = ("import sys, amazonia.providers as p, amazonia.egin_runtime as e; "
+                "p.LOCAL_URL = e.LOCAL_URL = sys.argv.pop(1); "
+                "original=e.EginSession.turn; "
+                "e.EginSession.turn=lambda self, message, **kw: original(self, message, "
+                "**{**kw, 'timeout': 5}); "
+                "from amazonia.cli import main; sys.exit(main())")
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-c", launcher, endpoint.url, "run", "--state", str(native.state),
+             "--session", "native-persistent", "--model", MODEL, "hello"],
+            env=native.env, capture_output=True, text=True, timeout=20, check=False)
+        events = [json.loads(line) for line in completed.stdout.splitlines() if line.strip()]
+        state = native.store.get("egin_sessions", "native-persistent")
+        logs = native.store.get("egin_step_log", "native-persistent")
+        assert endpoint.requests >= 1
+        assert completed.returncode == 1
+        assert state["status"] == "running" and not state["inflight"]
+        assert state["last_recovery"]["reason"] == "process_timeout"
+        assert all("http_status" not in event for event in events)
+        assert all("http_status" not in row for row in logs["steps"])
+        assert "process_timeout" in json.dumps([state, logs])
+        assert check_order(events) == []
+        assert events[-1]["type"] == "turn_finished" and events[-1]["stop"] == "blocked"
+
+        endpoint.recovered = True
+        resumed, _, resume_err = native.run("resume-turn", "native-persistent", "--steps", "4",
+                                             "--seconds", "30", timeout=20)
+        assert resumed == 0, resume_err
+        fresh, fresh_events, fresh_err = native.turn("native-persistent", "new question", timeout=20)
+        assert fresh == 0, fresh_err
+        assert check_order(fresh_events) == []
+        assert fresh_events[-1]["text"] == "provider recovered"
+    finally:
+        endpoint.close()
