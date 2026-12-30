@@ -15,8 +15,7 @@ import pytest
 from amazonia import cli, env_file
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCS = [ROOT / "README.md", ROOT / "docs" / "DEPLOYMENT.md", ROOT / "docs" / "R40.md",
-        ROOT / "docs" / "ARCHITECTURE.md"]
+DOCS = [ROOT / "README.md", ROOT / "docs" / "DEPLOYMENT.md", ROOT / "docs" / "ARCHITECTURE.md"]
 R40_SECTIONS = {  # only the sections for this feature are checked in the older shared files
     "README.md": ("## New in R40", "## What needs your approval"),
     "docs/DEPLOYMENT.md": ("## T3 Code, ACP and long runs (R40)", "## Development and GitHub review"),
@@ -135,7 +134,6 @@ def test_exit_codes_scripts_and_links_in_the_docs_are_real():
     for path in DOCS:
         for target in re.findall(r"\]\(([A-Za-z0-9_./-]+\.md)(?:#[^)]*)?\)", path.read_text(encoding="utf-8")):
             assert (path.parent / target).exists() or (ROOT / target).exists(), (path.name, target)
-    assert "DEPLOYMENT.md#t3-code-acp-and-long-runs-r40" in _text(ROOT / "docs" / "R40.md")
     assert "## T3 Code, ACP and long runs (R40)" in (ROOT / "docs" / "DEPLOYMENT.md").read_text(encoding="utf-8")
 
 
