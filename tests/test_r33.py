@@ -1,24 +1,56 @@
 """Test permission, freshness and handoff across an actual Hub session."""
+from hashlib import sha256
 import os
-from pathlib import Path
-import runpy
 from threading import Thread
 
 import pytest
 
 from amazonia.actions import Actions
 from amazonia.artifact_review import artifact_review
+from amazonia.coding_checks import snapshot
+from amazonia.git_worktrees import git
 from amazonia.home import Home
 from amazonia.hub import create_server
 from amazonia.project_handoff import handoff
-from amazonia.storage import Blocked
+from amazonia.project_plan import save_plan
+from amazonia.storage import Blocked, digest
+
+
+def fixture(home, repo):
+    """Rehearse a stale artifact handoff with a synthetic coding receipt."""
+    repo.mkdir()
+    git(repo, "init")
+    git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "--allow-empty", "-m", "Fixture")
+    raw = b'{"samples": 4, "result": "<synthetic>"}'
+    artifact = repo / "summary.json"
+    artifact.write_bytes(raw)
+    spec = {"path": "summary.json", "format": "json", "contains": "samples"}
+    check = {**snapshot(repo, git), "passed": True, "artifacts": [
+        {"path": spec["path"], "format": spec["format"], "passed": True,
+         "sha256": sha256(raw).hexdigest()},
+    ]}
+    store = home.store
+    store.put("projects", "cedar", {"id": "cedar"})
+    store.put("worktrees", "candidate", {"project": "cedar", "path": str(repo)})
+    store.put("worktree_checks", "candidate", check)
+    result = {"worktree": {"id": "candidate", "path": str(repo)}, "preflight": check}
+    body = {"action": "code_task", "parameters": {"project": "cedar", "output_checks": [spec]},
+            "session": "owner"}
+    store.put("proposals", "p-r33-fixture-source", {**body, "id": "p-r33-fixture-source", "fingerprint": digest(body),
+                                     "status": "completed", "created_at": 1, "result": result,
+                                     "verification": {"status": "verified", "approval": digest(body),
+                                                      "result_sha256": digest(result)}})
+    save_plan(Actions(home), "cedar", {"tasks": [
+        {"id": "inspect", "objective": "Inspect the summary", "proposal": "p-r33-fixture-source"},
+    ]}, expected=0)
+    return artifact
 
 
 @pytest.fixture
 def reviewed_project(tmp_path):
     home = Home(tmp_path / "state", tmp_path / "vault")
-    script = Path(__file__).resolve().parents[1] / "scripts/verify_r33_nemotron.py"
-    artifact = runpy.run_path(str(script))["fixture"](home, tmp_path / "repo")
+    artifact = fixture(home, tmp_path / "repo")
     try:
         yield home, artifact
     finally:

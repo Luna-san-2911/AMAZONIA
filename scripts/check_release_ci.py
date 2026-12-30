@@ -12,7 +12,7 @@ REQUIRED = {
     "distribution (ubuntu-latest)": (PACKAGE,),
     "distribution (windows-latest)": (PACKAGE,),
     "integrations": ("Verify complete Home installer and real offline sandbox", NATIVE, RECOVERY,
-                     "Verify a real PR 33 wheel upgrade and the simulated deployment"),
+                     "Verify real PR 33 and R37 wheel upgrades and the simulated deployment"),
     "windows-install": ("Verify complete Windows Home installer",
                         "Real native Egin binary with local mock model and MCP boundary", RECOVERY),
 }
