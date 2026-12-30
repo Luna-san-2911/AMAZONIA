@@ -2,7 +2,7 @@
 from __future__ import annotations
 import sys
 from .actions import Actions
-from .auto_continue import status as continuation_status
+from .auto_continue import route_status
 from .chat_approvals import _pick_up, _review_input
 from .chat_display import _acknowledge_behavior, _banner, _display_turn
 from .chat_engine import ChatEngine, prepare_prompt
@@ -13,8 +13,7 @@ from .egin_runtime import TurnBudgetExhausted
 from .events import EventBus, TerminalSink
 from .storage import Blocked, ident
 from .verification import verification_status
-# Re-exported: these moved by responsibility; existing imports keep working.
-from .chat_commands import _command, active_limits, continue_exhausted  # noqa: F401  (tests/test_r5.py imports it here)
+from .chat_commands import _command, active_limits, continue_exhausted
 
 
 def chat(home, *, model, session, plain=False):
@@ -76,9 +75,8 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
     verified_binary(home.store)
     actions = Actions(home)
     home.active_model = model
-    home.continuation_status = continuation_status
-    agent = EginSession(home.store, egin_session, model, "",
-                        create_tools(home, actions, session), local_session=True,
+    tools = create_tools(home, actions, session, route_status=route_status(home.store, model))
+    agent = EginSession(home.store, egin_session, model, "", tools, local_session=True,
                         review_steering=_steering_review(home.store, session, terminal))
     engine = ChatEngine(home, agent, actions, session, prepare=lambda *a: _prepare_prompt(*a))
     _banner(home, terminal, model=model, session=session, egin_session=egin_session)

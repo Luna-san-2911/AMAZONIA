@@ -158,9 +158,9 @@ def test_specs_digest_check_fails_when_a_capability_docstring_changes(tmp_path, 
     monkeypatch.setattr(core_tools, "create_tools", changed)
     assert updater.main(["--check"], fixture=fixture) == 1
     assert "run python scripts/update_specs_digest.py" in capsys.readouterr().err
-    assert updater.main([], fixture=fixture) == 0
-    assert updater.main(["--check"], fixture=fixture) == 0
-    assert json.loads(fixture.read_text(encoding="utf-8"))["home_specs_sha256"] != specs_digest.HOME_SPECS_SHA256
+    assert updater.main([], fixture=fixture) == 1
+    assert "python scripts/freeze_definition.py" in capsys.readouterr().err
+    assert updater.recorded(fixture) == specs_digest.HOME_SPECS_SHA256
 
 
 def test_gate_runner_stops_at_the_first_failure_and_names_the_fix(tmp_path):
@@ -178,4 +178,4 @@ def test_gate_runner_stops_at_the_first_failure_and_names_the_fix(tmp_path):
 def test_gate_list_names_every_ci_gate():
     names = [name for name, _, _ in gates.GATES]
     assert names == ["compileall", "architecture", "ruff", "history", "digest-literals", "actions-docs",
-                     "specs-digest"]
+                     "shims", "freeze-definition", "specs-digest"]

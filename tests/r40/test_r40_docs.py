@@ -122,7 +122,7 @@ def test_the_documented_env_file_names_are_the_accepted_ones():
 
 
 def test_the_covered_route_example_follows_slices_times_the_slice_steps():
-    from amazonia.auto_continue import STEPS_PER_SLICE
+    from amazonia.continuation_view import STEPS_PER_SLICE
     text = _text(ROOT / "README.md") + _text(ROOT / "docs" / "DEPLOYMENT.md")
     assert 6 * STEPS_PER_SLICE == 180 and "--max-steps 180" in text and "--slices 6" in text
 

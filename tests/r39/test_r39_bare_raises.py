@@ -164,7 +164,9 @@ def test_no_new_bare_raise_and_the_allow_list_only_shrinks():
     actual = bare_raises()
     added = {k: (allowed.get(k, 0), v) for k, v in actual.items() if v > allowed.get(k, 0)}
     assert not added, ("New bare ValueError/Blocked raises in capability code (listed, found); raise "
-                       f"ArgumentError or ToolError from amazonia.tool_errors instead: {added}")
+                       "a typed Blocked or PreconditionFailed for refusals, ToolError for model-visible tool failures, "
+                       "or ArgumentError for bad arguments. After converting existing sites, update the ratchet with "
+                       f"python tests/r39/test_r39_bare_raises.py. Found {added}")
     for module in sorted(set(allowed) | set(actual)):
         assert actual.get(module, 0) == allowed.get(module, 0), (
             f"{module}: sites were converted; shrink tests/r39/fixtures/bare_raises.json")

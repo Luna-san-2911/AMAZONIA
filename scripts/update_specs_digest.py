@@ -20,20 +20,42 @@ KEY = "home_specs_sha256"
 FIX = "run python scripts/update_specs_digest.py"
 
 
-def compute():
-    """The digest of the Home capability specs, built the way the binding tests build them."""
-    sys.path.insert(0, str(ROOT / "src"))
+def home_specs(root=ROOT):
+    """Build the Home capability specs the way the runtime does."""
+    sys.path.insert(0, str(root / "src"))
     from amazonia.actions import Actions
     from amazonia.core_tools import create_tools
     from amazonia.egin_bridge import Capabilities
     from amazonia.home import Home
-    from amazonia.storage import digest
     with tempfile.TemporaryDirectory() as scratch:
         home = Home(Path(scratch) / "state", Path(scratch) / "vault", remote_factory=lambda host: None)
         try:
-            return digest(Capabilities(create_tools(home, Actions(home), "binding")).specs)
+            return Capabilities(create_tools(home, Actions(home), "binding")).specs
         finally:
             home.ssh_sessions.close()
+
+
+def compute():
+    specs = home_specs()
+    from amazonia.storage import digest
+    return digest(specs)
+
+
+def require_frozen(recorded_digest, current):
+    if recorded_digest == current:
+        return
+    from amazonia.home_migration import DEFINITIONS, frozen_specs
+    from amazonia.storage import Blocked
+    for row in DEFINITIONS:
+        if row.specs[1] == recorded_digest:
+            try:
+                frozen_specs(row.specs)
+            except Blocked as exc:
+                raise ValueError(str(exc)) from exc
+            return
+    raise ValueError(f"{recorded_digest} needs frozen Home specs and a DEFINITIONS row. "
+                     "Run python scripts/freeze_definition.py from the revision with that binding, "
+                     "or use --base REVISION.")
 
 
 def recorded(path=FIXTURE):
@@ -53,6 +75,12 @@ def main(argv=None, fixture=FIXTURE, current=None):
             return 1
         print(f"specs digest {now}: up to date")
         return 0
+    if Path(fixture).is_file():
+        try:
+            require_frozen(recorded(fixture), now)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
     Path(fixture).write_text(json.dumps({KEY: now}, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {now} to {Path(fixture).name}")
     return 0

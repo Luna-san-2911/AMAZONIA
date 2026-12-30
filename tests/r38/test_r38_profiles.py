@@ -17,10 +17,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from amazonia import chat, egin_runtime as runtime
+from amazonia import chat, egin_runtime as runtime, home_migration
 from amazonia.actions import Actions
 from amazonia.core_tools import create_tools
 from amazonia.egin_bridge import Capabilities
+from amazonia.model_profiles import short_turn_note
 from amazonia.process import Result
 from amazonia.providers import NAVIGATOR_URL, byok_selection
 from amazonia.skill_assets import AGENT
@@ -91,7 +92,7 @@ def test_crlf_profile_files_give_the_same_prompt(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "AGENT", copy)
     for selection, prompt in expected.items():
         assert home_instructions(tmp_path / "c", selection) == prompt
-    assert runtime._turn_guidance(NAVIGATOR, 2) == (AGENT / "bounded_turn.md").read_text(encoding="utf-8").strip()
+    assert short_turn_note(NAVIGATOR, 2) == (AGENT / "bounded_turn.md").read_text(encoding="utf-8").strip()
 
 
 def test_the_same_model_on_two_routes_gets_the_same_home_prompt(tmp_path):
@@ -142,7 +143,7 @@ def test_a_user_message_no_longer_repeats_the_static_guidance(home, monkeypatch)
     (GENERIC, 2, False), (NEMOTRON_IN_URL, 2, False),
 ])
 def test_only_the_short_turn_note_stays_per_turn(selection, steps, expected):
-    text = runtime._turn_guidance(selection, steps)
+    text = short_turn_note(selection, steps)
     assert text == ((AGENT / "bounded_turn.md").read_text(encoding="utf-8").strip() if expected else "")
     assert "Answer hypothetical decisions" not in text
 
@@ -218,12 +219,12 @@ def test_reporting_guidance_names_failed_and_the_last_execution():
 
 def test_the_previous_home_prompt_is_recorded_for_the_migration():
     assert digest(R37_PROMPT) == R37_INSTRUCTIONS_DIGEST
-    assert hashlib.sha256((R37_PROMPT + "\n").encode()).hexdigest() == runtime.R37_HOME_PROMPT_SHA256
+    assert hashlib.sha256((R37_PROMPT + "\n").encode()).hexdigest() == home_migration.R37_HOME_PROMPT_SHA256
     # A checkpoint the previous release wrote carries exactly that prompt as its system message.
     fixture = json.loads((Path(__file__).parents[1] / "fixtures" /
                           "r38-p31-previous-release-navigator-home.json").read_text(encoding="utf-8"))
     system = fixture["state"]["messages"][0]["content"].partition("\n\n# Environment\n")[0]
-    assert hashlib.sha256((system.replace("\r\n", "\n") + "\n").encode()).hexdigest() == runtime.R37_HOME_PROMPT_SHA256
+    assert hashlib.sha256((system.replace("\r\n", "\n") + "\n").encode()).hexdigest() == home_migration.R37_HOME_PROMPT_SHA256
 
 
 def test_the_new_home_prompts_are_pinned(tmp_path):

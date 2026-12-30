@@ -13,11 +13,11 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys  # noqa: F401  (tests set chat_banner.sys.stdout; the helpers read sys.stdout)
 import tomllib
 from urllib.parse import urlsplit
 
 from . import autonomy
+from .continuation_view import checkpoint_key
 from .banner_text import (EXPECTED, WIDTH, clean as _clean, dot as _dot, fit as _fit,
                           printable as _printable, rows as _rows, section as _section,
                           state_flag as _state)
@@ -93,15 +93,6 @@ def sandbox(store, probe=False) -> list[str]:
     if os.environ.get("AMAZONIA_TEST_SANDBOX"):
         parts.append("operator test wrapper configured")
     return ["  |  ".join(parts)]
-
-
-def checkpoint_key(store, session, egin_session=None):
-    """This session's Egin checkpoint, resolved as `amazonia sessions` binds it."""
-    if egin_session:
-        return ident(egin_session)
-    row = store.get("interactive_sessions", ident(session))
-    alias = row.get("egin_id") if isinstance(row, dict) else None
-    return ident(alias) if isinstance(alias, str) else None
 
 
 def _checkpoint(store, session, egin_session):

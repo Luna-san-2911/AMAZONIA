@@ -13,10 +13,11 @@ import subprocess
 
 import pytest
 
-from amazonia import auto_continue as ac, events
+from amazonia import events
 from amazonia import egin_runtime as runtime
 from amazonia.actions import Actions
 from amazonia.core_tools import create_tools
+from amazonia.continuation_view import slice_usage
 from amazonia.egin_bridge import Capabilities
 from amazonia.events import EventBus, Observer
 from amazonia.session_registry import open_interactive
@@ -86,7 +87,7 @@ def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
     assert evs[-1]["type"] == "turn_finished" and evs[-1]["text"] == "Finished after the budget."
     assert evs[-1]["stop"] == "end_turn"
     assert kinds(evs).count("tool_finished") == STEPS
-    assert ac.slice_usage(native.store, "e2e-slices") == 1
+    assert slice_usage(native.store, "e2e-slices") == 1
     # inspect_status overview, called by the model in a next turn, reports the slices in its ledger.
     native.mock.replies.extend([call("inspect_status", scope="overview"), "Seen."])
     code, evs, err = native.turn("e2e-slices", "What is the state?")
@@ -94,7 +95,7 @@ def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
     results = [m["content"] for m in native.mock.requests[-1]["messages"] if m.get("role") == "tool"]
     overview = json.loads(results[-1])
     assert overview["ledger"]["slices"] == 1
-    assert overview["continuation"] is None or overview["continuation"]["route_allows"] is True
+    assert overview["continuation"] is None or overview["continuation"]["allowed"] is True
 
 
 def test_a_spent_budget_without_limits_exits_three_and_keeps_the_checkpoint(native):
@@ -112,7 +113,14 @@ def test_autonomy_continue_sets_the_default_limits_the_run_then_uses(native):
     native.mock.replies.extend([call("inspect_status", scope="overview")] * STEPS + ["Done with defaults."])
     code, evs, err = native.turn("e2e-default", "Keep checking")
     assert code == 0, err
-    assert evs[-1]["text"] == "Done with defaults." and ac.slice_usage(native.store, "e2e-default") == 1
+    assert evs[-1]["text"] == "Done with defaults." and slice_usage(native.store, "e2e-default") == 1
+    native.mock.replies.extend([call("inspect_status", scope="overview"), "Seen."])
+    code, _, err = native.turn("e2e-default", "What is the state?")
+    assert code == 0, err
+    results = [m["content"] for m in native.mock.requests[-1]["messages"] if m.get("role") == "tool"]
+    continuation = json.loads(results[-1])["continuation"]
+    assert continuation["allowed"] is True and continuation["reason"] == "free local route"
+    assert continuation["slices_used"] == 1
 
 
 # -- c. amazonia acp ---------------------------------------------------------------------------

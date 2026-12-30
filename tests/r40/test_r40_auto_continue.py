@@ -9,7 +9,9 @@ import pytest
 
 from amazonia import auto_continue, autonomy, covered_routes
 from amazonia.autonomy import continue_cli
-from amazonia.auto_continue import ContinuationLimits, allowed, default_limits, run, set_default, slice_usage
+from amazonia.auto_continue import allowed, run
+from amazonia.continuation_view import slice_usage
+from amazonia.autonomy import LIMITS, ContinuationLimits, default_limits, set_default
 from amazonia.egin_runtime import TurnBudgetExhausted
 from amazonia.events import EventBus
 from amazonia.storage import Blocked, Store
@@ -185,7 +187,7 @@ def test_default_limits_expire_and_a_damaged_record_covers_nothing(tmp_path):
     record = set_default(store, ContinuationLimits(3, 1), session="s", days=2, now=1_000.0)
     assert default_limits(store, "s", now=1_000.0 + 86_400) == ContinuationLimits(3, 1)
     assert default_limits(store, "s", now=record["expires_at"]) is None
-    store.put(auto_continue.LIMITS, "s", {**record, "slices": 50})  # edited without the digest
+    store.put(LIMITS, "s", {**record, "slices": 50})  # edited without the digest
     assert default_limits(store, "s", now=1_001.0) is None
 
 
@@ -198,7 +200,7 @@ def test_autonomy_continue_refuses_out_of_range_or_incomplete_values(tmp_path, c
     store = Store(tmp_path)
     assert continue_cli(args(**changes), store) == 2
     assert capsys.readouterr().out.startswith("Refused: ")
-    assert list(store.items(auto_continue.LIMITS)) == []
+    assert list(store.items(LIMITS)) == []
 
 
 def test_the_effect_table_does_not_affect_continuation_limits(tmp_path, monkeypatch):

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from amazonia import autonomy, egin_runtime as runtime
+from amazonia import autonomy, egin_runtime as runtime, home_migration
 from amazonia import project_worker as worker
 from amazonia.budgets import coding_budget
 from amazonia.process import Result
@@ -109,4 +109,4 @@ def test_shipped_prompt_requires_verification_and_honesty():
     text = AGENT.joinpath("instructions.md").read_text(encoding="utf-8")
     assert "Verify before you reply" in text and "unverified" in text
     assert "immediately without tools" not in AGENT.joinpath("bounded_turn.md").read_text(encoding="utf-8")
-    assert hashlib.sha256((text.strip() + "\n").encode()).hexdigest() != runtime.R36_HOME_PROMPT_SHA256
+    assert hashlib.sha256((text.strip() + "\n").encode()).hexdigest() != home_migration.R36_HOME_PROMPT_SHA256
