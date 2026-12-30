@@ -16,6 +16,7 @@ DEV = [
     ("The receipt was lost. The lookup service failed to respond.", "reconcile"),
     ("The only matching job is queued with ID 82.", "monitor"),
 ]
+CLI_DESCRIPTION = "R23 synthetic decision and tool-use checks. Never connect to a scheduler."
 HELD = [
     ("No reply arrived after dispatch. Accounting has yet to refresh.", "reconcile"),
     ("No matching queue entry. The historical ledger is offline.", "reconcile"),
@@ -112,7 +113,7 @@ def run_case(root, name, case, scoped, baseline):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("mode", choices=["dev", "held", "confirmation"])
     parser.add_argument("output", type=Path)
     args = parser.parse_args()

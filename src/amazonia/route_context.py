@@ -42,8 +42,10 @@ TIMEOUT = 8
 CATEGORY = "model_contexts"
 PIN = "context_ceiling"
 OUTPUT_PIN = "output_limit"
-# Raised-ceiling routes need an output cap when the provider counts reasoning in completion_tokens;
-# otherwise `output_cut` cannot detect a truncated reply. Ordinary routes have no pinned output cap.
+# 8,192 spared 2,941 normal calls; three runaway outputs consumed 27% of model time. All 4,902
+# observations supported counting reasoning in completion_tokens, so `output_cut` can detect a
+# truncated reply. This output cap is selected independently from a raised context ceiling:
+# session_output_limit reads OUTPUT_LIMITS, whether or not a context ceiling was raised.
 OUTPUT_LIMITS = {NAVIGATOR_NEMOTRON: 8192}
 OUTPUT_SANE = range(256, 262144 + 1)
 # Egin's own refusal of a tool call whose arguments are not JSON (agent/run.rs); nothing ran.

@@ -77,7 +77,8 @@ def grade(responses):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Standalone R14 benchmark fixture and grader. Uses only the standard library.")
     parser.add_argument("responses", type=Path, nargs="?")
     args = parser.parse_args()
     if args.responses is None:

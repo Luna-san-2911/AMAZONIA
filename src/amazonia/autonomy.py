@@ -93,8 +93,8 @@ def local_inspection_grant(store: Store, now=None) -> dict | None:
 
 
 def set_local_inspection(store: Store, enabled: bool, session: str = "") -> dict:
-    """Write or clear a legacy local inspection record. Since no product path calls this to
-    install one (/mode inspect only explains `amazonia autonomy grant --class read`); existing
+    """Write or clear a legacy local inspection record. No product path calls this to install one;
+    /mode inspect only explains `amazonia autonomy grant --class read`. Existing
     records are honoured until they expire, and tests use it to create one."""
     if type(enabled) is not bool or not isinstance(session, str):
         raise ValueError("enabled must be a boolean and session a string")
