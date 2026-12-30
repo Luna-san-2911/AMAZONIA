@@ -530,6 +530,90 @@ Replays synthetic malformed calls against the eight Home capability schemas and 
 
 `amazonia acp` does not offer `session/load`, so a reopened T3 thread starts a new session; earlier ones stay in `amazonia sessions`. A change to the effect table makes older grants stale and they are not honoured: run `amazonia autonomy show`, then grant again with `amazonia autonomy grant --class ...` in a terminal.
 
+## Everyday operator tasks
+
+These commands and views read or change local Home state. None of them approves an action.
+
+### Watch work
+
+- `/work` in chat shows the checkpoint, task phase, recent proposals and SSH status; `/work <id>` rechecks one receipt. `/monitor` shows saved campaigns, model usage and action outcomes.
+- `amazonia hub` prints a private loopback URL. Keep it private. Overview, Project plans, Workspace (investigations), Runs and Evidence read local records only: they make no SSH, scheduler or model request, so a disconnected page is stale. Text queued in the Hub reaches a chat only through `/hub-inbox`, and approvals stay in the terminal.
+- In Project plans, a completed coding task offers a diff of tracked and staged files (untracked files need terminal review) and previews of its approved text and JSON outputs. A saved finding, Reviewed or Flag for follow-up, is not an approval and becomes stale when the plan or candidate changes.
+- An executed action, passing tests and scientific acceptance are separate outcomes. A submission receipt proves dispatch only.
+
+### Grants, inspection folders and default tests
+
+Only a terminal changes these settings. The model cannot.
+
+- `amazonia autonomy grant --class read,local-write --session SESSION --days 7` lets those effect classes run without a y/N; `--all-sessions` covers every chat. A grant lasts 30 days by default and at most 90. `amazonia autonomy show` lists grants and `amazonia autonomy revoke --class ...` removes them. [Actions](ACTIONS.md) shows each action's class and which ones always ask.
+- After a public search runs in a session, nothing else runs under a grant until your next message, and one message allows at most three automatic runs.
+- `amazonia inspect add-root PATH`, `remove-root PATH` and `list` choose folders outside registered projects that local inspection may read.
+- `amazonia project set-tests PROJECT -- python -m pytest -q` sets the default test command of a registered project; `show-tests` and `clear-tests` read and remove it.
+- A pending proposal expires after 24 hours: it can then be rejected but not approved. Set `proposal_expiry_hours` in `home-config.json` in the Home state directory to change this.
+
+### Project plans and handoffs
+
+An operator saves a plan of 1 to 12 tasks for a registered or tracked project. Write it as JSON:
+
+```json
+{"tasks": [
+  {"id": "design", "objective": "Design the input checks"},
+  {"id": "review", "objective": "Review the verified design", "depends_on": ["design"]}
+]}
+```
+
+`amazonia project-plan cedar --apply plan.json --expect 0` saves it, and `amazonia project-plan cedar` reads it. `--expect` is the revision you are replacing, 0 for a new plan; if it changed, read the plan again. Add a proposal ID as a task's `proposal` once work is proposed; one proposal serves one task. A task is complete only while its linked receipt is verified, so changed evidence reopens it and the tasks that depend on it.
+
+A task may carry `engineering` with `acceptance`, `questions`, `glossary`, `decisions` and an optional `failing_example`. It must then link a pending `code_task` that writes, names the acceptance text in its objective, and has `preflight_tests` and protected `verification_paths`. Changing these requirements needs a new proposal.
+
+`amazonia project-plan cedar --handoff` prints revision, task states, blockers and receipt references for another person or session. Objectives, paths, patches and logs are left out; `--include-notes` adds decision, question and review notes, so read them for private content first.
+
+### Stopped turns and the turn queue
+
+`amazonia resume-turn SESSION --steps 4 --seconds 90` gives a suspended chat one slice (at most 60 steps and 600 seconds). `amazonia turn-queue enqueue SESSION --steps 4 --seconds 120 --hours 1` queues bounded slices; `tick` runs one, `schedule SESSION --polls 10 --interval 5` runs a finite number (at most 120 polls, 1 to 60 seconds apart), and `show`, `pause`, `continue` and `cancel` manage the row. Both use replay-safe reads only and cannot approve or run an action. A local model on loopback is free; any other route needs `amazonia covered-route declare`, whose caps apply to each queued session separately, with no total. Time and steps are reserved before a slice runs. An interrupted slice blocks the row until you reconcile it. No background service is installed: a trusted local scheduler may call `tick` or `schedule`.
+
+### Campaigns and Remote questions
+
+`amazonia supervise-campaign CAMPAIGN --polls 60` watches one approved campaign, one poll a minute (at most 1,440). It can recover a lost job ID and replace a confirmed failed controller at most twice, within the approved budget. Unknown accounting never permits a replacement, and a lost reply to a change must be reconciled first.
+
+On the cluster login node, `amazonia remote-status` lists projects and open questions, and `amazonia remote-answer PROJECT QUESTION` answers one. Run them from the Remote's own installation. An answer is typed at a terminal; it cannot be scripted or given inside a job.
+
+### Parallel investigations
+
+A batch has one to five tasks, at most five workers and 900 worker-seconds in total. `waiting_for_slot` means that no Home slot was free: use `/resume-investigation <proposal-id>`. `waiting_for_dependencies` and `prerequisite_failed` name their blockers in `blocked_by`. A resume never renews a task's time. `amazonia cancel-investigation <proposal-id> --session SESSION` stops at the next safe boundary; a command already running may finish. Nothing merges by itself.
+
+### Coding limits and checks
+
+| Limit | Supervised | Workspace autonomy |
+|---|---|---|
+| Experiments per turn | 8 | 32 |
+| Seconds per experiment | 40 | 120 |
+| Exploration budget in seconds | 0 to 300 | 0 to 1200 |
+| Repair rounds | 0 to 3 | 0 to 6 |
+| Stops as `stalled` after identical failures | no | yes |
+
+`regression_paths` permits new `tests/test_*.py` files that an approved command names; existing tests stay protected. `output_checks` tests a `json` or `text` output with `sha256`, `contains`, `equals` or `sum_from` (a JSON number compared with the sum of a protected JSON array). An objective about a web page is verified only when an approved test prints this line after its own assertions pass:
+
+```text
+AMAZONIA_BROWSER {"rendered":true,"interaction_passed":true,"functional_passed":true}
+```
+
+### Browser, image and PDF checks
+
+`browser_check` needs `python -m pip install -e ".[browser]"` and a Chromium that can run sandboxed. On Windows it finds Chrome or Edge; elsewhere install Playwright's Chromium or set `AMAZONIA_BROWSER_EXE` to an absolute path. It opens approved static files (HTML entry first, 8 MB in total) offline at 1280 and 390 pixels, clicks one element ID and expects exact new text. It cannot log in or run a server. Changed files or screenshots make the receipt stale.
+
+`amazonia inspect-artifact FILE --preview` reads an image or PDF (up to 8 MB) on this computer after `python -m pip install -e ".[artifacts]"`. Sending a picture to a model is the separate `visual_review` action.
+
+### Smaller context for a local model
+
+To lower a model's window, add its exact selection to `runtime/context_limits.json` in the Home state directory and keep existing entries:
+
+```json
+{"ollama-local:qwen3.5:4b": {"tokens": 8192, "reply_tokens": 1536}}
+```
+
+`tokens` runs from 2,048 to the route's limit, and `reply_tokens` from 256 to half of `tokens`. It changes only what AMAZONIA sends, not the provider's own setting.
+
 ## Development and GitHub review
 
 The package checks below compare the wheel and source archive with the checkout. `check_distribution.py` rejects missing, extra, duplicate and changed payload files and prints the SHA-256 of each archive; save those hashes with the CI run. A matching hash does not certify where the checkout came from. `check_clean_install.py` installs each archive into its own temporary environment and runs `pip check`, the installed CLI and `check_installed.py`, which reads the skill catalog and references, the Hub assets and a proposal reopened from local storage.
@@ -1072,7 +1156,8 @@ Known limits:
 
 - Real SLURM behavior (controller kill and requeue, multi-node lock semantics, quota, QOS and partition handling) has not been exercised on the intended cluster and must be tested there.
 - A job is accepted only when the scheduler reports `COMPLETED` with exit code `0:0`. `PREEMPTED`, unknown and other states never count as success.
-- Independent scientific QC checks the criteria in the approved validator. It cannot show that those criteria are biologically adequate, so researchers review standards, thresholds and controls before campaign approval.
+- Local inspection (`inspect_local`) refuses names that look like credentials, but that list is best effort. Inspected content is kept in the proposal receipt.
+- Independent scientific QC compares the metrics reported by the approved validator with the approved thresholds. It cannot show that either is biologically adequate, so researchers review both before campaign approval.
 
 Checklist:
 
