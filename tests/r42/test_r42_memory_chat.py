@@ -202,7 +202,8 @@ def test_memory_mutation_refuses_piped_confirmation_and_undo_reads_archive(tmp_p
     stale = notes.read_all(home.vault, "repo-1")[0]
     apply(home.vault, {"project": "repo-1", "operation": "forget", "name": "stale",
                        "revision": stale["revision"]})
-    archived = notes.read_archived(home.vault, "repo-1", "stale")
+    from amazonia.note_archive import read_archived
+    archived = read_archived(home.vault, "repo-1", "stale")
     assert archived["name"] == "stale"
     with pytest.raises(ToolError):
         apply(home.vault, {"project": "repo-1", "operation": "undo", "name": "stale",

@@ -187,6 +187,7 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
 def _memory_command(user, home, session, terminal):
     """Handle operator-typed note inventory and revision-checked local edits."""
     from . import notes
+    from .note_archive import read_archived
     from .storage import Blocked
     import sys
     parts = user.split()
@@ -226,7 +227,7 @@ def _memory_command(user, home, session, terminal):
                    if row["name"] == name]
         if command == "undo" and not matches:
             matches = [(project, archived) for project in projects
-                       if (archived := notes.read_archived(home.vault, project, name)) is not None]
+                       if (archived := read_archived(home.vault, project, name)) is not None]
         if len(matches) > 1:
             terminal.line(f"Name is present in both folders; use project/{name} or shared/{name}.", style="yellow")
             return True
