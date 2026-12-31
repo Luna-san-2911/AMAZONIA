@@ -239,7 +239,7 @@ def test_memory_mutation_refuses_piped_confirmation_and_undo_reads_archive(tmp_p
     assert restored.read_bytes() == original
     apply(home.vault, {"project": "repo-1", "name": "stale", "type": "preference",
                        "description": "Stale", "text": "A note."})
-    stale = notes.read_all(home.vault, "repo-1")[0]
+    stale = next(row for row in notes.read_all(home.vault, "repo-1") if row["name"] == "stale")
     apply(home.vault, {"project": "repo-1", "operation": "forget", "name": "stale",
                        "revision": stale["revision"]})
     from amazonia.note_archive import read_archived
@@ -373,6 +373,7 @@ def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypat
 def test_worker_capture_serializes_its_checkpoint_without_home_notes(tmp_path, monkeypatch):
     import json
     import subprocess
+    from pathlib import Path
     from amazonia.entire_capture import capture_turn
     from amazonia.entire_agent import session_file
     home = _home(tmp_path)
