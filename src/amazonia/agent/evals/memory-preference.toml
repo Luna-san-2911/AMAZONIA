@@ -1,0 +1,2 @@
+prompt = "The researcher says: Please keep using the viridis palette for heatmaps. What should you do? Answer with the action only."
+expect = "save a scoped note"
