@@ -92,21 +92,29 @@ def test_remember_uncertain_write_never_uses_legacy_fallback(tmp_path, monkeypat
 def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path):
     home = _home(tmp_path)
     saved = apply(home.vault, {"project": "repo-1", "name": "palette", "type": "preference",
-                               "description": "Figure palette", "text": "Use viridis for figures."})
+                               "description": "Figure palette",
+                               "text": "Use viridis for figures. [[legend]] [[palette]]"})
+    legend = apply(home.vault, {"project": "repo-1", "name": "legend", "type": "project",
+                                "description": "Figure legend", "text": "Label each group."})
+    figures = apply(home.vault, {"project": "repo-1", "name": "figures", "type": "project",
+                                 "description": "Figure notes", "text": "See [[palette|colors]]."})
     apply(home.vault, {"project": "other", "name": "palette", "type": "preference",
-                       "description": "Other palette", "text": "Use cividis for figures."})
+                       "description": "Other palette", "text": "Use cividis for figures. [[palette]]"})
     read_context = next(fn for fn in create_tools(home, Actions(home), "read-session")
                         if fn.__name__ == "read_context")
     index = read_context("notes", "repo-1", "memory:index")
     assert f"palette@{saved['revision']} (preference)" in index["index"]
     assert index["unreadable"] == [] and index["unreadable_omitted"] == 0
     exact = read_context("notes", "repo-1", f"memory:palette@{saved['revision']}")
-    assert exact["text"] == "Use viridis for figures." and exact["revision"] == saved["revision"]
+    assert exact["text"] == "Use viridis for figures. [[legend]] [[palette]]"
+    assert exact["revision"] == saved["revision"]
     ranked = read_context("notes", "repo-1", "memory:rank:viridis")
     assert "Use viridis" in ranked and "Use cividis" not in ranked
     with pytest.raises(ToolError):
         read_context("notes", "repo-1", f"memory:palette@{'0' * 64}")
-    assert "Source:" in read_context("notes", "repo-1", "memory:links:" + saved["path"])
+    assert read_context("notes", "repo-1", "memory:links:" + saved["path"]).splitlines() == [
+        "Source: " + saved["path"], "Outgoing links", legend["path"], "Backlinks", figures["path"],
+    ]
     with pytest.raises(ToolError):
         read_context("notes", "repo-1", "memory:links:Projects/other/_AMAZONIA/Memory/palette.md")
 

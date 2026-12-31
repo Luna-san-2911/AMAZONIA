@@ -74,11 +74,11 @@ def _links(rows, project, path):
         for raw in re.findall(r"(?<!!)\[\[([^\[\]\r\n]{1,200})\]\]", row["text"]):
             target = raw.split("|", 1)[0].split("#", 1)[0].strip().removesuffix(".md")
             match = names.get(target.casefold())
-            if match and match != path:
+            if match:
                 found.add(match)
         return found
 
-    outgoing = sorted(targets(selected))
+    outgoing = sorted(targets(selected) - {path})
     incoming = sorted(key for key, row in candidates.items() if key != path and path in targets(row))
     lines = ["Source: " + path, "Outgoing links", *(outgoing or ["None found in scope."]),
              "Backlinks", *(incoming or ["None found in scope."])]

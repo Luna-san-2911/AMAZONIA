@@ -12,10 +12,12 @@ REQUIRED = {
     "python": ("Run fast regression and simulated SLURM tests", "Verify package and CLI"),
     "distribution (ubuntu-latest)": (PACKAGE,),
     "distribution (windows-latest)": (PACKAGE,),
-    "integrations": ("Verify complete Home installer and real offline sandbox", NATIVE, HOME_MIGRATION, RECOVERY,
+    "integrations": ("Verify complete Home installer and real offline sandbox", "Verify idempotent Home upgrade",
+                     NATIVE, HOME_MIGRATION, RECOVERY,
                      "Verify real PR 33 and R37 wheel upgrades and the simulated deployment"),
     "windows-install": ("Verify complete Windows Home installer",
-                        "Real native Egin binary with local mock model and MCP boundary", HOME_MIGRATION, RECOVERY),
+                        "Real native Egin binary with local mock model and MCP boundary", HOME_MIGRATION, RECOVERY,
+                        "Verify optional managed Windows clients"),
 }
 
 
