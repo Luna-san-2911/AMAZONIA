@@ -53,7 +53,9 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
             return None
     if reply is not None:
         bus.emit("turn_finished", text=reply.get("text", ""), stop="end_turn", warnings=turn_warnings(reply))
-        _display_turn(home, session, reply, None, actions, terminal)
+        _display_turn(home, session, reply, getattr(agent, "_memory_receipt", None), actions, terminal)
+        from .chat_display import _acknowledge_behavior
+        _acknowledge_behavior(home, session, getattr(agent, "_notes_receipt", None))
         return reply
     note = auto_continue.stop_text(reason, home.store, model, limits, steps)
     terminal.line(f"Continuation stopped ({reason}). {note}".strip(), style="yellow")
@@ -186,6 +188,7 @@ def _memory_command(user, home, session, terminal):
     """Handle operator-typed note inventory and revision-checked local edits."""
     from . import notes
     from .storage import Blocked
+    import sys
     parts = user.split()
     focus = home.store.get("session_focus", session, {}).get("project", "")
     try:
@@ -221,6 +224,9 @@ def _memory_command(user, home, session, terminal):
             name, projects = target, [""] + ([focus] if focus else [])
         matches = [(project, row) for project in projects for row in notes.read_all(home.vault, project)
                    if row["name"] == name]
+        if command == "undo" and not matches:
+            matches = [(project, archived) for project in projects
+                       if (archived := notes.read_archived(home.vault, project, name)) is not None]
         if len(matches) > 1:
             terminal.line(f"Name is present in both folders; use project/{name} or shared/{name}.", style="yellow")
             return True
@@ -233,6 +239,9 @@ def _memory_command(user, home, session, terminal):
             terminal.line(row["description"])
             terminal.line(row["text"])
             terminal.line(f"Revision: {row['revision']}  Path: {notes.folder(project) / (name + '.md')}", style="dim")
+            return True
+        if not (sys.stdin is not None and sys.stdin.isatty()):
+            terminal.line("Refused: note changes require the trusted terminal.", style="yellow")
             return True
         answer = input(f"{command.title()} note {name} at revision {row['revision']}? [y/N] ").strip().lower()
         if answer != "y":

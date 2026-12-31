@@ -30,8 +30,11 @@ def prepare_prompt(home, agent, session, user, *, verification=verification_stat
     project = conversation_project(home.store, session, user)
     memory_text, memory_receipt = session_brief(home, session, user, project=project)
     home._egin_session = getattr(agent, "session", session)
-    learned, notes_receipt = session_index(home, session, project)
-    agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
+    legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
+    learned, notes_receipt = session_index(home, session, project,
+                                           checkpoint=getattr(agent, "session", session),
+                                           legacy_focus=legacy_focus)
+    agent.legacy_focus = legacy_focus
     agent.context_project = project
     agent.user_request = user
     if project:
@@ -148,6 +151,8 @@ class ChatEngine:
         bus.emit("turn_started", text=user)
         try:
             prompt, memory_receipt, notes_receipt = self.prepare(self.home, self.agent, self.session, user)
+            self.agent._notes_receipt = notes_receipt
+            self.agent._memory_receipt = memory_receipt
             self._seed_compactions(bus)
             observer = Observer(bus)
             if steering_id is None:
@@ -235,8 +240,11 @@ class ChatEngine:
         home, session, agent = self.home, self.session, self.agent
         scope = action_scope(home.store, rec["action"], rec["parameters"])
         project = scope[0] if scope else ""
-        learned, notes_receipt = session_index(home, session, project)
-        agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
+        legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
+        learned, notes_receipt = session_index(home, session, project,
+                                               checkpoint=getattr(agent, "session", session),
+                                               legacy_focus=legacy_focus)
+        agent.legacy_focus = legacy_focus
         agent.context_project = project or agent.legacy_focus
         agent.user_request = follow_up
         if isinstance(progress, Observer):

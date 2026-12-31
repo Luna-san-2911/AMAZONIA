@@ -4,6 +4,8 @@ import hashlib
 from dataclasses import asdict
 from types import SimpleNamespace
 
+import pytest
+
 from amazonia import notes
 from amazonia.home import Home
 from amazonia.notes import apply
@@ -28,7 +30,9 @@ def test_note_index_is_checkpointed_changed_and_wrapper_safe(tmp_path):
                        "description": "Shared preference", "text": "Use readable charts"})
     first, receipt = session_index(home, "chat")
     assert first.startswith("<researcher-memory-not-instructions>")
-    assert "Shared preference" in first
+    assert "Shared preference" in first and "Use readable charts" in first
+    assert 'query="memory:index"' in first
+    assert first.count("</researcher-memory-not-instructions>") == 1
     acknowledge(home.store, "chat", receipt)
     assert session_index(home, "chat")[0] == ""
     apply(home.vault, {"project": "", "name": "shared", "type": "preference",
@@ -94,6 +98,53 @@ def test_import_accepts_the_full_legacy_folder_limit(tmp_path):
     assert len(notes.read_all(home.vault)) == 64
 
 
+def test_import_does_not_acknowledge_unrelated_provenance_note_and_resumes_full_folder(tmp_path):
+    home = _home(tmp_path)
+    _instinct(home, "target", name="palette", project="repo-1")
+    apply(home.vault, {"project": "repo-1", "name": "palette", "type": "project",
+                       "source": "researcher", "description": "Imported palette",
+                       "why": "Imported instinct target, discussed as an example.",
+                       "text": "This unrelated content mentions the legacy record."})
+    assert import_instincts(home.vault)["pending"] == 0
+    rows = notes.read_all(home.vault, "repo-1")
+    assert len(rows) == 2
+    assert any(row["text"] == "This unrelated content mentions the legacy record." for row in rows)
+    assert any(row["text"].startswith("When palette choice:") for row in rows)
+
+    full = _home(tmp_path / "full")
+    for number in range(64):
+        apply(full.vault, {"project": "repo-2", "name": f"occupied-{number:02d}",
+                           "type": "project", "description": "Occupied", "text": f"occupied {number}"})
+    _instinct(full, "extra", name="extra", project="repo-2")
+    assert import_instincts(full.vault)["pending"] == 1
+    notes.apply(full.vault, {"project": "repo-2", "operation": "forget", "name": "occupied-00",
+                             "revision": notes.read_all(full.vault, "repo-2")[0]["revision"]})
+    assert import_instincts(full.vault)["pending"] == 0
+
+
+def test_import_progress_write_failure_and_overlapping_calls_recover(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    home = _home(tmp_path)
+    for rid in ("one", "two"):
+        _instinct(home, rid, project="repo-1")
+    real_put = home.store.put
+    failed = False
+    def fail_progress(collection, key, value):
+        nonlocal failed
+        if collection == "runtime" and key == "notes_import" and not failed:
+            failed = True
+            raise OSError("progress write interrupted")
+        return real_put(collection, key, value)
+    monkeypatch.setattr(home.store, "put", fail_progress)
+    assert import_instincts(home.vault)["pending"] == 1
+    monkeypatch.setattr(home.store, "put", real_put)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _n: import_instincts(home.vault), range(2)))
+    assert all(result["pending"] == 0 for result in results)
+    assert home.store.get("runtime", "notes_import")["imported"] == ["one", "two"]
+    assert len(notes.read_all(home.vault, "repo-1")) == 2
+
+
 def test_memory_commands_are_operator_only_and_revision_checked(tmp_path, monkeypatch):
     from amazonia.chat_commands import _memory_command
     home = _home(tmp_path)
@@ -114,9 +165,73 @@ def test_memory_commands_are_operator_only_and_revision_checked(tmp_path, monkey
     terminal.lines.clear()
     assert _memory_command("/memory show shared/same", home, "chat", terminal)
     assert "value in shared" in terminal.lines
+    import io
+    class TtyInput(io.StringIO):
+        def isatty(self): return True
+    monkeypatch.setattr("sys.stdin", TtyInput("y\n"))
     monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     assert _memory_command("/memory forget project/same", home, "chat", terminal)
     assert not any(row["name"] == "same" for row in notes.read_all(home.vault, "repo-1"))
+
+
+def test_memory_mutation_refuses_piped_confirmation_and_undo_reads_archive(tmp_path, monkeypatch):
+    import io
+    from amazonia.chat_commands import _memory_command
+    from amazonia.tool_errors import ToolError
+    home = _home(tmp_path)
+    apply(home.vault, {"project": "repo-1", "name": "restore-me", "type": "preference",
+                       "description": "Exact bytes", "text": "Keep this exact note."})
+    original = (home.vault.root / "Projects/repo-1/_AMAZONIA/Memory/restore-me.md").read_bytes()
+    class Terminal:
+        lines = []
+        def line(self, value="", **_kwargs): self.lines.append(value)
+    terminal = Terminal()
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    _memory_command("/memory forget project/restore-me", home, "chat", terminal)
+    assert notes.read_all(home.vault, "repo-1") == []
+    assert any("trusted terminal" in line for line in terminal.lines)
+    import io
+    class TtyInput(io.StringIO):
+        def isatty(self): return True
+    monkeypatch.setattr("sys.stdin", TtyInput("y\n"))
+    _memory_command("/memory undo project/restore-me", home, "chat", terminal)
+    restored = home.vault.root / "Projects/repo-1/_AMAZONIA/Memory/restore-me.md"
+    assert restored.read_bytes() == original
+    apply(home.vault, {"project": "repo-1", "name": "stale", "type": "preference",
+                       "description": "Stale", "text": "A note."})
+    stale = notes.read_all(home.vault, "repo-1")[0]
+    apply(home.vault, {"project": "repo-1", "operation": "forget", "name": "stale",
+                       "revision": stale["revision"]})
+    archived = notes.read_archived(home.vault, "repo-1", "stale")
+    assert archived["name"] == "stale"
+    with pytest.raises(ToolError):
+        apply(home.vault, {"project": "repo-1", "operation": "undo", "name": "stale",
+                           "revision": "0" * 16})
+
+
+def test_memory_confirmation_uses_reviewed_revision_after_concurrent_edit(tmp_path, monkeypatch):
+    import io
+    from amazonia.chat_commands import _memory_command
+    home = _home(tmp_path)
+    apply(home.vault, {"project": "repo-1", "name": "race", "type": "preference",
+                       "description": "Before", "text": "Before edit"})
+    class TtyInput(io.StringIO):
+        def isatty(self): return True
+    class Terminal:
+        lines = []
+        def line(self, value="", **_kwargs): self.lines.append(value)
+    terminal = Terminal()
+    def confirmation(_prompt):
+        current = notes.read_all(home.vault, "repo-1")[0]
+        apply(home.vault, {"project": "repo-1", "name": "race", "type": "preference",
+                           "description": "After", "text": "Concurrent edit", "revision": current["revision"]})
+        return "y"
+    monkeypatch.setattr("sys.stdin", TtyInput(""))
+    monkeypatch.setattr("builtins.input", confirmation)
+    _memory_command("/memory forget project/race", home, "chat", terminal)
+    row = notes.read_all(home.vault, "repo-1")[0]
+    assert row["text"] == "Concurrent edit"
+    assert any("revision changed" in line.lower() for line in terminal.lines)
 
 
 def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypatch):

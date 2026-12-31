@@ -113,6 +113,27 @@ def read_all(vault, project="", *, scope=None):
             scope.close()
     return note_format.ReadAllResult(rows, unreadable[:16], max(0, len(unreadable) - 16))
 
+def read_archived(vault, project, name):
+    """Return a validated archived note for terminal undo review, when present."""
+    if not note_format.valid_name(name):
+        raise ArgumentError("name", "Invalid or reserved memory note name")
+    base = archive = None
+    try:
+        base, archive = _scope(vault, project, create=False, optional_archive=True)
+        if archive is None or not archive.exists_regular(name + ".md"):
+            return None
+        try:
+            return note_format.parse(archive.read(name + ".md"), name)
+        except (UnicodeDecodeError, ValueError):
+            raise ToolError("OPERATION_BLOCKED", "Memory archive is unreadable") from None
+    except FileNotFoundError:
+        return None
+    finally:
+        if archive is not None:
+            archive.close()
+        if base is not None:
+            base.close()
+
 def _availability(exc):
     return {"availability": "unavailable"} if isinstance(exc, BackendUnavailable) else {}
 

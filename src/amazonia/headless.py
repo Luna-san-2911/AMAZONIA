@@ -138,7 +138,8 @@ def _continued(engine, home, agent, session, model, bus, exc, err, slices, hours
         stop = {"blocked": "blocked", "pending_proposal": "waiting_approval"}.get(reason, "budget")
         bus.emit("turn_finished", text="", stop=stop, warnings=[])
         return {"blocked": FAILED, "pending_proposal": WAITING}.get(reason, BUDGET)
-    outcome = TurnOutcome(reply)
+    outcome = TurnOutcome(reply, getattr(agent, "_memory_receipt", None),
+                          getattr(agent, "_notes_receipt", None))
     try:
         outcome.proposals = engine.new_proposals(started)
     except (Blocked, OSError, ValueError, TypeError):

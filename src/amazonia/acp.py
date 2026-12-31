@@ -288,7 +288,8 @@ class AcpServer(RenderMixin, ApprovalsMixin):
                              + " " + self._commands(limits))
             bus.emit("turn_finished", text="", stop="blocked" if reason == "blocked" else "budget", warnings=[])
             return None
-        outcome = TurnOutcome(reply)
+        outcome = TurnOutcome(reply, getattr(sess.agent, "_memory_receipt", None),
+                              getattr(sess.agent, "_notes_receipt", None))
         outcome.proposals = sess.engine.new_proposals(started)
         bus.emit("turn_finished", text=reply.get("text", ""), stop=outcome.stop, warnings=turn_warnings(reply))
         return outcome

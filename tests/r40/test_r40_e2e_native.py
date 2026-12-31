@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import pty
 from pathlib import Path
 import re
 import subprocess
@@ -218,6 +217,7 @@ def test_acp_floor_proposal_waits_for_the_terminal_and_never_asks_the_client(nat
 
 
 def test_native_acp_manual_note_is_approved_displayed_and_indexed(native, acp):
+    import pty
     native.mock.replies.extend([
         call("propose", action="remember", parameters={
             "project": "", "text": "Use teal accents in preference plots"}),
