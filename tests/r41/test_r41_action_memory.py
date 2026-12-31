@@ -32,7 +32,6 @@ SCOPE_TABLE = [
     ("investigate_dossier", {"project": PROJECT, "batch_id": "b1"}, ("coffee", "investigation:b1")),
     ("register_project", {"project": PROJECT}, ("coffee", "project:coffee")),
     ("register_remote_project", {"project": PROJECT}, ("coffee", "register_remote_project:coffee")),
-    ("remember", {"project": PROJECT}, ("coffee", "remember:coffee")),
     ("research_dossier", {"project": PROJECT}, ("coffee", "research_dossier:coffee")),
     ("record_method", {"project": PROJECT}, ("coffee", "record_method:coffee")),
     ("code_task", {"project": PROJECT, "task_id": "t1"}, ("coffee", "code:t1")),
@@ -60,6 +59,7 @@ def test_actions_without_a_scope_return_none(tmp_path):
     _store_rows(store)
     assert action_scope(store, "answer_project", {"project": PROJECT, "host": "h"}) is None
     assert action_scope(store, "inspect_local", {"path": "/x", "project": PROJECT}) is None
+    assert action_scope(store, "remember", {"project": PROJECT}) is None
     assert action_scope(store, "no_such_action", {"project": PROJECT}) is None
 
 

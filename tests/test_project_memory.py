@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+
 import pytest
 
 from amazonia import PROTOCOL
 from amazonia.actions import Actions
 from amazonia.home import Home
 from amazonia.memory import Vault
+from amazonia.notes import read_all
 from amazonia.project_memory import (
     observe, brief, session_brief, acknowledge_session_brief,
     track_action, track_remote_import, REMOTE_BRIEF_CHARS,
@@ -82,12 +85,12 @@ def test_approved_remember_updates_memory_without_making_scientific_claims(tmp_p
     actions = Actions(home)
     p = actions.propose("remember", {"project": "coffee", "text": "Keep results local"}, "s")
     result = actions.execute(p["id"], "s", p["fingerprint"])
-    assert result["id"].startswith("user-")
-    assert "decision/saved" in brief(home.store, "coffee")
-    saved = (home.vault.root / "Projects/coffee/_AMAZONIA/Status.md").read_text()
-    assert "not scientific validation" in saved
-    assert "Keep results local" not in saved
-    assert "Keep results local" in home.vault.retrieve("coffee")
+    assert result == {"stored": True,
+                      "line": "Memory: saved keep-results-local-38085d (project, coffee): Keep results local"}
+    [saved] = read_all(home.vault, "coffee")
+    assert saved["text"] == "Keep results local"
+    assert saved["source"] == "researcher" and saved["evidence"] == ""
+    assert home.store.get("project_memory", "coffee") is None
 
 
 def test_projection_failure_cannot_change_completed_approved_action(tmp_path, monkeypatch):
@@ -99,9 +102,13 @@ def test_projection_failure_cannot_change_completed_approved_action(tmp_path, mo
         calls.append(proposal["id"])
         raise Blocked("view conflict")
     monkeypatch.setattr(project_memory, "track_action", broken)
-    p = actions.propose("remember", {"project": "coffee", "text": "Persist this"}, "s")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                    "commit", "-q", "--allow-empty", "-m", "Initialize test repository"], check=True)
+    p = actions.propose("register_project", {"project": "coffee", "directory": str(repo)}, "s")
     result = actions.execute(p["id"], "s", p["fingerprint"])
-    assert result["id"].startswith("user-")
+    assert result["path"] == str(repo)
     assert calls == [p["id"]]
     assert home.store.get("proposals", p["id"])["status"] == "completed"
     assert home.store.get("project_memory_warnings", p["id"])["status"] == "view_or_index_needs_reconciliation"

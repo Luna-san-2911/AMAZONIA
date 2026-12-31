@@ -305,6 +305,7 @@ PARAMETERS = {
     "register_input": lambda w, ok: w.host(ok, key="k", path="/x", resources={}),
     "register_project": World.register_project,
     "register_remote_project": lambda w, ok: w.host(ok, project="repo-1", directory="/srv/x"),
+    "remember": lambda w, ok: {"project": "repo-1", "text": "Remember the reviewed inputs." if ok else " "},
     "literature_search_plan": World.literature_search_plan,
     "research_dossier": World.research_dossier,
     "resume_campaign": lambda w, ok: w.host(ok, id="c-1"),

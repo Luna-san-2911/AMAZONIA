@@ -152,18 +152,21 @@ def render(request):
     return "\n".join(lines).encode("utf-8")
 
 
-def _entry(row):
+def _entry(row, include_revisions):
     description = row["description"].replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-    return f"- {row['name']} ({row['type']}): {description}"
+    name = row["name"] + ("@" + row["revision"] if include_revisions else "")
+    return f"- {name} ({row['type']}): {description}"
 
 
-def index_text(rows):
-    entries = [_entry(row) for row in sorted(rows, key=lambda row: str(row["updated"]), reverse=True)]
+def index_text(rows, *, include_revisions=False):
+    entries = [_entry(row, include_revisions)
+               for row in sorted(rows, key=lambda row: str(row["updated"]), reverse=True)]
+    continuation = "use memory:rank:<terms>" if include_revisions else "read_context memory"
     for count in range(len(entries), -1, -1):
         omitted = len(entries) - count
         lines = [MARKER, *entries[:count]]
         if omitted:
-            lines.append(f"... {omitted} more: read_context memory")
+            lines.append(f"... {omitted} more: {continuation}")
         candidate = "\n".join(lines) + "\n"
         if len(candidate) <= MAX_INDEX:
             return candidate

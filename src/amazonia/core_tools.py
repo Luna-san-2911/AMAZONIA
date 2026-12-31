@@ -258,6 +258,9 @@ def _context_tools(home, session):
                 if owned.get("session") != session:
                     raise ValueError("Conversation is not registered")
                 return recall(home.store, owned["egin_id"], project, query[8:])
+            if query.startswith("memory:"):
+                from .memory_context import read
+                return read(home, project, query.removeprefix("memory:"))
             # Existing tool: blank project searches only shared knowledge.
             return (home.vault.retrieve(need_project(project), query, limit=4000)
                     if project else home.vault.recall_shared(query, limit=4000))

@@ -9,12 +9,17 @@ from .storage import Store, ident, digest, atomic_bytes, Blocked, contained
 NOTE_SCAN_PAGE = 500
 
 
+def _managed_memory(base, path):
+    parts = path.relative_to(base).parts
+    return tuple(part.casefold() for part in parts[:2]) == ("_amazonia", "memory")
+
+
 def _note_candidates(base):
     for directory, dirs, files in os.walk(base):
         root = Path(directory)
         eligible = []
         for name in sorted(dirs):
-            if name.casefold() in {"archive", "archived"}:
+            if name.casefold() in {"archive", "archived"} or _managed_memory(base, root / name):
                 continue
             try:
                 info = (root / name).lstat()
@@ -138,7 +143,7 @@ class Vault:
                     not name.endswith(".md")):
                 raise Blocked("Invalid vault memory path")
             file = self.note_path(relative)
-            if base not in file.parents or not file.is_file():
+            if base not in file.parents or _managed_memory(base, file) or not file.is_file():
                 raise Blocked("Memory source is outside the permitted scope")
             if file.stat().st_size > 200_000:
                 raise Blocked("Memory source exceeds safe reading size")
