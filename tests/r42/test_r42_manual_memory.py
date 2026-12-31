@@ -158,9 +158,10 @@ def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path, sco
     assert "outside the current active link index" in legacy_links
 
 
-@pytest.mark.parametrize("malformed", [False, True], ids=["split-valid-arguments", "partial-json"])
+@pytest.mark.parametrize("encoding", ["candidate", "partial", "duplicate-action"],
+                         ids=["split-valid-arguments", "partial-json", "duplicate-action"])
 def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay(tmp_path, monkeypatch,
-                                                                                mock_provider, malformed):
+                                                                                mock_provider, encoding):
     import os
     from amazonia import egin_runtime as runtime
     from amazonia.storage import Store
@@ -184,8 +185,11 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
         "unexpected": credential,
     }}
     raw = json.dumps(arguments)
-    if malformed:
+    malformed = encoding != "candidate"
+    if encoding == "partial":
         raw = raw[:-1]
+    elif encoding == "duplicate-action":
+        raw = raw[:-1] + ', "action": "remember"}'
     mock_provider.replies.extend([[("amazonia__propose", raw),
                                    ("amazonia__inspect_status", {"scope": "overview"})],
                                   "Candidate refused."])
@@ -193,6 +197,15 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     session = runtime.EginSession(home.store, "native-candidate", "ollama-local:r42-fixture", "",
                                   create_tools(home, Actions(home), "native-candidate"))
     displayed = []
+    from amazonia.process import run
+    spooled = []
+
+    def capture(*args, **kwargs):
+        response = run(*args, **kwargs)
+        spooled.extend((response.stdout, response.stderr))
+        return response
+
+    session.runner = capture
     reply = session.turn("Use a synthetic preference for this test.", timeout=60, max_steps=4,
                          progress=Observer(EventBus("native-candidate", displayed.append)))
     checkpoint = home.store.get("egin_sessions", "native-candidate")
@@ -201,13 +214,14 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     assert reply["text"] == "Candidate refused."
     assert quote not in retained and credential not in retained
     assert quote not in native_events and credential not in native_events
+    assert quote not in "".join(spooled) and credential not in "".join(spooled)
     outbound = json.dumps(mock_provider.requests[1]["messages"], ensure_ascii=False)
     assert quote not in outbound and credential not in outbound
-    started = next(event for event in displayed if event["type"] == "tool_started" and event["name"] == "propose")
-    expected = ({"action": "__invalid_arguments__", "parameters": {}} if malformed
-                else {"action": "memory_candidate"})
-    assert started["arguments"] == expected
+    expected = {"action": "__invalid_arguments__" if malformed else "memory_candidate", "parameters": {}}
+    assert expected["action"] in json.dumps(checkpoint["events"])
     assert quote not in json.dumps(displayed) and credential not in json.dumps(displayed)
+    assert not any(event.get("type") == "tool_started" and event.get("name") == "propose"
+                   for event in displayed)
     assert quote not in json.dumps(home.store.items("tool_receipts"))
     assert credential not in json.dumps(home.store.items("tool_receipts"))
     assistant = next(message for message in checkpoint["messages"]
@@ -221,3 +235,55 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     assert not (home.vault.root / "Projects" / "repo-1" / "_AMAZONIA" / "Memory").exists()
     traces = json.dumps(home.store.items("egin_step_log"), ensure_ascii=False)
     assert quote not in traces and credential not in traces
+
+
+def test_native_candidate_placeholder_replay_without_result_settles_without_callback(tmp_path, monkeypatch,
+                                                                                     mock_provider):
+    import os
+    from amazonia import egin_runtime as runtime
+    from amazonia.egin_bridge import Capabilities, bridge
+    from amazonia.egin_step import _parse_step, step_environment
+    from amazonia.process import run
+    from amazonia.storage import Store
+
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source:
+        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
+    binary, sha = runtime.verified_binary(Store(Path(source)))
+    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
+    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
+    settings["base_url"] = mock_provider.url + "/v1"
+    runtime._agent_folder(tmp_path, settings, "Fixture instructions.")
+    mock_provider.replies.append("No mutation.")
+    dispatched = []
+
+    def propose(action: str, parameters: dict) -> dict:
+        """Record any replayed capability callback."""
+        dispatched.append(action)
+        return {}
+
+    safe = json.dumps({"action": "memory_candidate", "parameters": {}})
+    calls = [{"id": call_id, "type": "function",
+              "function": {"name": "amazonia__propose", "arguments": safe}}
+             for call_id in ("completed", "pending")]
+    messages = [
+        {"role": "user", "content": "Fixture user message."},
+        {"role": "assistant", "content": "", "tool_calls": calls},
+        {"role": "tool", "tool_call_id": "completed", "content": "Previous result."},
+    ]
+    caps = Capabilities([propose], allowed_calls=set())
+    with bridge(caps) as (url, token):
+        response = run([str(binary), "step", str(tmp_path)], cwd=tmp_path,
+                       env=step_environment(credentials, url, token),
+                       data=json.dumps({"id": "candidate-replay", "messages": messages, "calls": 1}) + "\n",
+                       timeout=30)
+    assert caps.dispatch_counts == (0, 0) and not dispatched
+    result = _parse_step(response)
+    assert result["status"] == "done"
+    expected = {"status": "declined", "reason": "Automatic memory candidates are disabled."}
+    for history in (result["messages"], mock_provider.requests[0]["messages"]):
+        tools = [m for m in history if m["role"] == "tool"]
+        assert [m["tool_call_id"] for m in tools] == ["completed", "pending"]
+        assert tools[0]["content"] == "Previous result."
+        assert json.loads(tools[1]["content"]) == expected

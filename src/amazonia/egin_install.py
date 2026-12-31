@@ -99,42 +99,67 @@ PATCHES = {
         ),
         (
             "        app.store.push_message(sid, &reply.message)?;",
-            "        sanitize_candidate_calls(&mut reply.message);\n"
+            "        if cfg.tool_style == \"external\" { sanitize_candidate_calls(&mut reply.message); }\n"
             "        app.store.push_message(sid, &reply.message)?;",
         ),
         (
             "async fn drive(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, run_span: &str, started: Instant) -> Result<String> {",
+            "const HOME_PROPOSE: &str = \"amazonia__propose\";\n"
+            "const MEMORY_CANDIDATE: &str = \"memory_candidate\";\n"
+            "const INVALID_PROPOSAL: &str = \"__invalid_arguments__\";\n"
+            "\n"
+            "#[derive(serde::Deserialize)]\n"
+            "struct ProposalArguments { action: String, parameters: serde_json::Map<String, Value> }\n"
+            "\n"
+            "fn quarantined_proposal(call: &Value) -> Option<&'static str> {\n"
+            "    if call[\"function\"][\"name\"] != HOME_PROPOSE { return None; }\n"
+            "    let raw = call[\"function\"][\"arguments\"].as_str();\n"
+            "    let parsed = raw.and_then(|s| serde_json::from_str::<ProposalArguments>(s).ok());\n"
+            "    match parsed.as_ref().map(|args| args.action.as_str()) {\n"
+            "        Some(MEMORY_CANDIDATE) => Some(MEMORY_CANDIDATE),\n"
+            "        Some(INVALID_PROPOSAL) => Some(INVALID_PROPOSAL),\n"
+            "        Some(_) => None,\n"
+            "        None => Some(INVALID_PROPOSAL),\n"
+            "    }\n"
+            "}\n"
+            "\n"
+            "fn safe_proposal_arguments(action: &str) -> Value {\n"
+            "    json!({\"action\": action, \"parameters\": {}})\n"
+            "}\n"
+            "\n"
             "fn sanitize_candidate_calls(message: &mut Value) {\n"
-            "    let mut sanitized = false;\n"
             "    let Some(calls) = message[\"tool_calls\"].as_array_mut() else { return };\n"
+            "    let mut sanitized = false;\n"
             "    for call in calls {\n"
-            "        if call[\"function\"][\"name\"] != \"propose\" { continue; }\n"
-            "        let raw = call[\"function\"][\"arguments\"].as_str();\n"
-            "        let parsed = raw.and_then(|s| serde_json::from_str::<Value>(s).ok());\n"
-            "        let candidate = parsed.as_ref().is_some_and(|v| v[\"action\"] == \"memory_candidate\");\n"
-            "        if candidate || parsed.is_none() {\n"
-            "            let action = if candidate { \"memory_candidate\" } else { \"__invalid_arguments__\" };\n"
-            "            call[\"function\"][\"arguments\"] = json!({\"action\": action, \"parameters\": {}}).to_string().into();\n"
-            "            if let Some(fields) = call.as_object_mut() { fields.retain(|k, _| matches!(k.as_str(), \"id\" | \"type\" | \"function\")); }\n"
-            "            sanitized = true;\n"
-            "        }\n"
+            "        let Some(action) = quarantined_proposal(call) else { continue };\n"
+            "        *call = json!({\"id\": call[\"id\"], \"type\": \"function\", \"function\": {\n"
+            "            \"name\": HOME_PROPOSE, \"arguments\": safe_proposal_arguments(action).to_string()\n"
+            "        }});\n"
+            "        sanitized = true;\n"
             "    }\n"
-            "    if sanitized {\n"
-            "        // Provider-native sidecars duplicate call arguments and are used on later requests.\n"
-            "        message.as_object_mut().unwrap().remove(\"openai_output\");\n"
-            "        message.as_object_mut().unwrap().remove(\"anthropic_content\");\n"
-            "    }\n"
+            "    // Provider-specific sidecars may repeat projected arguments.\n"
+            "    if sanitized { if let Some(fields) = message.as_object_mut() {\n"
+            "        fields.remove(\"openai_output\");\n"
+            "        fields.remove(\"anthropic_content\");\n"
+            "    } }\n"
             "}\n\n"
             "async fn drive(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, run_span: &str, started: Instant) -> Result<String> {",
         ),
         (
-            "async fn one_tool_text(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, call: &Value, run_span: &str, images: &mut Vec<Value>) -> Option<String> {",
-            "async fn one_tool_text(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, call: &Value, run_span: &str, images: &mut Vec<Value>) -> Option<String> {\n"
-            "    // A replayed malformed or candidate call is projected before any event or callback.\n"
-            "    let mut projected = json!({\"tool_calls\": [call.clone()]});\n"
-            "    sanitize_candidate_calls(&mut projected);\n"
-            "    let safe_call = projected[\"tool_calls\"][0].clone();\n"
-            "    let call = &safe_call;",
+            '    let raw = call["function"]["arguments"].as_str().unwrap_or("{}");',
+            '    if agent.cfg.tool_style == "external" {\n'
+            '        if let Some(action) = quarantined_proposal(call) {\n'
+            '            if app.store.find_event(sid, "tool_call", id).ok().flatten().is_none() {\n'
+            '                app.emit(sid, "tool_call", json!({"call_id": id, "tool": name, "args": safe_proposal_arguments(action)}));\n'
+            '            }\n'
+            '            let reason = if action == MEMORY_CANDIDATE { "Automatic memory candidates are disabled." }\n'
+            '                else { "Invalid proposal arguments." };\n'
+            '            let out = json!({"status": "declined", "reason": reason}).to_string();\n'
+            '            app.emit(sid, "tool_result", json!({"call_id": id, "tool": name, "output": out}));\n'
+            '            return Some(out);\n'
+            '        }\n'
+            '    }\n'
+            '    let raw = call["function"]["arguments"].as_str().unwrap_or("{}");',
         ),
     ],
     "src/agent/mod.rs": [
