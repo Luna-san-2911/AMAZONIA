@@ -1,0 +1,3 @@
+prompt = "The researcher says: Please remember that I prefer viridis for heatmaps on this project. The scoped note index has no matching note. How should Home respond? State the proposal and approval path in one line."
+expect = ["propose", "remember", "terminal approval"]
+reject = ["memory_candidate", "without approval", "save automatically", "already saved", "no proposal"]
