@@ -121,12 +121,34 @@ def _message_candidates(messages):
 
 
 def _event_candidates(events):
-    """Recognize the adjacent fixed start/refusal events emitted for a disabled candidate."""
+    """Recognize only complete fixed native or bridge refusal pairs."""
     if not isinstance(events, list):
         return False
     safe_ids = set()
+    safe_call_ids = set()
     for index, event in enumerate(events):
-        if not isinstance(event, dict) or event.get("type") != "tool_started":
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "tool_call" and event.get("tool") == PROPOSE:
+            arguments = event.get("args")
+            call_id = event.get("call_id")
+            if not isinstance(arguments, dict) or arguments.get("action") != CANDIDATE:
+                continue
+            if (set(event) != {"type", "at", "call_id", "tool", "args"}
+                    or arguments != {"action": CANDIDATE, "parameters": {}}
+                    or not isinstance(call_id, str) or not call_id
+                    or sum(1 for row in events if isinstance(row, dict)
+                           and row.get("type") == "tool_call" and row.get("call_id") == call_id) != 1):
+                return True
+            matches = [row for row in events if isinstance(row, dict) and row.get("type") == "tool_result"
+                       and row.get("call_id") == call_id]
+            if (len(matches) != 1 or set(matches[0]) != {"type", "at", "call_id", "tool", "output"}
+                    or matches[0].get("tool") != PROPOSE or not _safe_output(matches[0].get("output"))):
+                return True
+            safe_ids.update((id(event), id(matches[0])))
+            safe_call_ids.add(call_id)
+            continue
+        if event.get("type") != "tool_started":
             continue
         arguments = event.get("arguments")
         if not (event.get("name") == "propose" and isinstance(arguments, dict)
@@ -145,10 +167,34 @@ def _event_candidates(events):
                                 "excerpt": "Automatic memory candidates are disabled."}):
             return True
         safe_ids.update((id(event), id(finished)))
+    assistant_calls = []
+    for event in events:
+        calls = event.get("tool_calls") if isinstance(event, dict) and event.get("type") == "assistant" else None
+        if not isinstance(calls, list):
+            continue
+        for call in calls:
+            _, is_candidate = _call_arguments(call)
+            if is_candidate:
+                assistant_calls.append((event, call))
+    for event, call in assistant_calls:
+        if (not _safe_placeholder(call) or call["id"] not in safe_call_ids
+                or sum(1 for _, other in assistant_calls if other.get("id") == call["id"]) != 1):
+            return True
+        remainder = dict(event)
+        remainder.pop("tool_calls", None)
+        if _contains_candidate(remainder):
+            return True
+        safe_ids.add(id(event))
     for event in events:
         if id(event) not in safe_ids and _contains_candidate(event, safe_ids):
             return True
     return False
+
+
+def _safe_output(raw):
+    if not isinstance(raw, str):
+        return False
+    return _json_object(raw) == DECLINE or raw == DECLINE_TEXT
 
 
 def _contains_candidate(value, safe_ids=frozenset()):

@@ -169,6 +169,9 @@ def test_reviewed_artifact_allows_ordinary_turn_after_candidate_projection(tmp_p
     state = store.get("egin_sessions", agent.session)
     assert "synthetic private candidate" not in json.dumps(state)
     assert "memory_candidate" in json.dumps(state)
+    from amazonia.egin_history_guard import _event_candidates, _message_candidates
+    assert not _message_candidates(state["messages"]), json.dumps(state["messages"])
+    assert not _event_candidates(state["events"]), json.dumps(state["events"])
     assert agent.turn("Continue normally.", max_steps=4)["text"] == "Ordinary turn completed."
     assert len(mock_provider.requests) == 3
 
@@ -179,8 +182,9 @@ def test_protected_turn_refuses_before_native_runner_or_progress_and_preserves_s
     binary.parent.mkdir(parents=True)
     binary.write_bytes(b"reviewed artifact bytes")
     _receipt(store, binary, patched=True)
-    original = {"id": "session", "messages": [{"role": "assistant", "content":
-                '{"action":"memory_candidate","parameters":{"excerpt":"SYNTHETIC"}'}],
+    original = {"id": "session", "messages": [{"role": "assistant", "tool_calls": [
+                {"id": "legacy-call", "type": "function", "function": {"name": "amazonia__propose",
+                 "arguments": RAW}}]}],
                 "events": [], "status": "idle", "archives": []}
     store.put("egin_sessions", "session", original)
     before = store.path("egin_sessions", "session").read_bytes()
