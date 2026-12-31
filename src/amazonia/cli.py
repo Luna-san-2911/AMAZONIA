@@ -20,7 +20,7 @@ def parse():
                      "sandbox-check": "Probe the operator-installed test sandbox"}
         p = sub.add_parser(name, help=help_text[name])
         p.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "obsidian", "github", "entire", "status", "sandbox"), default=None)
+    sub.choices["setup"].add_argument("component", nargs="?", choices=("model", "notes", "github", "entire", "status", "sandbox"), default=None)
     ssh = sub.add_parser("ssh", help="Configure key-based SSH and install an HPC Remote")
     ssh.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     ssh_options = ssh.add_mutually_exclusive_group()
@@ -28,8 +28,6 @@ def parse():
     ssh_options.add_argument("--python", metavar="PATH", help="Use an absolute remote bootstrap Python path")
     install = sub.add_parser("install", help="Install independent Home components")
     install.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
-    install.add_argument("--with-evolution", action="store_true",
-                         help="Install or upgrade the optional isolated ShinkaEvolve environment")
     egin = sub.add_parser("install-egin", help="Install the pinned Egin binary; on HPC use a compute allocation")
     egin.add_argument("--state", type=Path, default=Path.home() / ".amazonia")
     egin.add_argument("--reinstall", action="store_true",
@@ -270,7 +268,7 @@ def _run_projects(args):
         return int(any("refresh_error" in row for row in rows))
     if args.command == "install":
         from .installation import install
-        return install(args.state, with_evolution=args.with_evolution)
+        return install(args.state)
     if args.command == "install-egin":
         from .remote_egin import cli_install
         return cli_install(args)
@@ -297,15 +295,15 @@ def _run_session(args):
                     raise Blocked(DOCKER_HINT)
                 print("Offline test sandbox prepared")
                 return 0
-            from .account_setup import all_accounts, obsidian, github, entire, summary
+            from .account_setup import all_accounts, notes_folder, github, entire, summary
             if args.component == "model":
                 result = setup(args.state)
                 if result:
                     return result
                 from .onboarding import verify_runtime
                 return verify_runtime(args.state, probe_provider=True)
-            if args.component == "obsidian":
-                return 0 if obsidian(args.state) in {"local-only", "connected: sync not enabled"} else 1
+            if args.component == "notes":
+                return 0 if notes_folder(args.state) == "ready" else 1
             if args.component == "github":
                 return 0 if github(args.state) == "connected" else 1
             if args.component == "entire":

@@ -151,6 +151,7 @@ jobs:
           python scripts/bootstrap.py --dry-run
           .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_egin_install.py tests/test_egin_runtime.py tests/test_bootstrap_runtime.py tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py tests/test_setup_hardening.py tests/test_project_memory.py tests/test_learning.py tests/test_learning_assets.py tests/test_autonomous_projects.py tests/test_entire_agent.py
           .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_ssh_onboarding.py tests/test_home_deployment.py tests/test_bootstrap.py tests/test_chat.py
+          .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/r42
       - name: Select stable Rust toolchain
         id: rust
         shell: bash
@@ -184,4 +185,4 @@ jobs:
           AMAZONIA_R24_GATE: mock
         run: .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_release_upgrade.py
       - name: Verify optional managed Windows clients
-        run: .\.amazonia-home\Scripts\python.exe -c "import os; from pathlib import Path; from amazonia.managed_clients import install_client, client_command; state=Path(os.environ['RUNNER_TEMP'])/'amazonia-home'; [(install_client(state, name), print(name, client_command(state, name))) for name in ('gh', 'entire', 'ob')]"
+        run: .\.amazonia-home\Scripts\python.exe -c "import os; from pathlib import Path; from amazonia.managed_clients import install_client, client_command; state=Path(os.environ['RUNNER_TEMP'])/'amazonia-home'; [(install_client(state, name), print(name, client_command(state, name))) for name in ('gh', 'entire')]"

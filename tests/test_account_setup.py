@@ -34,11 +34,11 @@ def test_existing_model_skips_reconfiguration_and_runs_remaining_steps(
     monkeypatch.setattr("amazonia.onboarding.setup",
                         lambda state: pytest.fail("existing model should be preserved"))
     calls = []
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name, lambda state, interactive, n=name:
                             calls.append(n) or "skipped")
     assert account_setup.all_accounts(tmp_path) == 0
-    assert calls == ["obsidian", "github", "entire"]
+    assert calls == ["notes_folder", "github", "entire"]
     # The autonomy grant reads its typed word directly; end of input declines it.
     assert [prompt.split(" (")[0] for prompt in prompts] == [
         "Change the AI provider/model?", "Prepare the offline Docker test sandbox now",
@@ -52,11 +52,11 @@ def test_first_run_configures_model_then_accounts(tmp_path, monkeypatch, termina
         write_json(config_path(state), {"model": "ollama-local:llama3.2"})
     monkeypatch.setattr("amazonia.onboarding.setup", configure)
     monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name, lambda state, interactive, n=name:
                             calls.append(n) or "skipped")
     assert account_setup.all_accounts(tmp_path) == 0
-    assert calls == ["model", "obsidian", "github", "entire"]
+    assert calls == ["model", "notes_folder", "github", "entire"]
 
 
 def test_no_gh_does_not_block_remaining_setup(tmp_path, monkeypatch, terminal):
@@ -92,28 +92,14 @@ def test_github_does_not_invoke_login_without_opt_in(tmp_path, monkeypatch, term
     assert commands == [["/bin/gh", "auth", "status"]]
 
 
-def test_obsidian_local_mode_without_account(tmp_path, monkeypatch, terminal):
+def test_notes_folder_is_local_and_needs_no_account(tmp_path, monkeypatch, terminal):
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
-    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: False)
+    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: False)
     monkeypatch.setattr(account_setup, "_available",
-                        lambda name: pytest.fail("local notes do not need ob"))
-    assert account_setup.obsidian(tmp_path) == "local-only"
-
-
-def test_obsidian_login_does_not_enable_sync(tmp_path, monkeypatch, terminal):
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
-    choices = iter([False, True])
-    monkeypatch.setattr(account_setup, "_yes", lambda *args, **kw: next(choices))
-    monkeypatch.setattr(account_setup, "_available", lambda name: "/usr/bin/ob")
-    calls = []
-    monkeypatch.setattr(account_setup, "_run",
-                        lambda argv, **kw: calls.append(argv) or True)
-    assert account_setup.obsidian(tmp_path) == "connected: sync not enabled"
-    assert calls == [["/usr/bin/ob", "login"], ["/usr/bin/ob", "sync-list-remote"]]
+                        lambda name: pytest.fail("notes do not need an account CLI"))
+    assert account_setup.notes_folder(tmp_path) == "ready"
 
 
 def test_entire_only_logs_in_if_explicitly_approved(tmp_path, monkeypatch, terminal):
@@ -182,25 +168,6 @@ def test_missing_cli_never_installs_without_explicit_consent(tmp_path, monkeypat
     assert account_setup.entire(tmp_path).startswith("pending")
 
 
-def test_obsidian_installs_managed_client_and_does_not_start_sync(
-        tmp_path, monkeypatch, terminal):
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
-    monkeypatch.setattr(account_setup, "_available", lambda name: None)
-    monkeypatch.setattr(account_setup, "client_command", lambda state, name: None)
-    decisions = iter([False, True, True])
-    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: next(decisions))
-    monkeypatch.setattr(account_setup, "install_client",
-                        lambda state, name: ["/node", "/managed/ob.js"])
-    commands = []
-    monkeypatch.setattr(account_setup, "_run",
-                        lambda argv, **kw: commands.append(argv) or True)
-    assert account_setup.obsidian(tmp_path) == "connected: sync not enabled"
-    assert commands == [["/node", "/managed/ob.js", "login"],
-                        ["/node", "/managed/ob.js", "sync-list-remote"]]
-
-
 def test_entire_installed_only_with_consent_and_login_does_not_enable_capture(
         tmp_path, monkeypatch, terminal):
     monkeypatch.setattr(account_setup, "_available", lambda name: None)
@@ -216,51 +183,36 @@ def test_entire_installed_only_with_consent_and_login_does_not_enable_capture(
 
 
 
-def test_obsidian_shows_existing_path_before_asking_and_preserves_it(
-        tmp_path, monkeypatch, terminal, capsys):
+def test_notes_folder_shows_and_preserves_existing_path(tmp_path, monkeypatch, terminal, capsys):
     from amazonia.installation import vault_path
-    existing = tmp_path / "AMAZONIA" / "y"
+    existing = tmp_path / "AMAZONIA" / "notes"
     existing.mkdir(parents=True)
     (existing / "original.md").write_text("Keep scientific notes")
     Store(tmp_path / "state").put("runtime", "vault", {"path": str(existing)})
-    asks = []
-    monkeypatch.setattr(account_setup, "_yes",
-                        lambda question, **kw: asks.append(question) or False)
-    assert account_setup.obsidian(tmp_path / "state") == "local-only"
+    monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
+    assert account_setup.notes_folder(tmp_path / "state") == "ready"
     output = capsys.readouterr().out
-    assert "Current Obsidian vault directory: " + str(existing) in output
-    assert asks == ["Change this vault directory?", "Connect an Obsidian account for optional Sync?"]
+    assert "Current notes folder: " + str(existing) in output
     assert vault_path(tmp_path / "state") == existing
     assert (existing / "original.md").read_text() == "Keep scientific notes"
 
 
-def test_obsidian_yes_allows_new_path_without_moving_existing_vault(
-        tmp_path, monkeypatch, terminal, capsys):
-    from amazonia.installation import vault_path
-    state = tmp_path / "state"
-    old = tmp_path / "AMAZONIA" / "y"
-    new = tmp_path / "AMAZONIA_Vault"
-    old.mkdir(parents=True)
-    (old / "keep.md").write_text("Prior data")
-    Store(state).put("runtime", "vault", {"path": str(old)})
-    decisions = iter([True, False])
-    monkeypatch.setattr(account_setup, "_yes", lambda *a, **kw: next(decisions))
-    answers = iter([str(new), "yes"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    assert account_setup.obsidian(state) == "local-only"
-    assert vault_path(state) == new
-    assert new.is_dir()
-    assert (old / "keep.md").read_text() == "Prior data"
-    text = capsys.readouterr().out
-    assert "Current Obsidian vault directory: " + str(old) in text
-    assert "Previous vault was not deleted or moved" in text
+def test_notes_setup_command_works_and_removed_names_are_refused(monkeypatch, tmp_path):
+    from amazonia import cli
+    monkeypatch.setattr(sys, "argv", ["amazonia", "setup", "notes", "--state", str(tmp_path)])
+    assert cli.parse().component == "notes"
+    for args in (("setup", "obsidian"), ("install", "--with-evolution")):
+        monkeypatch.setattr(sys, "argv", ["amazonia", *args])
+        with pytest.raises(SystemExit) as exc:
+            cli.parse()
+        assert exc.value.code == 2
 
 
 def test_guided_setup_runs_runtime_verification_as_final_step(
         tmp_path, monkeypatch, terminal, capsys):
     write_json(config_path(tmp_path), {"model": "ollama-local:example"})
     monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name, lambda *a, **kw: "skipped")
     calls = []
     monkeypatch.setattr("amazonia.onboarding.verify_runtime",
@@ -278,7 +230,7 @@ def test_guided_setup_reports_failed_runtime_without_removing_saved_state(
         tmp_path, monkeypatch, terminal, capsys):
     write_json(config_path(tmp_path), {"model": "ollama-local:example"})
     monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name, lambda *a, **kw: "skipped")
     monkeypatch.setattr("amazonia.onboarding.verify_runtime",
                         lambda *a, **kw: 1)

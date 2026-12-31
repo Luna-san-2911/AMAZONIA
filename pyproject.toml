@@ -19,7 +19,6 @@ agents = [
 ]
 test = ["pytest>=8,<10", "cryptography>=43,<47", "rich>=14.1,<16"]
 artifacts = ["pillow>=12,<14", "pypdfium2>=4.30,<6"]
-evolution = ["shinka-evolve==0.0.8", "cryptography>=43,<47"]
 
 [project.scripts]
 amazonia = "amazonia.cli:main"
