@@ -219,7 +219,8 @@ class EginSession:
             state = self.store.get("egin_sessions", self.session)
             if protected_transport:
                 from .egin_history_guard import refuse_legacy_candidate_history
-                refuse_legacy_candidate_history(self.store, self.session, state or {})
+                refuse_legacy_candidate_history(self.store, self.session, state or {},
+                                                 destination_project=getattr(self, "context_project", ""))
             # The context ceiling and output cap are pinned per checkpoint; see route_context.
             settings, pins = session_settings(self.store, self.selection, state, settings)
             window = limits(self.store, self.selection, settings, caps.specs)

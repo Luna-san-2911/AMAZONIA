@@ -1,15 +1,27 @@
 """Artifact provenance and content-free legacy replay refusal."""
 from __future__ import annotations
 
-import base64
 import json
+from pathlib import Path
 
 import pytest
 
 from amazonia import egin_runtime
-from amazonia.egin_history_guard import REFUSAL, refuse_legacy_candidate_history
+from amazonia.actions import Actions
+from amazonia.context_window import _scope_key
+from amazonia.core_tools import create_tools
+from amazonia.egin_bridge import MEMORY_CANDIDATE_DECLINE
+from amazonia.egin_history_guard import DECLINE_TEXT, REFUSAL, refuse_legacy_candidate_history
 from amazonia.egin_install import transport_patchset
+from amazonia.home import Home
+from amazonia.session_archive import archive, restore
+from amazonia.session_registry import open_interactive
 from amazonia.storage import Blocked, Store, checksum
+from conftest import mock_provider
+
+MODEL = "ollama-local:r42-fixture"
+STAGED = Path("/staged/target/release/egin")
+RAW = '{"action":"memory_candidate","parameters":{"text":"synthetic private candidate"}}'
 
 
 def _receipt(store, binary, *, patched):
@@ -58,29 +70,107 @@ def test_legacy_candidate_variants_refuse_without_rewriting(tmp_path, messages, 
     assert json.dumps(state, sort_keys=True) == before
 
 
-def test_ordinary_pair_is_allowed_and_retained_archives_are_scanned(tmp_path):
+def test_exact_projected_pair_and_user_prose_are_allowed(tmp_path):
     store = Store(tmp_path / "state")
-    ordinary = {"messages": [
-        {"role": "assistant", "tool_calls": [{"id": "ordinary", "type": "function",
-         "function": {"name": "amazonia__propose", "arguments":
-                      '{"action":"register_project","parameters":{"name":"x"}}'}}]},
-        {"role": "tool", "tool_call_id": "ordinary", "content": "Approved for review."}],
-        "events": [], "archives": []}
-    refuse_legacy_candidate_history(store, "session", ordinary)
+    state = {"messages": [
+        {"role": "user", "content": "I wrote memory_candidate in this sentence."},
+        {"role": "assistant", "content": "I will leave that sentence as written.", "tool_calls": [
+            {"id": "safe-call", "type": "function", "function": {
+                "name": "amazonia__propose", "arguments":
+                '{"action":"memory_candidate","parameters":{}}'}}]},
+        {"role": "tool", "tool_call_id": "safe-call", "content": DECLINE_TEXT}],
+        "events": [
+            {"type": "tool_started", "name": "propose", "arguments": {"action": "memory_candidate"}},
+            {"type": "tool_finished", "name": "propose", "ok": False,
+             "error_code": "MEMORY_CANDIDATE_DISABLED",
+             "excerpt": MEMORY_CANDIDATE_DECLINE["reason"]}], "archives": []}
+    refuse_legacy_candidate_history(store, "session", state)
 
-    payload = {"messages": [{"role": "assistant", "content": "memory_candidate"}]}
-    archived = {"session": "session", "records": {"egin_sessions": {
-        "raw": base64.b64encode(json.dumps(payload).encode()).decode()}}}
-    store.put("archived_sessions", "archive-1", archived)
-    with pytest.raises(Blocked, match="Saved Egin history"):
-        refuse_legacy_candidate_history(store, "session", ordinary)
 
-    store.put("context_scopes", "opaque-scope-key", {
-        "messages": [], "archives": ["opaque-context-archive"]})
-    store.put("context_archives", "opaque-context-archive", {
-        "messages": [{"role": "tool", "content": "memory_candidate"}]})
-    with pytest.raises(Blocked, match="Saved Egin history"):
-        refuse_legacy_candidate_history(store, "session", ordinary)
+def test_unrelated_chat_scopes_do_not_block_but_destination_scope_does(tmp_path):
+    store = Store(tmp_path / "state")
+    state = {"id": "session", "binding": "binding", "context_project": "active",
+             "messages": [], "events": [], "archives": []}
+    unrelated = {"messages": [{"role": "tool", "content": "memory_candidate"}],
+                 "archives": ["not-reachable"]}
+    store.put("context_scopes", "other-chat-scope", unrelated)
+    store.put("context_archives", "not-reachable", {"messages": [{"action": "memory_candidate"}]})
+    store.put("archived_sessions", "other-chat-archive", {"session": "other-chat",
+              "records": {"interactive_sessions": {"raw": "unrelated"}}})
+    refuse_legacy_candidate_history(store, "session", state, destination_project="next")
+
+    row = {"session": "session", "project": "next", "messages": [
+        {"role": "assistant", "tool_calls": [{"id": "raw", "type": "function", "function":
+         {"name": "amazonia__propose", "arguments": RAW}}]}]}
+    from amazonia.storage import digest
+    key = digest(row)
+    scoped = {"messages": [], "archives": [key]}
+    store.put("context_scopes", _scope_key("session", state, "next"), scoped)
+    store.put("context_archives", key, row)
+    before = {path.relative_to(store.root): path.read_bytes() for path in store.root.rglob("*.json")}
+    with pytest.raises(Blocked) as error:
+        refuse_legacy_candidate_history(store, "session", state, destination_project="next")
+    assert str(error.value) == REFUSAL
+    assert {path.relative_to(store.root): path.read_bytes() for path in store.root.rglob("*.json")} == before
+
+
+def test_read_context_history_refuses_before_disclosing_raw_candidate(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    store = home.store
+    with open_interactive(store, "named", MODEL) as checkpoint:
+        row = {"session": checkpoint, "project": "", "messages": [{"role": "assistant",
+               "tool_calls": [{"id": "raw", "type": "function", "function": {
+                   "name": "amazonia__propose", "arguments": RAW}}]}]}
+        from amazonia.storage import digest
+        key = digest(row)
+        store.put("context_archives", key, row)
+        store.put("egin_sessions", checkpoint, {"id": checkpoint, "binding": "binding",
+                    "context_project": "", "archives": [key], "messages": [], "events": []})
+        read_context = next(fn for fn in create_tools(home, Actions(home), "named")
+                            if fn.__name__ == "read_context")
+        with pytest.raises(Blocked) as error:
+            read_context("notes", "", "history:" + key)
+        assert str(error.value) == REFUSAL
+        assert store.get("context_archives", key) == row
+
+
+def test_restore_refuses_before_reattaching_dirty_checkpoint(tmp_path):
+    home = Home(tmp_path / "state", tmp_path / "vault")
+    store = home.store
+    with open_interactive(store, "named", MODEL) as checkpoint:
+        store.put("egin_sessions", checkpoint, {"id": checkpoint, "binding": "binding",
+                    "context_project": "", "archives": [], "messages": [{"role": "assistant",
+                    "tool_calls": [{"id": "raw", "type": "function", "function": {
+                        "name": "amazonia__propose", "arguments": RAW}}]}], "events": [], "status": "idle"})
+    entry, = archive(store, "named", force=True, yes=True)["archived"]
+    before = {path.relative_to(store.root): path.read_bytes() for path in store.root.rglob("*.json")}
+    with pytest.raises(Blocked) as error:
+        restore(store, entry["archive_id"], yes=True)
+    assert str(error.value) == REFUSAL
+    assert {path.relative_to(store.root): path.read_bytes() for path in store.root.rglob("*.json")} == before
+
+
+@pytest.mark.skipif(not STAGED.is_file(), reason="reviewed staged Egin artifact is not mounted")
+def test_reviewed_artifact_allows_ordinary_turn_after_candidate_projection(tmp_path, monkeypatch, mock_provider):
+    store = Store(tmp_path / "state")
+    receipt = _receipt(store, STAGED, patched=True)
+    assert egin_runtime.verified_transport_binary(store) == (STAGED.resolve(), receipt["sha256"])
+    settings, credentials = egin_runtime.model_settings(MODEL)
+    settings["base_url"] = mock_provider.url + "/v1"
+    monkeypatch.setattr(egin_runtime, "model_settings", lambda _: (settings, credentials))
+
+    def propose(action: str, parameters: dict) -> dict:
+        """Fixture capability."""
+        pytest.fail("Candidate reached the bridge")
+
+    agent = egin_runtime.EginSession(store, "fixture", MODEL, "", [propose], local_session=True)
+    mock_provider.replies.extend([[('amazonia__propose', RAW)], "Candidate declined.", "Ordinary turn completed."])
+    assert agent.turn("Please remember this.", max_steps=4)["text"] == "Candidate declined."
+    state = store.get("egin_sessions", agent.session)
+    assert "synthetic private candidate" not in json.dumps(state)
+    assert "memory_candidate" in json.dumps(state)
+    assert agent.turn("Continue normally.", max_steps=4)["text"] == "Ordinary turn completed."
+    assert len(mock_provider.requests) == 3
 
 
 def test_protected_turn_refuses_before_native_runner_or_progress_and_preserves_state(tmp_path, monkeypatch):

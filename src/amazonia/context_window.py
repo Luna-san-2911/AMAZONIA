@@ -191,6 +191,9 @@ def recall(store, session, project, selector):
     state = store.get("egin_sessions", session, {})
     if project != state.get("context_project", ""):
         raise Blocked("Choose the current conversation project")
+    if selector:
+        from .egin_history_guard import refuse_legacy_candidate_history
+        refuse_legacy_candidate_history(store, session, state, destination_project=project)
     keys = state.get("archives", [])
     if not selector:
         return {"archives": keys, "usage": state.get("context_usage")}

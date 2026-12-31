@@ -1,7 +1,6 @@
-"""Content-free refusal for legacy candidate-bearing native replay state."""
+"""Content-free refusal for unsafe candidate-bearing replay state."""
 from __future__ import annotations
 
-import base64
 import json
 
 from .storage import Blocked
@@ -9,6 +8,9 @@ from .storage import Blocked
 REFUSAL = "Saved Egin history is not safe for this transport; preserve it and start a fresh session."
 PROPOSE = "amazonia__propose"
 CANDIDATE = "memory_candidate"
+DECLINE = {"status": "declined", "reason": "Automatic memory candidates are disabled."}
+DECLINE_TEXT = json.dumps(DECLINE, separators=(",", ":"), ensure_ascii=False)
+DECLINE_ERROR = "MEMORY_CANDIDATE_DISABLED"
 
 
 class _DuplicateKey(ValueError):
@@ -24,77 +26,208 @@ def _unique_object(pairs):
     return result
 
 
-def _call_is_candidate(call):
+def _json_object(raw):
+    if not isinstance(raw, str):
+        return None
+    try:
+        value = json.loads(raw, object_pairs_hook=_unique_object)
+    except (ValueError, TypeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _call_envelope(call):
     if not isinstance(call, dict):
-        return False
+        return None
     function = call.get("function")
     envelope = function if isinstance(function, dict) else call
-    name = envelope.get("name")
-    if name != PROPOSE:
-        return False
+    return envelope if envelope.get("name") == PROPOSE else None
+
+
+def _call_arguments(call):
+    envelope = _call_envelope(call)
+    if envelope is None:
+        return None, False
     raw = envelope.get("arguments")
-    if isinstance(raw, str):
-        try:
-            args = json.loads(raw, object_pairs_hook=_unique_object)
-        except (ValueError, TypeError):
-            return True
-    else:
-        args = envelope.get("input")
-    if not isinstance(args, dict):
-        return True
-    action, parameters = args.get("action"), args.get("parameters")
-    return action == CANDIDATE or not isinstance(action, str) or not isinstance(parameters, dict)
+    if not isinstance(raw, str):
+        return None, True
+    args = _json_object(raw)
+    if args is None:
+        return None, True
+    action = args.get("action")
+    if action == CANDIDATE or not isinstance(action, str) or not isinstance(args.get("parameters"), dict):
+        return args, True
+    return args, False
 
 
-def _contains_candidate(value):
-    if isinstance(value, str):
-        return CANDIDATE in value
-    if isinstance(value, list):
-        return any(_contains_candidate(item) for item in value)
-    if isinstance(value, dict):
-        if value.get("unsafe_archive_record") is True:
+def _safe_placeholder(call):
+    """Whether a call is the exact empty projection emitted by the reviewed bridge."""
+    if (not isinstance(call, dict) or call.get("type") != "function"
+            or not isinstance(call.get("id"), str) or not call["id"]
+            or set(call) != {"id", "type", "function"}):
+        return False
+    function = call.get("function")
+    if not isinstance(function, dict) or set(function) != {"name", "arguments"}:
+        return False
+    args = _json_object(function.get("arguments"))
+    return function.get("name") == PROPOSE and args == {"action": CANDIDATE, "parameters": {}}
+
+
+def _safe_result(message):
+    if not isinstance(message, dict) or message.get("role") != "tool":
+        return False
+    content = message.get("content")
+    if not isinstance(content, str):
+        return False
+    value = _json_object(content)
+    return value == DECLINE or content == DECLINE_TEXT
+
+
+def _message_candidates(messages):
+    """Recognize only complete, exact placeholder/result pairs as safe replay history."""
+    if not isinstance(messages, list):
+        return False
+    safe_ids = set()
+    call_ids = []
+    candidates = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        calls = message.get("tool_calls")
+        if not isinstance(calls, list):
+            continue
+        for call in calls:
+            if isinstance(call, dict) and isinstance(call.get("id"), str):
+                call_ids.append(call["id"])
+            _, is_candidate = _call_arguments(call)
+            if is_candidate:
+                candidates.append((index, call))
+    for _, call in candidates:
+        if not _safe_placeholder(call):
             return True
-        if value.get("action") == CANDIDATE:
+        call_id = call["id"]
+        if call_ids.count(call_id) != 1:
             return True
-        if _call_is_candidate(value):
+        matching = [message for message in messages if isinstance(message, dict)
+                    and message.get("role") == "tool" and message.get("tool_call_id") == call_id]
+        if len(matching) != 1 or not _safe_result(matching[0]):
             return True
-        return any(_contains_candidate(key) or _contains_candidate(item)
-                   for key, item in value.items())
+        safe_ids.add(id(call))
+        safe_ids.add(id(matching[0]))
+    for message in messages:
+        if id(message) not in safe_ids and _contains_candidate(message, safe_ids):
+            return True
     return False
 
 
-def _archive_payloads(store, state, session):
-    # Scope keys bind the checkpoint and project but omit a reverse session index.
-    # Inspect every retained scope rather than guessing which opaque key is relevant.
-    scopes = store.items("context_scopes")
-    yield from scopes
-    for scoped_state in [state, *scopes]:
-        for key in scoped_state.get("archives", []) if isinstance(scoped_state, dict) else []:
-            if isinstance(key, str):
-                row = store.get("context_archives", key)
-                yield row if isinstance(row, dict) else {"unsafe_archive_record": True}
-    for entry in store.items("archived_sessions"):
-        if not isinstance(entry, dict) or entry.get("session") != session:
+def _event_candidates(events):
+    """Recognize the adjacent fixed start/refusal events emitted for a disabled candidate."""
+    if not isinstance(events, list):
+        return False
+    safe_ids = set()
+    for index, event in enumerate(events):
+        if not isinstance(event, dict) or event.get("type") != "tool_started":
             continue
-        records = entry.get("records")
-        if not isinstance(records, dict):
+        arguments = event.get("arguments")
+        if not (event.get("name") == "propose" and isinstance(arguments, dict)
+                and arguments.get("action") == CANDIDATE):
+            continue
+        expected_args = {"action": CANDIDATE}
+        if set(event) != {"type", "name", "arguments"} or arguments != expected_args:
+            return True
+        if index + 1 >= len(events):
+            return True
+        finished = events[index + 1]
+        if (not isinstance(finished, dict) or set(finished) !=
+                {"type", "name", "ok", "error_code", "excerpt"}
+                or finished != {"type": "tool_finished", "name": "propose", "ok": False,
+                                "error_code": DECLINE_ERROR,
+                                "excerpt": "Automatic memory candidates are disabled."}):
+            return True
+        safe_ids.update((id(event), id(finished)))
+    for event in events:
+        if id(event) not in safe_ids and _contains_candidate(event, safe_ids):
+            return True
+    return False
+
+
+def _contains_candidate(value, safe_ids=frozenset()):
+    if id(value) in safe_ids:
+        return False
+    if isinstance(value, list):
+        return any(_contains_candidate(item, safe_ids) for item in value)
+    if not isinstance(value, dict):
+        return False
+    if value.get("unsafe_archive_record") is True or value.get("unreadable_archive_record") is True:
+        return True
+    if value.get("action") == CANDIDATE:
+        return True
+    if _call_arguments(value)[1]:
+        return True
+    for key, item in value.items():
+        if key == "messages" and isinstance(item, list):
+            if _message_candidates(item):
+                return True
+        elif key == "events" and isinstance(item, list):
+            if _event_candidates(item):
+                return True
+        elif _contains_candidate(key, safe_ids) or _contains_candidate(item, safe_ids):
+            return True
+    return False
+
+
+def _scope_states(store, session, state, destination_project):
+    yield state, state.get("context_project", "") if isinstance(state, dict) else ""
+    if not isinstance(state, dict) or not isinstance(state.get("id"), str) or not isinstance(state.get("binding"), str):
+        return
+    projects = {state.get("context_project", ""), destination_project or ""}
+    from .context_window import _scope_key
+    for project in projects:
+        if project == state.get("context_project", ""):
+            continue
+        key = _scope_key(session, state, project)
+        scoped = store.get("context_scopes", key)
+        if scoped is not None:
+            if not isinstance(scoped, dict):
+                yield {"unsafe_archive_record": True}, project
+            else:
+                yield scoped, project
+
+
+def _archive_payloads(store, session, state, destination_project):
+    for scoped_state, project in _scope_states(store, session, state, destination_project):
+        if not isinstance(scoped_state, dict):
             yield {"unsafe_archive_record": True}
             continue
-        for record in records.values():
-            if not isinstance(record, dict) or not isinstance(record.get("raw"), str):
+        keys = scoped_state.get("archives", [])
+        if not isinstance(keys, list):
+            yield {"unsafe_archive_record": True}
+            continue
+        for key in keys:
+            if not isinstance(key, str):
                 yield {"unsafe_archive_record": True}
                 continue
-            try:
-                yield json.loads(base64.b64decode(record["raw"], validate=True))
-            except (ValueError, TypeError):
-                # An unreadable retained archive cannot establish a safe replay.
-                yield {"unreadable_archive_record": True}
+            row = store.get("context_archives", key)
+            if (not isinstance(row, dict) or row.get("session") != session
+                    or row.get("project") != project
+                    or not _archive_digest(row, key)):
+                yield {"unsafe_archive_record": True}
+            else:
+                yield row
 
 
-def refuse_legacy_candidate_history(store, session, state) -> None:
-    """Refuse before native input/progress/provider work; never rewrite source records."""
+def _archive_digest(row, key):
+    from .storage import digest
+    try:
+        return digest(row) == key
+    except (TypeError, ValueError):
+        return False
+
+
+def refuse_legacy_candidate_history(store, session, state, *, destination_project="") -> None:
+    """Refuse before replay, recall or restore; never rewrite source records."""
     if _contains_candidate(state):
         raise Blocked(REFUSAL)
-    for payload in _archive_payloads(store, state, session):
+    for payload in _archive_payloads(store, session, state, destination_project):
         if _contains_candidate(payload):
             raise Blocked(REFUSAL)
