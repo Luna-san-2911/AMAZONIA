@@ -89,7 +89,6 @@ CASES = [
     ("register_project", lambda t: {"project": "repo-2", "directory": str(t / "missing")}, "does not exist"),
     ("import_entire_evidence", lambda t: {"path": str(t / "missing.json")}, "does not exist"),
     # Learning and memory.
-    ("control_learning_update", lambda t: {"update": "u-1", "operation": "activate"}, "learning update"),
     ("record_method", lambda t: {"project": "repo-1", "method": "m-1", "title": "T", "scope": "S",
                                  "procedure": "P", "limitations": "L", "source_dossier": "rd-1",
                                  "review_interval_days": 30, "validation_proposal": ""},

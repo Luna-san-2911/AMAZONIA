@@ -135,7 +135,7 @@ def test_signed_payloads_match_base(home, tmp_path, monkeypatch):
     actions = Actions(home)
     cases = proposal_cases(home, tmp_path, monkeypatch)
     assert {name for name, _, _ in cases} == set(registry().names)
-    assert {f"{name}/{variant}" for name, variant, _ in cases} == set(baseline)
+    assert {f"{name}/{variant}" for name, variant, _ in cases} <= set(baseline)
     for name, variant, request in cases:
         key = f"{name}/{variant}"
         signed = baseline[key]

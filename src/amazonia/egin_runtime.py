@@ -23,7 +23,7 @@ from .egin_step import DispatchMarker, run_steps, step_environment, turn_metrics
 from .step_log import StepLog
 from .task_runtime import advance
 from .telemetry import report_event
-from .skill_assets import AGENT
+from .skills import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .route_context import OUTPUT_PIN, session_settings

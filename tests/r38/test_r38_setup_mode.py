@@ -25,7 +25,7 @@ from amazonia.home import Home
 from amazonia.hub import queue_steering
 from amazonia.onboarding import config_path
 from amazonia.session_registry import open_interactive
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, write_json
 
 LOCAL = "ollama-local:fixture"

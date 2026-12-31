@@ -17,7 +17,7 @@ from amazonia.context_window import limits, prepare_step
 from amazonia.egin_bridge import Capabilities
 from amazonia.egin_runtime import EGIN_REVISION, EginSession, model_settings
 from amazonia.process import Result
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, digest
 
 NEMOTRON = "nemotron-3-super-120b-a12b"

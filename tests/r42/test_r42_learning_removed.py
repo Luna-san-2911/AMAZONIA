@@ -1,0 +1,90 @@
+"""Removed learning capabilities are refused while legacy records remain inert."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from amazonia.action_registry import registry
+from amazonia.actions import Actions
+from amazonia.code import publish_worktree
+from amazonia.core_tools import create_tools
+from amazonia.home import Home
+from amazonia.proposal_expiry import require_known
+from amazonia.skills import skill
+from amazonia.storage import digest
+from amazonia.tool_errors import ToolError
+from r38.conftest import home, remote  # noqa: F401 - fixtures
+
+REMOVED = ("learn_instinct", "prepare_learning_update", "evaluate_learning_update",
+           "control_learning_update")
+SIGNED = Path(__file__).parents[1] / "r41" / "fixtures" / "signed_proposals.json"
+
+
+def test_removed_actions_refuse_signed_proposals_and_allow_rejection(home, monkeypatch):
+    actions = Actions(home)
+    rows = json.loads(SIGNED.read_text(encoding="utf-8"))
+    for name in REMOVED:
+        assert name not in registry().actions
+        body = next(row for row in rows.values() if row["action"] == name)
+        rec = {"id": "p-" + name, **body, "fingerprint": digest(body),
+               "status": "pending", "created_at": time.time()}
+        home.store.put("proposals", rec["id"], rec)
+        path = home.store.path("proposals", rec["id"])
+        before = path.read_bytes()
+        with pytest.raises(ToolError, match=name):
+            require_known(rec)
+        with pytest.raises(ToolError, match=name):
+            actions.execute(rec["id"], rec["session"], rec["fingerprint"])
+        assert path.read_bytes() == before
+        assert actions.reject(rec["id"], rec["session"]) == {"rejected": rec["id"]}
+
+
+def test_old_learning_rows_do_not_enter_chat_or_skill_text(home):
+    store = home.store
+    old = {
+        "instincts": {"old": {"id": "old", "project": "", "role": "core", "active": True,
+                               "trigger": "PRIVATE-LEGACY-TRIGGER", "action": "PRIVATE-LEGACY-ACTION"}},
+        "learning_updates": {"old": {"id": "old", "status": "candidate", "candidate": "PRIVATE-OVERLAY"}},
+        "learning_active_assets": {"old": {"update": "old"}},
+        "learning_evaluations": {"old": {"passed": True}},
+    }
+    before = {}
+    for category, rows in old.items():
+        before[category] = {}
+        for key, row in rows.items():
+            store.put(category, key, row)
+            before[category][key] = store.path(category, key).read_bytes()
+
+    class Agent:
+        session = "legacy-chat"
+
+    from amazonia.chat_engine import prepare_prompt
+    prompt, _, _ = prepare_prompt(home, Agent(), "legacy-chat", "hello")
+    assert "PRIVATE-LEGACY-ACTION" in prompt
+    assert "PRIVATE-OVERLAY" not in prompt
+    tools = {fn.__name__: fn for fn in create_tools(home, Actions(home), "legacy-chat")}
+    assert len(tools) == 8
+    assert tools["skill_library"]("read", "github-development") == skill("github-development")
+    assert all(b"PRIVATE" not in store.path(category, key).read_bytes()
+               for category, rows in before.items() for key in rows)
+
+
+def test_retired_learning_worktree_cannot_be_published(home, tmp_path):
+    home.store.put("worktrees", "old", {"id": "old", "project": "p",
+                    "learning_update": "legacy-update", "path": str(tmp_path / "missing")})
+    with pytest.raises(ToolError, match="feature that no longer exists"):
+        publish_worktree(home.store, "old", "title", "body", "digest")
+
+
+def test_learning_scopes_and_overlay_reads_are_absent(home):
+    tools = create_tools(home, Actions(home), "scope-check")
+    specs = __import__("amazonia.egin_bridge", fromlist=["Capabilities"]).Capabilities(tools).specs
+    read = next(tool for tool in specs if tool["name"] == "read_context")
+    library = next(tool for tool in specs if tool["name"] == "skill_library")
+    assert not {"learning", "instincts", "memory_domains"} & set(
+        read["inputSchema"]["properties"]["scope"]["enum"])
+    assert "role" not in read["inputSchema"]["properties"]
+    assert "asset" not in library["inputSchema"]["properties"]["scope"]["enum"]

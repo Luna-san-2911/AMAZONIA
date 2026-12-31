@@ -9,7 +9,7 @@ from amazonia.remote import Host, Remote, absolute_posix
 from amazonia.storage import Store, Blocked, digest, checksum
 from amazonia.code import register_project, prepare_worktree, preview_worktree
 from amazonia.scout import search_literature, search_repositories
-from amazonia.provenance import import_evidence, evidence_index
+from amazonia.provenance import import_evidence
 from amazonia.actions import Actions
 from amazonia.models import Resources
 
@@ -113,7 +113,7 @@ def test_provenance_requires_local_bounded_json(tmp_path):
     assert a["status"] == "imported_unverified"
     b = import_evidence(store, path, source="entire")
     assert b["status"] == "already_imported"
-    assert not evidence_index(store)[0]["verified"]
+    assert store.items("evidence")[0]["verified"] is False
     with pytest.raises(ValueError):
         import_evidence(store, path, source="unexpected")
 

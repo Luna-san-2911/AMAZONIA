@@ -28,8 +28,3 @@ def import_evidence(store: Store, path: Path, *, source: str):
                                    "data": data, "verified": False})
     return {"id": key, "source": source, "sha256": fingerprint,
             "status": "imported_unverified"}
-
-
-def evidence_index(store: Store):
-    return [{k: row[k] for k in ("id", "source", "sha256", "verified")}
-            for row in store.items("evidence")]

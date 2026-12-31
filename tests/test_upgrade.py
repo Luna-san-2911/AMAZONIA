@@ -127,10 +127,10 @@ raise SystemExit(main())
     assert len(mock_provider.requests) == 3
     assert {name: state.items(name) for name in categories} == preserved
     assert {p: p.read_bytes() for p in vault.rglob("*.md")} == notes
-    assert "Reuse reviewed fixture checksums." in run("-Ic", """
+    packaged = run("-Ic", """
 from pathlib import Path
 import sys
-from amazonia.skills import effective_asset
-from amazonia.storage import Store
-print(effective_asset(Store(Path(sys.argv[1])), "role", "code"))
+from amazonia.skills import packaged_asset
+print(packaged_asset("role", "code"))
 """, state.root)
+    assert "# GitHub development" in packaged and "Reuse reviewed fixture checksums." not in packaged

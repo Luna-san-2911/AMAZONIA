@@ -114,16 +114,14 @@ CONDITIONAL = [
       for field in ("host", "campaign")],
     *[("read_context", scope, "project") for scope in ("focus", "brief", "dossiers", "methods", "method",
                                                          "entire_trail", "entire_history", "notes",
-                                                         "learning", "instincts")],
+                                                         )],
     *[("read_context", scope, "query") for scope in ("brief", "dossiers", "method", "entire_history",
-                                                       "notes", "learning", "instincts")],
-    ("read_context", "learning", "role"), ("read_context", "instincts", "role"),
+                                                       "notes")],
     ("software_context", "inventory", "host"), ("software_context", "environments", "tool_requirements"),
     ("software_context", "environments", "python_candidates"), ("software_context", "recipe", "recipe"),
     ("software_context", "recipe", "host"),
     ("skill_library", "read", "name"), ("skill_library", "reference", "name"),
-    ("skill_library", "reference", "reference"), ("skill_library", "asset", "name"),
-    ("skill_library", "asset", "reference"),
+    ("skill_library", "reference", "reference"),
     ("action_history", "result", "proposal_id"),
 ]
 
@@ -133,15 +131,14 @@ BY_SCOPE = {
     "inspect_status": (' overview: none; activity: limit, key raw = full records;\n'
                        'host: host, key verification = SSH checks; input: host, key = input ID;\n'
                        'campaign, scientific_qc, autonomous_project: host, campaign = campaign or project ID.'),
-    "read_context": (' projects, autonomous_projects, active_project, preferences, memory_domains: none;\n'
+    "read_context": (' projects, autonomous_projects, active_project, preferences: none;\n'
                      'focus, methods, entire_trail: project; method: project, query = method ID;\n'
                      'brief, dossiers: project, query (optional); entire_history: project, query;\n'
-                     'notes: project (blank = shared), query; learning, instincts: optional project, role, query.'),
+                     'notes: project (blank = shared), query.'),
     "software_context": (' inventory: host (optional, blank = Home); environments: tool_requirements (1-10 objects:\n'
                          'name, packages, python_requires, tests), python_candidates (optional); recipe: recipe '
                          '(pinned\nobject), host (optional).'),
-    "skill_library": (' list: none; read: name; reference: name, reference = references/<file>.md;\n'
-                      'asset: reference = skill or role, name.'),
+    "skill_library": ' list: none; read: name; reference: name, reference = references/<file>.md.',
     "action_history": " recent: none; result: proposal_id from recent.",
 }
 
@@ -228,7 +225,7 @@ VALID = {
     "inspect_status": [{"scope": "overview"}, {"scope": "activity", "key": "raw", "limit": 5},
                        {"scope": "campaign", "host": "host-1", "campaign": "c-1"}],
     "read_context": [{"scope": "brief", "project": "p", "query": "plan"},
-                     {"scope": "learning", "role": "code"}],
+                     {"scope": "notes", "project": "p"}],
     "software_context": [{"scope": "environments", "tool_requirements": [{"name": "x"}],
                           "python_candidates": ["3.12"]}, {"scope": "recipe", "recipe": {}, "host": "h"}],
     "skill_library": [{"scope": "reference", "name": "n", "reference": "references/a.md"}],

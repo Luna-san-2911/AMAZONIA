@@ -24,7 +24,7 @@ from amazonia.egin_bridge import Capabilities
 from amazonia.model_profiles import short_turn_note
 from amazonia.process import Result
 from amazonia.providers import NAVIGATOR_URL, byok_selection
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, digest
 from amazonia.task_runtime import REPORTING_GUIDANCE, finish_turn, observe_tool, task_state
 from .native_state import verified_native_binary

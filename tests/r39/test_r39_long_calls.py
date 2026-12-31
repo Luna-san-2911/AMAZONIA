@@ -24,7 +24,7 @@ from amazonia import egin_bridge, egin_runtime
 from amazonia import project_worker as worker
 from amazonia.egin_bridge import Capabilities, bridge
 from amazonia.process import Result
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, checksum
 from r39.test_r39_continuation import repo, run  # noqa: F401 - fixtures
 

@@ -7,6 +7,7 @@ from .git_worktrees import git, prepare_worktree, register_project
 from .process import checked
 from .git_worktrees import work_lock
 from .storage import Blocked, Store, ident, digest
+from .tool_errors import ToolError
 
 
 def validate_preflight(tests):
@@ -99,6 +100,11 @@ def publish_worktree(store: Store, key: str, title: str, body: str,
     rec = store.get("worktrees", ident(key))
     if not rec:
         raise Blocked("Unknown worktree")
+    if rec.get("learning_update"):
+        raise ToolError("OPERATION_BLOCKED",
+                        "This worktree was made by a feature that no longer exists; "
+                        "copy what you need into a normal task.",
+                        retryable=False, action="publish_worktree", next="create a normal task")
     root = Path(rec["path"]).resolve(strict=True)
     with store.transaction("git-" + digest(rec["project"])[:24]), work_lock(store, "worktree-" + digest(key)[:24]):
         if git(root, "symbolic-ref", "--short", "HEAD") != rec["branch"]:
@@ -108,8 +114,6 @@ def publish_worktree(store: Store, key: str, title: str, body: str,
         current = git(root, "diff", "--cached", "--binary")
         if not current or digest(current) != expected_diff:
             raise Blocked("Staged diff changed or empty; re-review")
-        from .learning_assets import check_publishable
-        check_publishable(store, rec)
         origin = git(root, "remote", "get-url", "origin")
         if not re.fullmatch(r"(https://github\.com/|git@github\.com:)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", origin):
             raise Blocked("Expected a GitHub origin")
@@ -170,12 +174,6 @@ def preview_worktree(store: Store, key: str):
             result["verification_status"] = check_worktree_evidence(store, key, root)
         except Blocked:
             result["verification_status"] = "stale_or_unresolved"
-        if rec.get("learning_update"):
-            receipt = store.get("learning_evaluations", rec["learning_update"], {})
-            result["learning"] = {"update": rec["learning_update"],
-                                  "paired_evaluation_passed": receipt.get("passed", False),
-                                  "candidate_sha256": receipt.get("candidate_sha256", ""),
-                                  "case_digest": receipt.get("case_digest", "")}
         return result
 
 
