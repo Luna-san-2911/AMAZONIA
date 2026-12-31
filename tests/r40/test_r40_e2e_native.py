@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import pty
+from pathlib import Path
 import re
 import subprocess
 
@@ -245,9 +246,8 @@ def test_native_acp_manual_note_is_approved_displayed_and_indexed(native, acp):
     rendered = "\n".join(texts(acp.updates()))
     assert rendered.count("Memory: saved") == 1 and "Use teal accents" in rendered
     from amazonia.home import Home
-    from amazonia.installation import vault_path
     from amazonia.notes import read_all
-    home = Home(native.state, vault_path(native.state))
+    home = Home(native.state, Path(native.env["HOME"]) / "AMAZONIA_Vault")
     assert any(row["text"] == "Use teal accents in preference plots" for row in read_all(home.vault))
 
     second = acp.session()
