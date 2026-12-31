@@ -39,7 +39,7 @@ import sys
 from . import resume_rules as rules
 from .banner_text import clean, state_flag
 from .chat_banner import checkpoint_key, stopped
-from .chat_display import _display_turn, render
+from .chat_display import _acknowledge_behavior, _display_turn, render
 from .readable_outputs import when
 from .session_registry import predecessor_proposals, uncertain_predecessors
 from .storage import Blocked, ident
@@ -279,9 +279,11 @@ def _run(row, home, session, terminal, actions, agent):
 
 
 def _resume_turn(home, session, terminal, actions, agent):
+    from .note_session import resumed_receipt
     with terminal.activity("Loading the turn checkpoint") as progress:
         reply = agent.turn(None, renew_exhausted=True, progress=progress)
-    _display_turn(home, session, reply, None, actions, terminal)
+    _acknowledge_behavior(home, session, resumed_receipt(home.store, getattr(agent, "session", None)))
+    _display_turn(home, session, reply, getattr(agent, "_memory_receipt", None), actions, terminal)
 
 
 def _resume_code(key, session, terminal, actions):

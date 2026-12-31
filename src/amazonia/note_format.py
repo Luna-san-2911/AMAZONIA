@@ -158,10 +158,13 @@ def _entry(row, include_revisions):
     return f"- {name} ({row['type']}): {description}"
 
 
-def index_text(rows, *, include_revisions=False):
+def index_text(rows, *, include_revisions=False, escape_entry=None):
     entries = [_entry(row, include_revisions)
                for row in sorted(rows, key=lambda row: str(row["updated"]), reverse=True)]
     continuation = "use memory:rank:<terms>" if include_revisions else "read_context memory"
+    if escape_entry:
+        entries = [escape_entry(entry) for entry in entries]
+        continuation = escape_entry(continuation)
     for count in range(len(entries), -1, -1):
         omitted = len(entries) - count
         lines = [MARKER, *entries[:count]]

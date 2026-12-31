@@ -120,7 +120,10 @@ def _execute(rec, selection, session, actions, terminal, via="terminal"):
             if item.get("screenshot"):
                 terminal.line("  " + item["screenshot"], style="dim")
     else:
-        terminal.json(render(result))
+        if rec["action"] == "remember" and isinstance(result, dict) and isinstance(result.get("line"), str):
+            terminal.line(result["line"], style="dim")
+        else:
+            terminal.json(render(result))
     outcome = done.receipt.get("verification", {})
     if outcome:
         terminal.line("Verification " + outcome["status"] + "  |  " + outcome["domain"])
@@ -133,20 +136,26 @@ def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal):
     if not actions.claim_follow_up(rec["id"], session, "terminal"):
         return  # another process already runs this proposal's follow-up
     with terminal.activity("Preparing the action follow-up") as progress:
-        outcome, learning_receipt = ChatEngine(home, agent, actions, session).follow_up_turn(rec, follow_up, progress)
-    _acknowledge_behavior(home, session, learning_receipt)
+        outcome, notes_receipt = ChatEngine(home, agent, actions, session).follow_up_turn(rec, follow_up, progress)
+    _acknowledge_behavior(home, session, notes_receipt)
     _display_turn(home, session, outcome, None, actions, terminal)
 
 
 def _pick_up(engine, home, session, actions, terminal):
     """Run the follow-up of approvals made with `amazonia approve` since the last look, once each."""
     from .events import EventBus, TerminalSink
+    from .note_session import saved_line
     if not engine.pickable():
         return
     with terminal.activity("Picking up an approval from the terminal") as progress:
         outcomes = engine.pick_up(EventBus(session, TerminalSink(progress)), surface="terminal")
     for outcome in outcomes:
         terminal.line(f"Picked up approval {outcome.id} from the terminal", style="dim")
+        try:
+            if outcome.status == "executed" and (line := saved_line(actions.receipt(outcome.id, session))):
+                terminal.line(line, style="dim")
+        except (Blocked, KeyError, TypeError, ValueError):
+            pass
         if outcome.error:
             terminal.line("AMAZONIA: " + outcome.error, style="yellow")
         elif outcome.reply is not None:
