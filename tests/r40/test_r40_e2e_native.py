@@ -216,6 +216,24 @@ def test_acp_floor_proposal_waits_for_the_terminal_and_never_asks_the_client(nat
     assert record["fingerprint"][:12] in notes[0]
 
 
+def test_acp_real_floor_action_waits_for_terminal_without_permission_request(native, acp):
+    native.store.put("projects", "repo-1", {"id": "repo-1", "path": str(native.root)})
+    native.mock.replies.extend([
+        call("propose", action="authorize_entire_capture",
+             parameters={"project": "repo-1", "enabled": True}),
+        "Capture authorization is pending terminal review.",
+    ])
+    sid = acp.session()
+    assert acp.prompt(sid, "Enable explicitly authorized local session capture")["result"] == {
+        "stopReason": "end_turn"}
+    assert not acp.requests()
+    record = next(row for row in native.store.items("proposals")
+                  if row["action"] == "authorize_entire_capture")
+    assert record["status"] == "pending"
+    assert any("terminal approval" in text and record["id"] in text for text in texts(acp.updates()))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="PTY-backed terminal approval needs a Unix pseudo-terminal")
 def test_native_acp_manual_note_is_approved_displayed_and_indexed(native, acp):
     import pty
     native.mock.replies.extend([

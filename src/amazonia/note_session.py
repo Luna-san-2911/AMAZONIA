@@ -38,12 +38,17 @@ def session_index(home, session, project="", *, checkpoint=None, legacy_focus=No
                 # Keep whole escaped rows inside the fixed index budget.
                 safe_rows = []
                 used = 0
-                for line in text.splitlines()[1:]:
+                lines = text.splitlines()[1:]
+                omission = lines[-1] if lines and lines[-1].startswith("... ") else ""
+                row_limit = 2400 - len(omission) - (1 if omission else 0)
+                for line in lines[:-1] if omission else lines:
                     safe = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                    if used + len(safe) + 1 > 2400:
+                    if used + len(safe) + 1 > row_limit:
                         break
                     safe_rows.append(safe)
                     used += len(safe) + 1
+                if omission:
+                    safe_rows.append(omission)
                 sections.append(f"{label}:\n" + "\n".join(safe_rows))
         if not sections:
             return "", None
