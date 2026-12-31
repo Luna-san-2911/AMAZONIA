@@ -51,7 +51,7 @@ or a site scheduler when the deployment requires hard resource ceilings.
 
 The SSH wizard currently supports **SSH keys only**, not Duo or interactive
 password challenges. It stores connection metadata privately and records a
-non-secret connection note in Obsidian. It never saves the private key contents
+non-secret connection note in the vault. It never saves the private key contents
 or credentials to scientific memory. The obsolete `setup ssh` and
 `setup vault` shortcuts are not part of the CLI; change the vault through
 `amazonia setup`.
@@ -64,17 +64,16 @@ independent scientific QC remain unchanged.
 
 AMAZONIA uses **one guided setup** instead of a separate general check command:
 
-- `amazonia setup` displays the **current Obsidian vault path** before asking
+- `amazonia setup` displays the **current Markdown notes vault path** before asking
   whether to change it. If a new path is confirmed, the previous folder is
   preserved. Previously acknowledged scientific notes block an unreviewed
   vault migration.
 - It configures the selected model and can offer to install and connect the
-  pinned GitHub CLI, Obsidian Headless and Entire CLI with separate consent.
+  pinned GitHub CLI and Entire CLI with separate consent.
   Each optional account setup continues even if another fails; AMAZONIA
   never receives account passwords.
 - The final setup stage automatically verifies dependency imports, package
-  compatibility, selected model credentials, local Git, the installed Egin runtime and the Obsidian vault.
-  ShinkaEvolve is an optional status check. Missing essential components
+  compatibility, selected model credentials, local Git, the installed Egin runtime and the notes vault. Missing essential components
   make setup exit nonzero. SSH and isolated offline tests are reported
   separately because they may be optional for local-only workflows.
 - Setup performs a **bounded, read-only** provider connectivity probe using
@@ -167,7 +166,7 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   formatting tokens are not counted separately. The budget is not part of the binding.
 - Existing cloud keys can be reused from the operating system's credential
   vault and are shown only as **configured**, not as authenticated. Local
-  Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.
+  Markdown notes are local files. Existing Entire Trail review remains opt-in.
   Local Egin checkpoint capture requires separate authorization for each Git project.
 
 Home note storage uses descriptor-relative operations on Linux local ext4, XFS,
@@ -188,10 +187,8 @@ before assuming that `pip install -e` installed the latest commit.
 
 
 **Home**: Python 3.11/3.12, Git, current stable Rust/Cargo for the pinned
-Egin build, provider credentials, local user-only state and an Obsidian-compatible
-vault. Install with `pip install -e ".[agents,test]"`, run `amazonia install`
-and `amazonia setup`, then `amazonia chat`. Node.js is needed only for the
-optional Obsidian Headless client. Native Windows builds need the stable
+Egin build, provider credentials, local user-only state and a Markdown notes vault. Install with `pip install -e ".[agents,test]"`, run `amazonia install`
+and `amazonia setup`, then `amazonia chat`. Native Windows builds need the stable
 MSVC Rust toolchain and Microsoft C++ Build Tools. Egin's optional OAuth
 sign-in and token persistence are disabled on Windows rather than writing
 credentials with weakened permissions; provider keys and the authenticated
@@ -251,8 +248,8 @@ Before ANY real cluster launch:
    owner-lock recovery under real kills, eviction and account outages.
 7. Confirm independent scientific QC and provenance on real research data,
    including long-running campaigns and cross-campaign dependencies.
-8. Pin and audit optional external tool versions before enabling Evolution,
-   Entire ingestion or scientific illustration generation.
+8. Pin and audit optional external tool versions before enabling Entire ingestion
+   or scientific illustration generation.
 
 ### Model key on compute nodes (R38 P5.1)
 
@@ -326,97 +323,6 @@ GitHub CI is green.
 **Entire**: GitHub synchronization may mirror PRs, but it does not create
 native coding-session checkpoints from connector-based GitHub writes. Use
 authorized read-only Entire Trails when available.
-
-**Evolution**: ShinkaEvolve's `max_api_costs` is not a hard financial cap;
-external quota enforcement is mandatory. No unattended production upgrades
-or merges are authorized by this repository.
-
-## Approved recurring Evolution on Home
-
-An Evolution policy is first proposed and approved through `amazonia chat`,
-then bound to a pinned `initial.py` seed and `evaluate.py` evaluator with
-`schedule_evolution`. Each run requires a separately validated
-`AMAZONIA_EVOLUTION_SANDBOX` executable that enforces real CPU/memory/network,
-credential and **hard API billing** limits. Merely setting an environment
-variable does not certify a sandbox. ShinkaEvolve's internal cost limit is
-not a hard cap. Candidates are unverified and never auto-merged.
-
-**Real isolation requires the wrapper.** Home gives the worker no store path,
-but a worker or candidate running as the Home user can still open the store by
-its real path. The wrapper must run the worker as a separate user, or in a
-container without the Home store mounted. Declare this in the environment
-that launches Evolution:
-
-```bash
-export AMAZONIA_EVOLUTION_ISOLATION=separate_uid   # or: container
-```
-
-Launch is refused without it. `AMAZONIA_EVOLUTION_ISOLATION=accept_same_uid_risk`
-runs anyway with the wrapper as the Home user; the run record then carries
-`"declared_isolation": "accept_same_uid_risk", "same_uid_risk": true`.
-
-The declaration is an attestation with a basic check, not a proof. The worker
-writes its `os.getuid()` (or `null` where there is none, as on Windows) and
-whether `/.dockerenv` or `/run/.containerenv` exists into `claim.json`. Home
-records `isolation_check`: `passed` when `separate_uid` reports a uid other
-than Home's or `container` reports a marker; `failed` when it does not;
-`unknown` when no uid is available; `not_applicable` for
-`accept_same_uid_risk`. Only `passed` and `not_applicable` end in
-`candidates_unverified`. Any other result ends in `isolation_unverified`:
-promotion is refused, the work directory is kept and the policy stays blocked
-until the run is reconciled. A worker that lies about its uid or creates a
-marker file passes this check.
-
-The wrapper is invoked as `<wrapper> <task-root> <python> -I -m amazonia.cli
-_evolve --work <dir>`. `<dir>` is a fresh private directory outside the store
-holding only the lease. The worker claims the lease there once, runs
-ShinkaEvolve and writes `result.json`; Home reads the claim and the result
-without following links, with size caps, checks the exact schema and imports
-them under the reservation it already holds. The worker environment holds
-PATH, SYSTEMROOT, WINDIR, LANG and LC_ALL, HOME/USERPROFILE/APPDATA/
-LOCALAPPDATA/XDG_*/TMP/TEMP/TMPDIR pointing into `<dir>`, and the approved
-model key. Candidates are evaluated through `amazonia/evolution_eval.py`,
-which starts the approved `evaluate.py` with `python -I` and an allow-listed
-environment, so the key is not inherited. A same-user candidate can still read
-its parent process. After a failed run the directory is kept and named in the
-run record (`worker_dir`) for reconciliation, and the budget stays reserved.
-Any run that is not `candidates_unverified` (including a previous release's
-`worker_running`) blocks new launches and scheduled ticks for its policy.
-
-Upgrade notes (R38 P5.7):
-
-- `_evolve` now takes only `--work <dir>`. `--state`, `--policy`,
-  `--task-root`, `--model`, `--seed`, `--evaluator`, `--run-id` and `--gate`
-  are gone. A wrapper that parses or rewrites the old arguments must be
-  updated and re-attested.
-- Set `AMAZONIA_EVOLUTION_ISOLATION` (above) before the next launch.
-- The evolution model must carry a provider prefix (`ollama-cloud:`,
-  `ollama-local:`, `openai:`, `anthropic:`). Unprefixed models used to run
-  with the full parent environment; they are now refused before any budget is
-  reserved.
-- Manual reconcile of a run in `needs_reconciliation` or `isolation_unverified`
-  (there is no reconcile command): (1) inspect the directory named in the
-  run's `worker_dir` (`lease.json`, `claim.json`, `result.json`, the
-  wrapper's logs) and the provider's billing to see what was spent; (2) settle
-  the run record in the Home store by hand with the outcome you found; a policy
-  stays blocked until no run of it is unsettled, and its budget reservation is
-  never released, so a new run needs a newly approved policy; (3) delete the
-  `worker_dir` directory.
-- The ShinkaEvolve environment needs this release of `amazonia`; an older one
-  rejects `--work`, the run ends in `needs_reconciliation`, and nothing is
-  spent.
-
-The deterministic internal trigger is:
-
-```bash
-/absolute/home/venv/bin/amazonia _evolution_tick --state /absolute/home/.amazonia
-```
-
-A user-authorized OS scheduler (Linux systemd user timer, macOS launchd or
-Windows Task Scheduler) can invoke this on Home. Scheduling is opt-in, not
-installed automatically. It cannot execute while Home is powered off.
-A failed or interrupted activation remains in `needs_reconciliation` and
-must not be automatically retried. This separation preserves bounded spend.
 
 ## T3 Code, ACP and long runs (R40)
 
@@ -541,7 +447,11 @@ Replays synthetic malformed calls against the eight Home capability schemas and 
 
 ## Everyday operator tasks
 
-These commands and views read or change local Home state. None of them approves an action.
+### Home notes
+
+`remember` is a manual note write. Review the project and text, then approve the proposal with `y` in the trusted terminal or `amazonia approve <id>`. A class grant never runs it. `/memory` and `/memory show <name>` read notes; `/memory forget <name>` and `/memory undo <name>` ask for terminal confirmation before changing a note. Use the scoped note index and exact revisions described in [Home notes and memory](MEMORY.md).
+
+The commands and views below read or change local Home state. They do not approve an action.
 
 ### Watch work
 
@@ -627,7 +537,7 @@ To lower a model's window, add its exact selection to `runtime/context_limits.js
 
 The package checks below compare the wheel and source archive with the checkout. `check_distribution.py` rejects missing, extra, duplicate and changed payload files and prints the SHA-256 of each archive; save those hashes with the CI run. A matching hash does not certify where the checkout came from. `check_clean_install.py` installs each archive into its own temporary environment and runs `pip check`, the installed CLI and `check_installed.py`, which reads the skill catalog and references, the Hub assets and a proposal reopened from local storage.
 
-Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux job checks the offline test sandbox and optional ShinkaEvolve install. The Windows job checks the MSVC build and optional managed clients.
+Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux installer job checks the offline sandbox plus installed native Home migration and ACP. The Windows installer job checks the MSVC build and, where supported, installed native migration and ACP.
 
 Run the equivalent package checks from the checkout:
 
@@ -755,7 +665,7 @@ Egin binding. The Egin binary, worker, investigation and benchmark sessions are 
    would move; add `--yes` to move it. `--all-unmigratable` skips `in_flight_uncertain` chats
    unless `--include-uncertain` is given; naming such a chat archives it. Only the records
    keyed by the chat's name move into `archived_sessions/<id>`: the interactive record, queue
-   row, Hub steering message, project focus and the memory and learning receipts, each as its
+   row, Hub steering message, project focus and the note-index receipts, each as its
    exact bytes (base64) with its SHA-256, so an unreadable record moves and comes back
    unchanged. The entry also records the IDs of the proposals under the name, and the time, the reason, the old checkpoint ID and, for an in-flight chat, the
    interrupted step ID and the tool calls that started and never finished (tool name and
@@ -811,9 +721,17 @@ runs one migrated step for each after the upgrade (`tests/test_upgrade_r37.py`).
 without a wheel build, set `AMAZONIA_R37_SOURCE` to the `src` folder of
 `git archive 61a2ebf src` and `AMAZONIA_EGIN_TEST_STATE`.
 
+### Note and retired-feature changes
+
+The `remember` action is still manual and terminal-approved. Existing signed two-field `{project, text}` proposals keep their parameters, fingerprint and approval display. On Windows or an unclassified filesystem, only this exact legacy payload can use the older note writer when scoped storage reports the backend unavailable; richer note fields, scope refusals and uncertain writes do not fall back. Active legacy `instincts` rows are imported idempotently as notes; original rows stay in the store, and incomplete imports are retried on later chat turns. Old action proposals remain readable and rejectable but removed actions cannot be approved. Old skill overlays no longer affect packaged skills, and worktrees made by retired learning updates cannot be published.
+
+Retired behavior includes ShinkaEvolve runs, policies and schedules; its install extra, status view and scorecard; the old Obsidian add-ons, Headless client, account login and Sync help (existing vault files remain Markdown and can still be opened with Obsidian); role-based instincts, ranking, conflict checks and workflow drafts; automatic delivery of those lessons to coding workers and Remote steps; self-testing and activation of advice by autonomous projects; and resolution of six removed skill names. The model must now include a relevant note in a coding objective, which the project owner reviews before approval. `remember` stores a short fact and no longer adds a project event. If an old cron entry invokes `_evolution_tick`, remove that scheduled command; this version has no such command.
+
+Upgrade in stages: finish or reconcile active turns and effects first, back up Home state and the vault, install the package, then inspect `amazonia sessions` before resuming or archiving a chat. A checkpoint continues only when the current binary, route settings and exact saved binding match a migration definition; an in-flight or unknown definition is refused and its stored checkpoint is kept. Do not reinstall Egin during a prompt/spec upgrade. Regrant class grants after the effect table changes. The R37, R36 and PR #33 wheel-upgrade checks exercise prior-release checkpoints; native Linux and Windows installer checks are required in release CI where supported. This documentation does not certify a native artifact rollout or a live evaluation.
+
 ### Verify an upgrade from PR #33
 
-The Linux integration job builds both package revisions and installs them in sequence into one clean test environment. The prior wheel generates checkpoints, project focus, vault notes and receipts through its original code. Both chat turns use the pinned Egin executable and a loopback mock provider. The test preserves reviewed learning, pending and unresolved proposals, installation records and approvals. It also verifies that an in-flight step remains blocked.
+The Linux integration job builds both package revisions and installs them in sequence into one clean test environment. The prior wheel generates checkpoints, project focus, vault notes and receipts through its original code. Both chat turns use the pinned Egin executable and a loopback mock provider. The test preserves notes, pending and unresolved proposals, installation records and approvals. It also verifies that an in-flight step remains blocked.
 
 The migration fixture supports Windows and POSIX virtual environments. On Windows,
 set the two environment variables in PowerShell and place one wheel in each of the
@@ -972,7 +890,7 @@ HiPerGator has these exact account/QOS settings):
 
 The listed values are examples; do not copy them into production unchanged.
 The Remote profile's runtime core does not require the model harness,
-Obsidian, ShinkaEvolve or Entire for ordinary deterministic campaign execution.
+optional Entire integration for ordinary deterministic campaign execution.
 Optional coding steps require the pinned Egin binary and provider configuration.
 
 **Prebuilt Egin in the bootstrap.** When `PINS` has an entry for the Egin revision and
