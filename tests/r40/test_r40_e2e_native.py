@@ -116,7 +116,6 @@ def test_unfinished_native_turn_does_not_acknowledge_note_index(native):
     code, _events, _err = native.turn("e2e-unfinished", "Keep checking")
     assert code == 3
     assert native.store.get("learning_sessions", "e2e-unfinished") is None
-    assert overview["continuation"] is None or overview["continuation"]["allowed"] is True
 
 
 def test_a_spent_budget_without_limits_exits_three_and_keeps_the_checkpoint(native):

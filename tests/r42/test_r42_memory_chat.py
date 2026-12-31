@@ -232,6 +232,7 @@ def test_memory_mutation_refuses_piped_confirmation_and_undo_reads_archive(tmp_p
     class TtyInput(io.StringIO):
         def isatty(self): return True
     monkeypatch.setattr("sys.stdin", TtyInput("y\n"))
+    monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     _memory_command("/memory forget project/restore-me", home, "chat", terminal)
     _memory_command("/memory undo project/restore-me", home, "chat", terminal)
     restored = home.vault.root / "Projects/repo-1/_AMAZONIA/Memory/restore-me.md"
@@ -351,7 +352,8 @@ def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypat
     receipts = home.sync("mock", allowed_projects={"repo-1"})
     assert len(receipts) == 1 and not remote_store.items("knowledge_outbox")
     assert project_export not in repr(calls) and marker not in repr(calls)
-    assert project_export in repr(home.store.items("project_memory"))
+    imported = home.vault.root / "Projects/repo-1/Observations/remote-progress-1.md"
+    assert project_export in imported.read_text(encoding="utf-8")
     assert all(marker not in repr(call) for call in calls)
 
     from amazonia.telemetry import export_events
@@ -369,6 +371,7 @@ def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypat
 
 
 def test_worker_capture_serializes_its_checkpoint_without_home_notes(tmp_path, monkeypatch):
+    import json
     import subprocess
     from amazonia.entire_capture import capture_turn
     from amazonia.entire_agent import session_file
