@@ -4,8 +4,6 @@ from typing import Literal
 from .storage import ident
 from .action_names import ACTION_NAMES
 from .skills import preferences, skill
-from .evolution import due_policies
-from .provenance import evidence_index
 from .egin_bridge import MAX_TOOLS, invalid_argument, replay_safe_read
 from .readable_outputs import Raw, activity_summary, presented
 from .tool_errors import ArgumentError, ToolError, require_id
@@ -72,12 +70,12 @@ def create_tools(home, actions, session, *, route_status=None):
     """
     @presented
     def inspect_status(scope: Literal["overview", "host", "campaign", "input",
-                                      "scientific_qc", "activity", "evolution", "autonomous_project"],
+                                      "scientific_qc", "activity", "autonomous_project"],
                        host: str = "", campaign: str = "", key: str = "",
                        limit: int = 30) -> dict:
-        """Read verified project, HPC, QC, activity or evolution status (no side effects).
+        """Read verified project, HPC, QC or activity status (no side effects).
 
-        By scope: overview, evolution: none; activity: limit, key raw = full records;
+        By scope: overview: none; activity: limit, key raw = full records;
         host: host, key verification = SSH checks; input: host, key = input ID;
         campaign, scientific_qc, autonomous_project: host, campaign = campaign or project ID.
         """
@@ -104,10 +102,6 @@ def create_tools(home, actions, session, *, route_status=None):
             if view == "raw":
                 return Raw({**activity, "ssh_verification": ssh})
             return {**activity_summary(activity), "ssh_verification": ssh}
-        if scope == "evolution":
-            return {"due": due_policies(home.store), "evidence": evidence_index(home.store),
-                    "autonomous_ecosystem": home.ecosystem_scorecard(),
-                    "limitation": "Project-local evaluated instincts are autonomous; code release and scientific decisions remain operator-controlled."}
         if not host:
             raise ArgumentError("host", f"Scope {scope} needs a registered host ID in host.",
                                 allowed=home.host_ids(), suggested_tools=("inspect_status",))
@@ -345,7 +339,7 @@ def _context_tools(home, session):
     @replay_safe_read
     def skill_library(scope: Literal["list", "read", "reference", "asset"],
                       name: str = "", reference: str = "") -> list[str] | str | dict:
-        """Read skills or inspect the exact current skill/role revision for evolution.
+        """Read skills or inspect the exact current skill/role revision.
 
         By scope: list: none; read: name; reference: name, reference = references/<file>.md;
         asset: reference = skill or role, name.

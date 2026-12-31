@@ -9,7 +9,7 @@ import pytest
 from amazonia import live_check, onboarding, providers
 from amazonia.egin_runtime import model_settings
 from amazonia.storage import Blocked, read_json, write_json
-from amazonia.worker_models import child_model, shinka_model
+from amazonia.worker_models import child_model
 
 
 class Terminal(io.StringIO):
@@ -97,8 +97,6 @@ def test_anthropic_messages_transport_and_worker_credentials(keys):
     assert env == {"AMAZONIA_EGIN_MODEL_KEY": "messages-key"}
     assert child_model(selected) == ("byok", "auto", {
         providers.credential_name(selected): "messages-key"})
-    with pytest.raises(Blocked, match="separately certified"):
-        shinka_model(selected)
 
 
 def test_setup_adds_byok_without_changing_existing_keys(tmp_path, monkeypatch, keys, capsys):

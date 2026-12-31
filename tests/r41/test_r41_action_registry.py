@@ -32,8 +32,7 @@ RELEASED_NAMES = (
     "literature_search_plan", "pause_campaign", "pause_project", "prepare_learning_update",
     "preview_worktree", "publish_worktree", "record_method", "register_host", "register_input",
     "register_project", "register_remote_project", "remember", "research_dossier", "resume_campaign",
-    "resume_project", "save_evolution_policy", "schedule_evolution", "search_literature",
-    "search_repositories", "set_evolution_enabled", "set_visualization", "start_evolution",
+    "resume_project", "search_literature", "search_repositories", "set_visualization",
     "submit_campaign", "submit_scientific_qc", "sync_memory", "test_worktree", "visual_review",
 )
 # The effect table those names were released with, and the grant-table digest of it.
@@ -51,8 +50,7 @@ RELEASED_CLASSES = {
     "accept_campaign": "cluster", "answer_project": "cluster", "authorize_project": "cluster",
     "resume_campaign": "cluster", "resume_project": "cluster", "submit_campaign": "cluster",
     "submit_scientific_qc": "cluster",
-    "evaluate_learning_update": "cost", "save_evolution_policy": "cost", "schedule_evolution": "cost",
-    "set_evolution_enabled": "cost", "start_evolution": "cost",
+    "evaluate_learning_update": "cost",
     "control_learning_update": "self-change", "learn_instinct": "self-change",
     "prepare_learning_update": "self-change", "record_method": "self-change",
     "authorize_entire_capture": "publish-credentials", "authorize_entire_review": "publish-credentials",
@@ -61,7 +59,7 @@ RELEASED_CLASSES = {
 RELEASED_NEVER_AUTO = {"remember", "register_host", "register_input", "import_engine_evidence",
                        "import_entire_evidence", "research_dossier", "literature_search_plan",
                        "investigate_dossier"}
-RELEASED_TABLE_DIGEST = "206b44c78c4616d27be65e889b64c01b631a04828d69956e582b2458d21e2b54"
+RELEASED_TABLE_DIGEST = "cefdf920e55b430288501bc6406723f3c71277939ea916e422b230643a280fef"
 
 
 # --- the registry reproduces what the hand-kept lists said -------------------------------
@@ -97,7 +95,7 @@ def test_the_registry_reproduces_the_released_effect_table():
 
 
 def test_the_grant_table_digest_is_computed_as_before():
-    """Existing grants stay valid: same inputs, same digest."""
+    """The same inputs keep the digest stable. Removing an action makes older grants stale."""
     released = digest([sorted(RELEASED_CLASSES.items()), sorted(FLOOR), sorted(RELEASED_NEVER_AUTO)])
     assert released == RELEASED_TABLE_DIGEST
     live = digest([sorted(action_effects.EFFECT_CLASS.items()), sorted(FLOOR), sorted(action_effects.NEVER_AUTO)])

@@ -146,18 +146,6 @@
   "brief": "Proposal p-example · resume project\nRemote/project: host-1 / repo-1\nPause prevents new tasks; already running SLURM allocations are not cancelled.",
   "full": "Proposal p-example · resume project\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nRemote/project: host-1 / repo-1\nPause prevents new tasks; already running SLURM allocations are not cancelled.\n\nUse 'details p-example' to inspect the exact immutable parameters."
  },
- "save_evolution_policy/standard": {
-  "brief": "Proposal p-example · save evolution policy\npolicy: {\"enabled\": true, \"id\": \"safe-evolve\", \"interval_hours\": 24, \"max_api_cost\": 1.5, \"max_evaluations\": 2, \"max_generations\": 2, \"objective\": \"Improve correctness\", \"target\": \"code\"}",
-  "full": "Proposal p-example · save evolution policy\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\npolicy: {\"enabled\": true, \"id\": \"safe-evolve\", \"interval_hours\": 24, \"max_api_cost\": 1.5, \"max_evaluations\": 2, \"max_generations\": 2, \"objective\": \"Improve correctness\", \"target\": \"code\"}\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
- "schedule_evolution/default-model": {
-  "brief": "Proposal p-example · schedule evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
-  "full": "Proposal p-example · schedule evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
- "schedule_evolution/standard": {
-  "brief": "Proposal p-example · schedule evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
-  "full": "Proposal p-example · schedule evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
  "search_literature/default-limit": {
   "brief": "Proposal p-example · search literature\nquery: \"variant calling\"",
   "full": "Proposal p-example · search literature\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nquery: \"variant calling\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
@@ -174,21 +162,9 @@
   "brief": "Proposal p-example · search repositories\nlimit: 8\nquery: \"variant calling\"",
   "full": "Proposal p-example · search repositories\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nlimit: 8\nquery: \"variant calling\"\n\nUse 'details p-example' to inspect the exact immutable parameters."
  },
- "set_evolution_enabled/standard": {
-  "brief": "Proposal p-example · set evolution enabled\nImmutable policy ID: safe-evolve\nFuture experiments: PAUSE\nExisting running evaluations are not cancelled automatically.",
-  "full": "Proposal p-example · set evolution enabled\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nImmutable policy ID: safe-evolve\nFuture experiments: PAUSE\nExisting running evaluations are not cancelled automatically.\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
  "set_visualization/standard": {
   "brief": "Proposal p-example · set visualization\nvalues: {\"r_theme\": \"minimal\"}",
   "full": "Proposal p-example · set visualization\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nvalues: {\"r_theme\": \"minimal\"}\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
- "start_evolution/default-model": {
-  "brief": "Proposal p-example · start evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
-  "full": "Proposal p-example · start evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
- "start_evolution/standard": {
-  "brief": "Proposal p-example · start evolution\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture",
-  "full": "Proposal p-example · start evolution\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nPolicy: safe-evolve\nBenchmark directory: <checkout>\nModel: ollama-local:fixture\nProtected seed and evaluator checksums required\n\nUse 'details p-example' to inspect the exact immutable parameters."
  },
  "submit_campaign/standard": {
   "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",
@@ -285,10 +261,6 @@
  "variant/retired-action": {
   "brief": "Proposal p-example · retired action\nname: \"old\"\ncount: 2",
   "full": "Proposal p-example · retired action\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nname: \"old\"\ncount: 2\n\nUse 'details p-example' to inspect the exact immutable parameters."
- },
- "variant/set-evolution-enabled-true": {
-  "brief": "Proposal p-example · set evolution enabled\nImmutable policy ID: safe-evolve\nFuture experiments: RESUME\nExisting running evaluations are not cancelled automatically.",
-  "full": "Proposal p-example · set evolution enabled\nReceipt: ffffffffffffffffffff (SHA256-bound proposal)\nImmutable policy ID: safe-evolve\nFuture experiments: RESUME\nExisting running evaluations are not cancelled automatically.\n\nUse 'details p-example' to inspect the exact immutable parameters."
  },
  "variant/submit-campaign-code-step": {
   "brief": "Proposal p-example · submit campaign\nResearch objective: Approved objective\nProject / host: example / host-1\nOutput workspace: /srv/amazonia/c-1",

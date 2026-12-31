@@ -155,8 +155,7 @@ def parse():
     action_effects.add_parsers(sub)
     worker_settle.add_parsers(sub)
     project_tests_cli.add_parsers(sub)
-    sub.add_parser("_evolve", help=argparse.SUPPRESS).add_argument("--work", type=Path, required=True)
-    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc", "_evolution_tick"):
+    for name in ("_rpc", "_configure", "_discover", "_controller", "_project_controller", "_agent_step", "_recover_dependency", "_preflight", "_register_input", "_scientific_qc"):
         p = sub.add_parser(name, help=argparse.SUPPRESS)
         p.add_argument("--state", type=Path, required=True)
         if name in ("_controller", "_agent_step", "_recover_dependency", "_preflight"):

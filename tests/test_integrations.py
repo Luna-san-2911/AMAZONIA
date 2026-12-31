@@ -128,18 +128,6 @@ def test_ssh_alias_and_pinned_revision_are_required():
         absolute_posix("/../etc")
 
 
-def test_evolution_refuses_unisolated_experiments(tmp_path):
-    from amazonia.evolution import EvolutionPolicy, run_shinka
-    p = EvolutionPolicy(id="target", target="code", objective="Improve correctness",
-                        interval_hours=24, max_generations=1, max_api_cost=1.0,
-                        max_evaluations=1)
-    (tmp_path / "initial.py").write_text("print('seed')")
-    (tmp_path / "evaluate.py").write_text("print('evaluate')")
-    with pytest.raises(Blocked):
-        run_shinka(p, tmp_path, model="test",
-                   expected_evaluator_hash=checksum(tmp_path / "evaluate.py"),
-                   expected_seed_hash=checksum(tmp_path / "initial.py"))
-
 
 def test_home_rejects_unregistered_and_cross_host_dependencies(runtime, campaign_factory, tmp_path):
     from amazonia.models import Campaign

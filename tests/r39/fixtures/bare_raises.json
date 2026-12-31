@@ -36,9 +36,6 @@
  "entire_agent": 13,
  "entire_capture": 11,
  "environment_planning": 12,
- "evolution": 34,
- "evolution_gate": 12,
- "evolution_worker": 11,
  "execution": 15,
  "git_worktrees": 7,
  "home": 11,
@@ -102,7 +99,7 @@
  "tmux_jobs": 4,
  "verification": 1,
  "visual_review": 12,
- "worker_models": 3,
+ "worker_models": 2,
  "worker_recovery": 4,
  "workspace_paths": 9,
  "workspace_tools": 13

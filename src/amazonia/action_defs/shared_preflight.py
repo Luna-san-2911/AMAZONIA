@@ -70,21 +70,6 @@ def unchanged(prepare, prepared, dropped, message, store):
         raise PreconditionFailed(message)
 
 
-def active_policy(paused):
-    """A check that the evolution policy exists and is active; `paused` is the refusal text."""
-
-    def check(home, store, p):
-        from ..evolution import EvolutionPolicy, policy_active
-
-        record = store.get("evolution_policies", require(ident, p["policy_id"]))
-        if not record:
-            raise PreconditionFailed("Unknown evolution policy")
-        if not policy_active(store, require(lambda: EvolutionPolicy(**record["policy"]))):
-            raise PreconditionFailed(paused)
-
-    return check
-
-
 def search_query(kind):
     """A check of one public search query of the given kind."""
 

@@ -16,14 +16,12 @@ import sys
 import threading
 import types
 import urllib.request
-from dataclasses import asdict
 
 import pytest
 
 from amazonia import action_preflight
 from amazonia.actions import Actions
 from amazonia.code import git, register_project
-from amazonia.evolution import EvolutionPolicy
 from amazonia.learning import prepare_instinct
 from amazonia.learning_assets import prepare_evaluation, prepare_update
 from amazonia.models import Campaign, Resources, Step
@@ -232,26 +230,6 @@ class World:
     def control_learning_update(self, ok):
         return {"update": self.learning()[1] if ok else "u-unknown", "operation": "rollback"}
 
-    def policy(self, store_it=True):
-        policy = EvolutionPolicy(id="safe-evolve", target="code", objective="Improve correctness",
-                                 interval_hours=24, max_generations=2, max_api_cost=1.5, max_evaluations=2)
-        if store_it:
-            self.store.put("evolution_policies", policy.id, {"policy": asdict(policy)})
-        return policy
-
-    def save_evolution_policy(self, ok):
-        policy = self.policy(store_it=not ok)
-        return {"policy": asdict(policy) if ok else {**asdict(policy), "objective": "Changed"}}
-
-    def set_evolution_enabled(self, ok):
-        self.policy()
-        return {"policy_id": "safe-evolve" if ok else "unknown", "enabled": False}
-
-    def evolution_run(self, ok):
-        self.policy()
-        return {"policy_id": "safe-evolve" if ok else "unknown", "task_root": str(self.tmp),
-                "model": "m", "expected_seed_hash": "0", "expected_evaluator_hash": "0"}
-
     def set_visualization(self, ok):
         return {"values": {"r_theme": "minimal"} if ok else {"font": "serif"}}
 
@@ -331,13 +309,9 @@ PARAMETERS = {
     "research_dossier": World.research_dossier,
     "resume_campaign": lambda w, ok: w.host(ok, id="c-1"),
     "resume_project": lambda w, ok: w.host(ok, project="repo-1"),
-    "save_evolution_policy": World.save_evolution_policy,
-    "schedule_evolution": World.evolution_run,
     "search_literature": World.search,
     "search_repositories": World.search,
-    "set_evolution_enabled": World.set_evolution_enabled,
     "set_visualization": World.set_visualization,
-    "start_evolution": World.evolution_run,
     "submit_campaign": World.submit_campaign,
     "submit_scientific_qc": lambda w, ok: w.host(ok, id="c-1", plan={}),
     "sync_memory": lambda w, ok: w.host(ok, projects=["repo-1"]),

@@ -37,12 +37,3 @@ def investigation(p, source):
         dependencies = ", ".join(task["depends_on"]) or "none"
         rows.append(f"{task['id']} [{task.get('role', 'read-only')}] ({task['seconds']}s; dependencies {dependencies}) — {task['objective']}")
     return rows
-
-
-def evolution_run(p, record):
-    rows = []
-    rows += [f"Policy: {p['policy_id']}",
-             f"Benchmark directory: {p['task_root']}",
-             f"Model: {p['model']}",
-             "Protected seed and evaluator checksums required"]
-    return rows

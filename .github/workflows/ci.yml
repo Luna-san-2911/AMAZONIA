@@ -48,7 +48,7 @@ jobs:
         run: |
           amazonia --version
           amazonia --help
-          python -c "import amazonia, amazonia.chat, amazonia.remote, amazonia.evolution"
+          python -c "import amazonia, amazonia.chat, amazonia.remote"
   distribution:
     strategy:
       fail-fast: false
@@ -126,12 +126,6 @@ jobs:
           python -m build --wheel --outdir "$AMAZONIA_UPGRADE_WHEELS/r37" "$r37"
           python -m build --wheel --outdir "$AMAZONIA_UPGRADE_WHEELS/new"
           python -m pytest -q -rs tests/test_upgrade.py tests/test_upgrade_r37.py tests/test_deployment_lifecycle.py
-      - name: Evolution integration in the installed isolated environment
-        run: |
-          amazonia install --with-evolution --state "$RUNNER_TEMP/amazonia-home"
-          EVOLUTION="$RUNNER_TEMP/amazonia-home/runtime/evolution/bin/python"
-          "$EVOLUTION" -m pip install "pytest>=8,<10"
-          "$EVOLUTION" -m pytest -q -rs tests/test_evolution.py
   windows-install:
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: windows-latest

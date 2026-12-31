@@ -311,48 +311,6 @@ class Home:
                  **({"refresh_error": errors[row["id"]]} if row["id"] in errors else {})}
                 for row in items]
 
-    def ecosystem_scorecard(self):
-        """Deterministic cross-project efficiency evidence, no speculative model ratings."""
-        owners = self.projects(refresh=False)
-        states = {}
-        results = {"owners": len(owners), "verified_campaigns": 0,
-                   "technical_complete": 0, "unresolved_science": 0,
-                   "model_turns": 0, "campaign_failures": 0}
-        by_model = {}
-        for item in owners:
-            states[item["status"]] = states.get(item["status"], 0) + 1
-            grant = self.store.get("autonomous_home_projects", item["id"], {}).get("grant", {})
-            model = grant.get("model", "unregistered")
-            current = item["last_remote"]
-            model_data = by_model.setdefault(model, {"projects": 0, "turns": 0,
-                                                      "qc_passed": 0, "accepted": 0})
-            model_data["projects"] += 1
-            model_data["turns"] += current.get("model_turns", 0)
-            results["model_turns"] += current.get("model_turns", 0)
-            if current.get("status") == "waiting_science":
-                results["unresolved_science"] += 1
-            for campaign in current.get("campaigns", []):
-                if campaign.get("status") == "technical_complete":
-                    results["technical_complete"] += 1
-                elif campaign.get("status") in {"failed", "blocked"}:
-                    results["campaign_failures"] += 1
-                model_data["qc_passed"] += int(campaign.get("qc_passed") is True)
-                validated = (campaign.get("accepted") is True and
-                             campaign.get("qc_passed") is True)
-                model_data["accepted"] += int(validated)
-                results["verified_campaigns"] += int(validated)
-        observations = []
-        if results["campaign_failures"]:
-            observations.append("Review failed campaign receipts and recovery cost")
-        if results["unresolved_science"]:
-            observations.append("Researcher biological decision required")
-        if results["technical_complete"] > results["verified_campaigns"]:
-            observations.append("Reconcile independent scientific QC and acceptance")
-        return {"source": "cached explicitly refreshed Remote receipts",
-                "states": states, "measurements": results, "by_model": by_model,
-                "optimization_signals": observations,
-                "limitation": "Outcomes are not controlled model benchmarks; no model ranking or scientific verdict"}
-
     def sync(self, host_id: str, *, allowed_projects: set[str]):
         remote = self.remote_factory(self.host(host_id))
         imported = []

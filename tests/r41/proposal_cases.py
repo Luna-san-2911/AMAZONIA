@@ -60,8 +60,6 @@ def proposal_cases(home, tmp_path, monkeypatch):
     for name, factory in PARAMETERS.items():
         if name not in cases:
             cases[name] = factory(world, True)
-    for name in ("start_evolution", "schedule_evolution"):
-        cases[name]["model"] = "ollama-local:fixture"
 
     variants = [
         ("code_task", "method-and-default-tests", {**code, "write": True, "method": "review",
@@ -74,8 +72,6 @@ def proposal_cases(home, tmp_path, monkeypatch):
         ("investigate_dossier", "abstracts", {**dossier, "include_abstracts": True, "parallel": 1}),
         ("visual_review", "pdf-page", {**visual, "path": "fixture.pdf", "page": 2}),
         ("inspect_local", "offset", {"project": "repo-1", "path": "fixture.png", "offset": 1}),
-        ("start_evolution", "default-model", {k: v for k, v in cases["start_evolution"].items() if k != "model"}),
-        ("schedule_evolution", "default-model", {k: v for k, v in cases["schedule_evolution"].items() if k != "model"}),
         ("submit_campaign", "with-qc", {**cases["submit_campaign"], "qc_plan": qc}),
         ("test_worktree", "default-timeout", {"key": "w-known", "argv": ["pytest"]}),
         ("search_literature", "default-limit", {"query": "variant calling"}),

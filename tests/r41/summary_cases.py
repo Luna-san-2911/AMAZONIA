@@ -109,8 +109,6 @@ def records() -> dict[str, dict]:
     cases["variant/learn-instinct-retire"] = _variant(signed, "learn_instinct/standard", retire)
     cases["variant/learn-instinct-project-record"] = _variant(signed, "learn_instinct/standard", scoped_record)
 
-    cases["variant/set-evolution-enabled-true"] = _variant(
-        signed, "set_evolution_enabled/standard", lambda p: p.update(enabled=True))
     cases["variant/authorize-entire-review-enabled"] = _variant(
         signed, "authorize_entire_review/standard", lambda p: p.update(enabled=True))
 

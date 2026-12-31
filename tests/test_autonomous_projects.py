@@ -196,10 +196,6 @@ def test_home_refresh_harvests_remote_knowledge_without_agent_or_new_approval(tm
     assert [op for op, _ in calls] == ["project_status", "knowledge", "ack"]
     note = tmp_path / "vault" / "Projects" / "blueberry" / "Observations" / "k-progress.md"
     assert note.is_file()
-    fleet = home.ecosystem_scorecard()
-    assert fleet["measurements"]["model_turns"] == 3
-    assert fleet["by_model"]["ollama-local:test"]["qc_passed"] == 1
-    assert "Reconcile independent scientific QC and acceptance" in fleet["optimization_signals"]
 
 
 def test_project_campaign_lost_submission_reply_is_reported_as_unresolved(runtime, monkeypatch):

@@ -26,10 +26,6 @@ def internal_command(args):
         return project_tests_cli.cli(args)
     if args.command == "actions": # Read-only effect-class table.
         return action_effects.cli(args)
-    if args.command == "_evolve": # Worker entry point has no Home store.
-        from .evolution import worker_main
-        print(json.dumps(worker_main(args.work)))
-        return 0
     from .remote import configure, config_for, dispatch, run_controller
     store = Store(args.state)
     if args.command == "_rpc":
@@ -50,10 +46,6 @@ def internal_command(args):
     if args.command == "_discover":
         from .discovery import refresh
         print(json.dumps(refresh(store, config_for(store))))
-        return 0
-    if args.command == "_evolution_tick":
-        from .evolution import tick_due
-        print(json.dumps(tick_due(store)))
         return 0
     if args.command == "_scientific_qc":
         from .scientific_qc import run_qc

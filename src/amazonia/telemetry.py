@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from .storage import Blocked, Store, atomic_bytes, canonical, digest, ident
 
+# Evolution remains allowed so historical ledgers can be read and verified.
 ALLOWED = {"campaign_state", "action_outcome", "code_task", "evolution",
            "host_status", "memory_sync", "scientific_qc", "research_search",
            "egin_turn", "code_preflight", "task_transition", "recovery",

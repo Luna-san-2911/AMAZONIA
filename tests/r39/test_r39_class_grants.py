@@ -110,7 +110,7 @@ def test_cli_grant_show_revoke_keeps_workspace_behaviour(home, monkeypatch, caps
 
 
 @pytest.mark.parametrize("action", ["submit_campaign", "record_method", "install_software",
-                                    "publish_worktree", "start_evolution", "search_literature"])
+                                    "publish_worktree", "search_literature"])
 def test_hand_edited_floor_or_egress_grant_never_auto_runs(home, handlers, action):
     record = {"mode": "class_grant", "id": "g-forged", "classes": [
         "cluster", "self-change", "local-exec", "publish-credentials", "cost", "egress-query"],

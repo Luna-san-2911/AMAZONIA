@@ -130,7 +130,7 @@ CONDITIONAL = [
 
 # The exact per-scope text: an extra field or a wrong "optional" fails here.
 BY_SCOPE = {
-    "inspect_status": (' overview, evolution: none; activity: limit, key raw = full records;\n'
+    "inspect_status": (' overview: none; activity: limit, key raw = full records;\n'
                        'host: host, key verification = SSH checks; input: host, key = input ID;\n'
                        'campaign, scientific_qc, autonomous_project: host, campaign = campaign or project ID.'),
     "read_context": (' projects, autonomous_projects, active_project, preferences, memory_domains: none;\n'
@@ -188,12 +188,15 @@ def test_specs_are_deterministic_across_processes_and_hash_seeds():
 
 
 def strip_choices(rows):
-    """The specs without descriptions and the new action enum: what schema change must not change."""
+    """The specs without descriptions or removed evolution choices."""
     rows = copy.deepcopy(rows)
     for row in rows:
         row.pop("description")
         if row["name"] == "action_schema":
             row["inputSchema"]["properties"]["action"].pop("enum", None)
+        if row["name"] == "inspect_status":
+            scope = row["inputSchema"]["properties"]["scope"]
+            scope["enum"] = [value for value in scope["enum"] if value != "evolution"]
     return rows
 
 
@@ -202,7 +205,13 @@ def test_only_descriptions_and_the_action_enum_change():
     old, new = by_name(PREVIOUS), by_name(specs())
     for name in new:
         if name != "action_schema":
-            assert new[name]["inputSchema"] == old[name]["inputSchema"], name
+            if name == "inspect_status":
+                old_schema = copy.deepcopy(old[name]["inputSchema"])
+                scope = old_schema["properties"]["scope"]
+                scope["enum"] = [value for value in scope["enum"] if value != "evolution"]
+                assert new[name]["inputSchema"] == old_schema, name
+            else:
+                assert new[name]["inputSchema"] == old[name]["inputSchema"], name
 
 
 def test_the_specs_growth_is_bounded():
