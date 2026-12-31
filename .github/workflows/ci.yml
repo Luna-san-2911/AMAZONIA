@@ -108,6 +108,10 @@ jobs:
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
         run: python -m pytest -q -rs tests/test_egin_runtime.py -k "real_pinned or native_eval_command"
+      - name: Verify native Home checkpoint migration and ACP approvals
+        env:
+          AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
+        run: python -m pytest -q -rs tests/r42/test_r42_r41_checkpoint_migration.py tests/r40/test_r40_e2e_native.py -k "r41_checkpoint_migration or acp_manual_note or acp_floor_proposal"
       - name: Recover R23 records and rehearse rollback with native Egin
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
@@ -149,7 +153,7 @@ jobs:
           .\.amazonia-home\Scripts\amazonia.exe --version
           .\.amazonia-home\Scripts\amazonia.exe --help
           python scripts/bootstrap.py --dry-run
-          .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_egin_install.py tests/test_egin_runtime.py tests/test_bootstrap_runtime.py tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py tests/test_setup_hardening.py tests/test_project_memory.py tests/test_learning.py tests/test_learning_assets.py tests/test_autonomous_projects.py tests/test_entire_agent.py
+          .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_egin_install.py tests/test_egin_runtime.py tests/test_bootstrap_runtime.py tests/test_home_installation.py tests/test_setup_repairs.py tests/test_account_setup.py tests/test_setup_hardening.py tests/test_project_memory.py tests/test_learning.py tests/test_autonomous_projects.py tests/test_entire_agent.py
           .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_ssh_onboarding.py tests/test_home_deployment.py tests/test_bootstrap.py tests/test_chat.py
           .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/r42
       - name: Select stable Rust toolchain
@@ -179,6 +183,10 @@ jobs:
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
         run: .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/test_egin_runtime.py -k real_pinned
+      - name: Verify native Home checkpoint migration and ACP approvals
+        env:
+          AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home
+        run: .\.amazonia-home\Scripts\python.exe -m pytest -q -rs tests/r42/test_r42_r41_checkpoint_migration.py tests/r40/test_r40_e2e_native.py -k "r41_checkpoint_migration or acp_manual_note or acp_floor_proposal"
       - name: Recover R23 records and rehearse rollback with native Egin
         env:
           AMAZONIA_EGIN_TEST_STATE: ${{ runner.temp }}/amazonia-home

@@ -1,15 +1,41 @@
-"""Small versioned packaged skill library and user plotting preferences."""
-from .skill_assets import AGENT, asset_path, packaged_asset, effective_asset
+"""Read-only packaged skill library and user plotting preferences."""
+from importlib.resources import files
+
 from .storage import Store, ident, Blocked
+
+AGENT = files("amazonia").joinpath("agent")
+
+# Historical receipt paths now resolve directly to the shipped references.
+_ROLE_REFERENCES = {
+    "core": "project-memory/references/recall.md",
+    "code": "github-development/references/coding.md",
+    "scout": "scientific-research/references/review.md",
+}
+
+
+def asset_path(kind: str, name: str) -> str:
+    name = ident(name)
+    if kind == "role" and name in _ROLE_REFERENCES:
+        return "src/amazonia/agent/skills/" + _ROLE_REFERENCES[name]
+    if kind == "skill" and AGENT.joinpath("skills", name, "SKILL.md").is_file():
+        return "src/amazonia/agent/skills/" + name + "/SKILL.md"
+    raise Blocked("Unknown packaged skill or role")
+
+
+def packaged_asset(kind: str, name: str) -> str:
+    relative = asset_path(kind, name).removeprefix("src/amazonia/")
+    path = AGENT.joinpath(*relative.removeprefix("agent/").split("/"))
+    if not path.is_file():
+        raise Blocked("Packaged guidance missing")
+    return path.read_text(encoding="utf-8")
 
 
 def skill(name: str, store=None) -> str:
-    return effective_asset(store, "skill", name)
+    return packaged_asset("skill", name)
 
 
 def code_guidance(store, selected, project, objective):
     """Bind selected skill revisions and scoped behavior to the approved task."""
-    from .learning import guidance
     from .storage import canonical
     if (not isinstance(selected, list) or len(selected) > 5
             or any(not isinstance(name, str) for name in selected)):
@@ -17,12 +43,12 @@ def code_guidance(store, selected, project, objective):
     text = "\n\n".join(skill(name, store) for name in selected)
     if "visualization" in selected:
         text += "\nVisualization preferences:\n" + canonical(preferences(store)).decode()
+    coding = skill_reference("github-development", "references/coding.md")
     procedure = skill_reference("github-development", "references/engineering.md")
-    learned = guidance(store, "code", project, objective)
-    snapshot = "\n\n".join((learned, procedure, text)).strip()
+    snapshot = "\n\n".join((coding, procedure, text)).strip()
     if len(snapshot) > 16000 or len(snapshot) + len(objective) > 38000:
         checklist = skill_reference("github-development", "references/engineering-checklist.md")
-        snapshot = "\n\n".join((learned, checklist, text)).strip()
+        snapshot = "\n\n".join((coding, checklist, text)).strip()
     if len(snapshot) > 16000 or len(snapshot) + len(objective) > 38000:
         raise Blocked("Coding guidance exceeds context budget; select fewer skills")
     return snapshot

@@ -23,7 +23,7 @@ import pytest
 from amazonia import egin_install, egin_runtime, providers, route_context, trace
 from amazonia.egin_runtime import EGIN_REVISION, EginSession, model_settings
 from amazonia.process import Result, run
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, digest
 
 from .test_r38_route_context import NAVIGATOR, NEMOTRON, OTHERS, PINNED, SPECS, _binding, _record, ping

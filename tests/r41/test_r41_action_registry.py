@@ -26,10 +26,9 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 # in the same commit as the frozen specs.
 RELEASED_NAMES = (
     "accept_campaign", "answer_project", "authorize_entire_capture", "authorize_entire_review",
-    "authorize_project", "browser_check", "code_task", "control_learning_update",
-    "evaluate_learning_update", "import_engine_evidence", "import_entire_evidence", "inspect_local",
-    "install_software", "investigate_code", "investigate_dossier", "learn_instinct",
-    "literature_search_plan", "pause_campaign", "pause_project", "prepare_learning_update",
+    "authorize_project", "browser_check", "code_task", "import_engine_evidence",
+    "import_entire_evidence", "inspect_local", "install_software", "investigate_code",
+    "investigate_dossier", "literature_search_plan", "pause_campaign", "pause_project",
     "preview_worktree", "publish_worktree", "record_method", "register_host", "register_input",
     "register_project", "register_remote_project", "remember", "research_dossier", "resume_campaign",
     "resume_project", "search_literature", "search_repositories", "set_visualization",
@@ -50,16 +49,14 @@ RELEASED_CLASSES = {
     "accept_campaign": "cluster", "answer_project": "cluster", "authorize_project": "cluster",
     "resume_campaign": "cluster", "resume_project": "cluster", "submit_campaign": "cluster",
     "submit_scientific_qc": "cluster",
-    "evaluate_learning_update": "cost",
-    "control_learning_update": "self-change", "learn_instinct": "self-change",
-    "prepare_learning_update": "self-change", "record_method": "self-change",
+    "record_method": "self-change",
     "authorize_entire_capture": "publish-credentials", "authorize_entire_review": "publish-credentials",
     "publish_worktree": "publish-credentials", "install_software": "local-exec",
 }
 RELEASED_NEVER_AUTO = {"remember", "register_host", "register_input", "import_engine_evidence",
                        "import_entire_evidence", "research_dossier", "literature_search_plan",
                        "investigate_dossier"}
-RELEASED_TABLE_DIGEST = "cefdf920e55b430288501bc6406723f3c71277939ea916e422b230643a280fef"
+RELEASED_TABLE_DIGEST = "4291c40daa4b59041f35a6deaa52fa75e677720c93cbee61c866159cbcfb8122"
 
 
 # --- the registry reproduces what the hand-kept lists said -------------------------------

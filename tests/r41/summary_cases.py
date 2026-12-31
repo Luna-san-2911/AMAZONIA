@@ -100,15 +100,6 @@ def records() -> dict[str, dict]:
     cases["variant/install-software-conda"] = _variant(signed, "install_software/standard", conda_recipe)
     cases["variant/install-software-container"] = _variant(signed, "install_software/standard", container_recipe)
 
-    def retire(parameters):
-        parameters.update(operation="retire")
-
-    def scoped_record(parameters):
-        parameters.update(project="repo-1", expected_revision="r-1")
-
-    cases["variant/learn-instinct-retire"] = _variant(signed, "learn_instinct/standard", retire)
-    cases["variant/learn-instinct-project-record"] = _variant(signed, "learn_instinct/standard", scoped_record)
-
     cases["variant/authorize-entire-review-enabled"] = _variant(
         signed, "authorize_entire_review/standard", lambda p: p.update(enabled=True))
 

@@ -294,7 +294,7 @@ class Home:
                     errors[project] = str(exc)[:500]
                     self.store.put("autonomous_home_warnings", project,
                                    {"status": "remote_unavailable_or_requires_reconciliation"})
-            # The existing outbox/ack exchange, not Obsidian files, controls
+            # The existing outbox/ack exchange, not vault files, controls
             # deduplication. Group project IDs by host to avoid extra SSH calls.
             for host, projects in sorted(by_host.items()):
                 try:

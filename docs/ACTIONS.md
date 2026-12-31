@@ -11,8 +11,8 @@ Generated from the folders of `src/amazonia/action_defs/` by `python -m amazonia
 | remote-maintenance | no | sync_memory |
 | pause | no | pause_campaign, pause_project |
 | cluster | yes | accept_campaign, answer_project, authorize_project, resume_campaign, resume_project, submit_campaign, submit_scientific_qc |
-| cost | yes | evaluate_learning_update |
-| self-change | yes | control_learning_update, learn_instinct, prepare_learning_update, record_method |
+| cost | yes |  |
+| self-change | yes | record_method |
 | publish-credentials | yes | authorize_entire_capture, authorize_entire_review, publish_worktree |
 | local-exec | yes | install_software |
 
@@ -40,19 +40,15 @@ A grant never auto-runs these actions, whatever its class; they wait for a termi
 | `authorize_project` | asks: floor class | yes | any turn |
 | `browser_check` | yes: the browser context is offline and serves only the approved files | yes | any turn |
 | `code_task` | condition: code_task_route_and_sandbox | yes | any turn |
-| `control_learning_update` | asks: floor class | yes | any turn |
-| `evaluate_learning_update` | asks: floor class | yes | any turn |
 | `import_engine_evidence` | asks: never auto-run | yes | any turn |
 | `import_entire_evidence` | asks: never auto-run | yes | any turn |
 | `inspect_local` | yes: a bounded read under registered roots; credentials are refused | no: local, bounded file reads only | any turn |
 | `install_software` | asks: floor class | yes | any turn |
 | `investigate_code` | condition: free_model_route | yes | any turn |
 | `investigate_dossier` | asks: never auto-run | yes | any turn |
-| `learn_instinct` | asks: floor class | yes | when the message passes asks_to_learn |
 | `literature_search_plan` | asks: never auto-run | yes | any turn |
 | `pause_campaign` | yes: stops new work and starts nothing | yes | any turn |
 | `pause_project` | yes: stops new work and starts nothing | yes | any turn |
-| `prepare_learning_update` | asks: floor class | yes | when the message passes asks_to_learn |
 | `preview_worktree` | yes: reads the diff of a recorded worktree | yes | any turn |
 | `publish_worktree` | asks: floor class | yes | any turn |
 | `record_method` | asks: floor class | yes | any turn |

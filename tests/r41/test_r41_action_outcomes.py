@@ -41,8 +41,7 @@ def test_every_outcome_matches_the_capture_before_the_move():
 def test_each_branch_has_verified_failed_or_unverified_and_malformed_cases():
     keys = set(records())
     for action in ("browser_check", "code_task", "test_worktree", "install_software", "accept_campaign",
-                   "register_project", "register_remote_project", "publish_worktree",
-                   "evaluate_learning_update"):
+                   "register_project", "register_remote_project", "publish_worktree"):
         assert {f"{action}/verified", f"{action}/malformed"} <= keys
     assert any(key.startswith("code_task/") and key.endswith(("bug_repair", "web", "file")) for key in keys)
     assert {"remember/default", "no_such_action/default"} <= keys

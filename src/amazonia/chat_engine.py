@@ -94,7 +94,7 @@ def follow_up_text(selection, status, via):
             "and it was executed. "
             "Retrieve its recorded result with action_history. "
             "Continue within the approved scope; propose new effects for review. "
-            "If the result provides a reusable verified lesson, inspect learning evidence.")
+            "If the user asks to keep a reusable lesson, propose remember for terminal approval.")
 
 
 @dataclass

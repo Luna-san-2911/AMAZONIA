@@ -39,7 +39,7 @@ def migration_status(store, selection, checkpoint, known):
     from .egin_runtime import EGIN_REVISION, definition_settings
     from .model_profiles import home_prompt
     from .route_context import session_settings
-    from .skill_assets import AGENT
+    from .skills import AGENT
     found = marker(store, checkpoint)
     if found and found.get("state") in ("pending", "restoring"):
         return "archive_pending" if found["state"] == "pending" else "restore_pending"

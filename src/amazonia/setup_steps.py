@@ -20,7 +20,7 @@ from .chat_banner import route, sandbox
 from .context_compaction import TRIGGER
 from .context_window import limits
 from .route_context import CEILINGS, new_session_ceiling, refresh, with_ceiling
-from .skill_assets import AGENT
+from .skills import AGENT
 from .storage import Blocked
 from .workspace_mode import current, grant, mode_rows
 

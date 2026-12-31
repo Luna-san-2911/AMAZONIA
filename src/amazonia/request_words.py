@@ -1,4 +1,4 @@
-"""Keyword tests for what a user message asks for: registration, learning and keeping notes.
+"""Keyword tests for what a user message asks for: registration and keeping notes.
 
 These are a conservative keyword heuristic, not intent understanding. They fail closed:
 no matching words means the gated action is refused and the model must suggest it instead.
@@ -14,9 +14,6 @@ _ADD = re.compile(r"\b(add|create|track|onboard|import|set ?up|agrega\w*|a[ñn]a
                   + _NOUN + r"\b")
 _REGISTER_FORMS = ("register", "registered", "registering", "registration", "registrar", "registra",
                    "registre", "registralo", "regístralo", "registro")
-_LEARN = re.compile(r"\b(learn\w*|remember\w*|aprend\w*|recuerd\w*|keep (it |this |that )?in mind"
-                    r"|save (it |this |that )?as an? (rule|skill|lesson|instinct)"
-                    r"|update (yourself|your (skills?|instincts?|rules?)))\b")
 _KEEP = re.compile(r"\b(remember\w*|keep (it |this |that )?in mind|note (this|that|it) down|recuerda\w*)\b")
 
 
@@ -47,10 +44,6 @@ def asks_to_register(folded: str) -> bool:
            for w in words):
         return True
     return bool(_ADD.search(folded))
-
-
-def asks_to_learn(folded: str) -> bool:
-    return bool(_LEARN.search(folded))
 
 
 def asks_to_keep(folded: str) -> bool:

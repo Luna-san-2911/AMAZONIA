@@ -24,7 +24,7 @@ import json
 import time
 from dataclasses import dataclass
 
-from .skill_assets import AGENT
+from .skills import AGENT
 from .storage import Blocked, digest
 
 # sha256(prompt + "\n") of each previous Home prompt, as the system message carries it.

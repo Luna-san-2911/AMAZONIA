@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.skills import available_skills, skill, skill_catalog, skill_reference
 from amazonia.storage import Blocked
 

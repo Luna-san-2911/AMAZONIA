@@ -29,7 +29,7 @@ from .readable_outputs import when
 from .remote_config import is_remote
 from .resume_rules import checkpoint_turn, ssh_unfinished as _unfinished_ssh
 from .route_context import session_ceiling, with_ceiling
-from .skill_assets import AGENT
+from .skills import AGENT
 from .storage import Blocked, ident
 from .worker_sandbox import engine_state
 

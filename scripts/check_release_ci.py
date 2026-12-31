@@ -6,15 +6,16 @@ import re
 
 RECOVERY = "Recover R23 records and rehearse rollback with native Egin"
 NATIVE = "Real Egin binary with local mock model and MCP boundary"
+HOME_MIGRATION = "Verify native Home checkpoint migration and ACP approvals"
 PACKAGE = "Build and verify the complete packaged definition"
 REQUIRED = {
     "python": ("Run fast regression and simulated SLURM tests", "Verify package and CLI"),
     "distribution (ubuntu-latest)": (PACKAGE,),
     "distribution (windows-latest)": (PACKAGE,),
-    "integrations": ("Verify complete Home installer and real offline sandbox", NATIVE, RECOVERY,
+    "integrations": ("Verify complete Home installer and real offline sandbox", NATIVE, HOME_MIGRATION, RECOVERY,
                      "Verify real PR 33 and R37 wheel upgrades and the simulated deployment"),
     "windows-install": ("Verify complete Windows Home installer",
-                        "Real native Egin binary with local mock model and MCP boundary", RECOVERY),
+                        "Real native Egin binary with local mock model and MCP boundary", HOME_MIGRATION, RECOVERY),
 }
 
 

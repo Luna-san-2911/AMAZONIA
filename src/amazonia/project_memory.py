@@ -1,6 +1,6 @@
 """Evidence-linked project index and tiny, on-demand conversation briefs.
 
-The Store is authoritative. Obsidian holds rebuildable, human-readable views.
+The Store is authoritative. The vault holds rebuildable, human-readable views.
 No LLM is called for indexing, extraction or retrieval. Raw prompts, logs,
 genotypes, credentials and error messages are never copied into this index.
 """
@@ -27,7 +27,7 @@ OUTCOMES = MEMORY_OUTCOMES
 
 
 def verified_evidence(store: Store, project: str) -> list[dict]:
-    """Copy only independently verified project evidence, never learning prompts."""
+    """Copy only independently verified project evidence."""
     if not project:
         return []
     project = ident(project)
@@ -265,7 +265,7 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
         try:
             _write_reusable_recoveries(vault)
         except (Blocked, OSError, ValueError) as exc:
-            # A secondary Obsidian index must not replay a completed action.
+            # A secondary vault index must not replay a completed action.
             vault.store.put("project_memory_warnings",
                             "knowledge-" + digest(project)[:32],
                             {"status": "shared_index_needs_reconciliation",

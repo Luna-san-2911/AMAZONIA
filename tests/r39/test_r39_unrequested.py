@@ -1,9 +1,7 @@
-"""`propose` refuses registrations and self-changes the user did not ask for this turn.
+"""`propose` refuses registrations the user did not ask for this turn.
 
 Real failures in the owner's chat:
 - "can you inspect my download directory" -> the model proposed register_project.
-- "review from internet the advantages" -> after an approved search, the model proposed
-  prepare_learning_update.
 
 Home classifies the user text server-side (chat._prepare_prompt) and stores only the outcome;
 the model cannot set it. A keyword heuristic that fails closed: it reduces unrequested
@@ -43,7 +41,6 @@ def _blocked(failed, error):
 def test_gated_names_are_real_actions():
     from amazonia.action_names import ACTION_NAMES
     assert set(GATED_ACTIONS) == {"register_project", "register_remote_project",
-                                  "prepare_learning_update", "learn_instinct",
                                   "remember", "register_input"}  # actions that need a user request this turn
     assert set(GATED_ACTIONS) <= set(ACTION_NAMES)
 
@@ -64,16 +61,6 @@ def test_register_request_reaches_normal_pending_approval(core_call, home, proje
     assert not failed, result
     assert result["status"] == "pending"
     assert len(home.store.items("proposals")) == 1
-
-
-def test_learning_update_after_search_is_refused(core_call, home):
-    record_user_turn(home.store, SESSION, "review from internet the advantages")
-    failed, error = core_call("propose", {"action": "prepare_learning_update",
-                                          "parameters": {"project": "proj-x", "skill": "x"}})
-    _blocked(failed, error)
-    failed, error = core_call("propose", {"action": "learn_instinct", "parameters": {}})
-    _blocked(failed, error)
-    assert home.store.items("proposals") == []
 
 
 def test_no_recorded_turn_fails_closed(core_call, home):
@@ -116,16 +103,8 @@ def _register(core_call, project_dir):
     ("add a test to my project", "register_project", False),
     ("check the package registry", "register_project", False),
     ("what project am I in?", "register_project", False),
-    ("review from internet the advantages", "prepare_learning_update", False),
-    ("improve this figure", "prepare_learning_update", False),
-    ("list my skills", "prepare_learning_update", False),
-    ("learn from this and update your skill", "prepare_learning_update", True),
-    ("remember this as an instinct", "learn_instinct", True),
-    ("keep that in mind next time", "learn_instinct", True),
-    ("save this as a rule", "prepare_learning_update", True),
-    ("aprende esto", "learn_instinct", True),
-    ("recuerda esto", "learn_instinct", True),
-    ("", "learn_instinct", False),
+    ("please remember the reviewed note", "remember", True),
+    ("what should I do next?", "remember", False),
     ("please register project X", "inspect_local", True),
 ])
 def test_heuristic(text, action, expected):
@@ -156,10 +135,7 @@ def test_affirmation_after_refusal_allows_only_the_suggested_action_once(core_ca
     record_user_turn(home.store, SESSION, "Sí!")
     row = home.store.get(COLLECTION, SESSION)
     assert row["affirmed"] and row["requested"] == ["register_project"] and row["suggested"] == ""
-    _blocked(*core_call("propose", {"action": "learn_instinct", "parameters": {}}))
     assert not _register(core_call, project_dir)[0]
-    record_user_turn(home.store, SESSION, "ok")  # suggested now learn_instinct from the refusal above
-    assert home.store.get(COLLECTION, SESSION)["requested"] == ["learn_instinct"]
     record_user_turn(home.store, SESSION, "go ahead")  # no new refusal: nothing suggested
     assert home.store.get(COLLECTION, SESSION)["requested"] == []
 

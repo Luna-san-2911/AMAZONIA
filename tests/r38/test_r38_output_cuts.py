@@ -18,7 +18,7 @@ from amazonia.home import Home
 from amazonia.model_profiles import home_prompt
 from amazonia.process import Result
 from amazonia.setup_steps import _tool_specs
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Store
 from amazonia.task_runtime import finish_turn, task_state
 
