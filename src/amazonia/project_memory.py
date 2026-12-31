@@ -26,6 +26,33 @@ KINDS = MEMORY_KINDS | {"remote_observation"}
 OUTCOMES = MEMORY_OUTCOMES
 
 
+def verified_evidence(store: Store, project: str) -> list[dict]:
+    """Copy only independently verified project evidence, never learning prompts."""
+    if not project:
+        return []
+    project = ident(project)
+    record = store.get("project_memory", project, {})
+    rows = []
+    for event in record.get("recent", []):
+        if (event.get("independently_verified") is not True
+                or event.get("outcome") not in {"verified", "accepted"}):
+            continue
+        fields = {key: event[key] for key in (
+            "source", "kind", "scope", "outcome", "independently_verified", "evidence")}
+        receipt = store.get("project_memory_receipts",
+                            "e-" + digest([project, event["source"]])[:40], {})
+        if receipt.get("digest") == digest(fields):
+            rows.append({"id": event["source"], "type": "verified_outcome",
+                         "kind": event["kind"], "scope": event["scope"],
+                         "verification": event["evidence"]})
+    for lesson in record.get("lessons", []):
+        rows.append({"id": "recovery:" + digest(lesson)[:32],
+                     "type": "verified_recovery", "kind": lesson["kind"],
+                     "scope": lesson["scope"], "references": lesson["evidence"],
+                     "limitation": "Recovery does not establish root cause"})
+    return rows[-24:]
+
+
 def _memory(action: str):
     """The memory rule an action folder declares, or None for an unknown or untracked action."""
     from .action_registry import registry

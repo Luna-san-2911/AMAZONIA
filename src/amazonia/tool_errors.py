@@ -29,6 +29,33 @@ _IPV4 = re.compile(r'\b(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]
 _HOSTPORT = re.compile(r'\b[\w-]+(?:\.[\w-]+)+:\d{2,5}\b')
 _HEX = re.compile(r'(?<![\w-])[0-9a-fA-F]{32,}(?![\w-])')
 _IPV6 = re.compile(r'(?<![\w:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])')
+_CREDENTIALS = re.compile(
+    r"(?i)(?:-----begin [a-z ]*private key-----"
+    r"|hf_[a-z0-9_-]+|nvapi-[a-z0-9_-]+|AIza[a-z0-9_-]+"
+    r"|glpat-[a-z0-9_-]+|gh[pousr]_[a-z0-9]{20,}"
+    r"|github_pat_[a-z0-9_]+|xox[baprs]-[a-z0-9-]+"
+    r"|sk-[a-z0-9_-]+|AKIA[A-Z0-9]{16}"
+    r"|bearer\s+[a-z0-9._~-]+"
+    r"|\b[a-z0-9_]*(?:token|secret|password|passwd|api_key|apikey|authorization)"
+    r"[a-z0-9_]*\s*[=:]\s*[^\s\"';,]+)"
+)
+
+
+def looks_credential(text: object) -> bool:
+    """Detect synthetic credentials without privacy-redacting ordinary research references."""
+    if not isinstance(text, str):
+        return True
+    if _CREDENTIALS.search(text) or _HEX.search(text):
+        return True
+    if "/" not in text and "\\" not in text and ":" not in text:
+        for match in _SECRET_RUN.finditer(text):
+            value = match.group(0)
+            mixed = (any(char.isupper() for char in value) and any(char.islower() for char in value)
+                     and any(char.isdigit() for char in value))
+            if mixed:
+                return True
+    return False
+
 
 def _secret_run_repl(match):
     s = match.group(0)

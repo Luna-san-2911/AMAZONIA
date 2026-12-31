@@ -170,6 +170,15 @@ AMAZONIA uses **one guided setup** instead of a separate general check command:
   Markdown memory needs no Obsidian account. Obsidian Sync and existing Entire Trail review remain opt-in.
   Local Egin checkpoint capture requires separate authorization for each Git project.
 
+Home note storage uses descriptor-relative operations on Linux local ext4, XFS,
+Btrfs, tmpfs and overlay filesystems. It pins directory and leaf identities and
+rejects mount crossings. Windows and filesystems outside this list lack
+scoped note support. When Linux filesystem or mount inspection fails, note
+operations stop with a protection error. Keep the vault root's outer ancestors
+operator-controlled and keep memory scope directories in place while writes
+run. Independent edits can overlap the store lock. Use `notes.reconcile`
+to recover an interrupted transaction whose recorded versions still match.
+
 Managed GitHub and Entire CLI downloads are pinned and checksum verified.
 Failed or interrupted binary promotions restore an executable backup when
 one is verified. Broken managed npm installs can be reconstructed from the
