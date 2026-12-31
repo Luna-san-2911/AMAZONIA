@@ -125,41 +125,6 @@ def test_five_remote_workers_maximum(runtime):
         register_project(store, sixth.record(), sixth.fingerprint, scheduler=scheduler)
 
 
-def test_low_risk_improvement_is_local_and_heldout_gated(runtime):
-    from amazonia.ecosystem_optimizer import submit_candidate, evaluate_pending
-    from amazonia.project_memory import observe
-    from amazonia.memory import Vault
-    store, scheduler, _, _ = runtime
-    cases = [{"prompt": "known 1", "expected": "safe", "held_out": False},
-             {"prompt": "known 2", "expected": "safe", "held_out": False},
-             {"prompt": "novel case", "expected": "read tests", "held_out": True}]
-    grant = grant_for(runtime, auto_learning=True, evaluation_cases=cases)
-    register_project(store, grant.record(), grant.fingerprint, scheduler=scheduler)
-    observe(Vault(store.root / "remote_learning_vault", store), grant.id,
-            "remote:qc1", "campaign", "campaign:qc1", "verified",
-            independently_verified=True, evidence="qc:qc1")
-    candidate = submit_candidate(store, grant, "Unexpected test failure",
-                                 "read tests", "remote:qc1")
-    assert candidate["status"] == "candidate"
-    with pytest.raises(Blocked, match="verified"):
-        submit_candidate(store, grant, "Missing data", "ignore errors", "fake")
-    calls = []
-    def answer(store, model, asset, prompt, timeout):
-        calls.append((asset, prompt))
-        if prompt == "novel case" and "Scoped reviewed experience:" in asset:
-            return "read tests"
-        return "safe"
-    result = evaluate_pending(store, grant, answer=answer, max_seconds=60)
-    assert result["status"] == "activated" and result["passed"]
-    assert len(calls) == 6
-    row = store.get("autonomous_improvements", candidate["id"])
-    assert row["instinct"]["activation"] == "automatic_within_reviewed_grant"
-    assert row["evaluation"]["passed"]
-    from amazonia.learning import scoped_instincts
-    assert scoped_instincts(store, grant.id, "code", "unexpected test failure")
-    assert not scoped_instincts(store, "", "code", "unexpected test failure")
-
-
 def test_home_refresh_harvests_remote_knowledge_without_agent_or_new_approval(tmp_path):
     from dataclasses import asdict
     from amazonia.home import Home

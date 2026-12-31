@@ -57,6 +57,7 @@ class ProjectGrant:
     qc_validator_sha256: str = ""
     qc_criteria: list[dict] = field(default_factory=list)
     qc_resources: Resources | None = None
+    # Read from grants already signed; these fields have no effect and stay for fingerprints.
     evaluation_cases: list[dict] = field(default_factory=list)
     auto_learning: bool = False
     entire_capture: bool = False
