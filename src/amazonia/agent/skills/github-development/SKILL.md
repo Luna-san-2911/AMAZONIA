@@ -13,4 +13,4 @@ version compatibility between Home and Remote installations.
 
 For a scoped worktree edit, see `references/coding.md`. Use `references/engineering.md` for planning, debugging, regression tests and semantic review. Inspect review_prompts in worktree previews against the full diff. Missing prompts do not imply correctness.
 
-After a verified recovery or an explicit researcher correction, inspect the project learning view. Check existing guidance before proposing a reusable update. Cite evidence IDs and scope the proposal to the project unless the researcher explicitly generalized it. For a skill improvement, compare the candidate against independently reviewed synthetic regression and held-out cases before activation. Roll back a regressing revision through the existing learning controls.
+After a verified recovery or explicit researcher correction, check the scoped notes index and update an existing note or request a terminal-approved `remember` proposal. Keep evidence references and project scope; notes remain advice, never permission.
