@@ -4,7 +4,7 @@ import pytest
 
 from amazonia.entire import read_trail
 from amazonia.process import Result
-from amazonia.storage import Blocked
+from amazonia.storage import Blocked, Store
 
 
 def test_native_transcript_export_is_not_an_agent_capability(tmp_path):

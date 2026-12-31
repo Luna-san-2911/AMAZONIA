@@ -56,7 +56,7 @@ RELEASED_CLASSES = {
 RELEASED_NEVER_AUTO = {"remember", "register_host", "register_input", "import_engine_evidence",
                        "import_entire_evidence", "research_dossier", "literature_search_plan",
                        "investigate_dossier"}
-RELEASED_TABLE_DIGEST = ""
+RELEASED_TABLE_DIGEST = "4291c40daa4b59041f35a6deaa52fa75e677720c93cbee61c866159cbcfb8122"
 
 
 # --- the registry reproduces what the hand-kept lists said -------------------------------

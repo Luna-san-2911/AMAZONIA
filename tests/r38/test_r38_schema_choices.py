@@ -185,7 +185,7 @@ def test_specs_are_deterministic_across_processes_and_hash_seeds():
 
 
 def strip_choices(rows):
-    """The specs without descriptions or removed evolution choices."""
+    """The specs without descriptions or choices intentionally removed from the live tools."""
     rows = copy.deepcopy(rows)
     for row in rows:
         row.pop("description")
@@ -194,21 +194,20 @@ def strip_choices(rows):
         if row["name"] == "inspect_status":
             scope = row["inputSchema"]["properties"]["scope"]
             scope["enum"] = [value for value in scope["enum"] if value != "evolution"]
+        if row["name"] == "read_context":
+            schema = row["inputSchema"]
+            scope = schema["properties"]["scope"]
+            scope["enum"] = [value for value in scope["enum"]
+                             if value not in {"learning", "instincts", "memory_domains"}]
+            schema["properties"].pop("role", None)
+        if row["name"] == "skill_library":
+            scope = row["inputSchema"]["properties"]["scope"]
+            scope["enum"] = [value for value in scope["enum"] if value != "asset"]
     return rows
 
 
-def test_only_descriptions_and_the_action_enum_change():
+def test_only_descriptions_action_names_and_retired_scopes_change():
     assert strip_choices(specs()) == strip_choices(PREVIOUS)
-    old, new = by_name(PREVIOUS), by_name(specs())
-    for name in new:
-        if name != "action_schema":
-            if name == "inspect_status":
-                old_schema = copy.deepcopy(old[name]["inputSchema"])
-                scope = old_schema["properties"]["scope"]
-                scope["enum"] = [value for value in scope["enum"] if value != "evolution"]
-                assert new[name]["inputSchema"] == old_schema, name
-            else:
-                assert new[name]["inputSchema"] == old[name]["inputSchema"], name
 
 
 def test_the_specs_growth_is_bounded():

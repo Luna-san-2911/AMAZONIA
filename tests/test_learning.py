@@ -16,7 +16,7 @@ def test_coding_approval_freezes_guidance_and_keeps_tool_count(tmp_path, monkeyp
                              "skills": ["hpc"]}, "session")
     frozen = pending["parameters"]["guidance_snapshot"]
     assert "github-development" not in frozen
-    assert "code review" in frozen.lower()
+    assert "use one amazonia identity" in frozen.lower()
     seen = {}
 
     def worker(store, **kwargs):
@@ -31,7 +31,7 @@ def test_coding_approval_freezes_guidance_and_keeps_tool_count(tmp_path, monkeyp
              .create_tools(home, actions, "session")}
     assert len(tools) == 8
     reference = tools["skill_library"]("reference", "github-development", "references/coding.md")
-    assert reference and "code review" in reference.lower()
+    assert reference and "existing\ntests and interfaces" in reference
 
 
 def test_remote_code_steps_freeze_separate_guidance_without_changing_legacy_contracts(
@@ -57,7 +57,7 @@ def test_remote_code_steps_freeze_separate_guidance_without_changing_legacy_cont
     contract = proposal["parameters"]["contract"]
     first, other = contract["steps"]
     assert "github-development" not in first["agent_guidance"]
-    assert "platform-aware" in first["agent_guidance"]
+    assert "Use one AMAZONIA identity" in first["agent_guidance"]
     assert "Okabe" in other["agent_guidance"]
     assert first["agent_guidance"] != other["agent_guidance"]
     assert Campaign.load(contract).fingerprint == proposal["parameters"]["fingerprint"]

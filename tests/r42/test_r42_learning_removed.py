@@ -42,6 +42,12 @@ def test_removed_actions_refuse_signed_proposals_and_allow_rejection(home, monke
         assert actions.reject(rec["id"], rec["session"]) == {"rejected": rec["id"]}
 
 
+def test_existing_code_task_proposal_keeps_its_signed_fingerprint():
+    rows = json.loads(SIGNED.read_text(encoding="utf-8"))
+    body = rows["code_task/standard"]
+    require_known({"id": "legacy-code-task", **body, "fingerprint": digest(body), "status": "pending"})
+
+
 def test_old_learning_rows_do_not_enter_chat_or_skill_text(home):
     store = home.store
     old = {
@@ -63,13 +69,16 @@ def test_old_learning_rows_do_not_enter_chat_or_skill_text(home):
 
     from amazonia.chat_engine import prepare_prompt
     prompt, _, _ = prepare_prompt(home, Agent(), "legacy-chat", "hello")
-    assert "PRIVATE-LEGACY-ACTION" in prompt
+    assert "PRIVATE-LEGACY-ACTION" not in prompt
     assert "PRIVATE-OVERLAY" not in prompt
     tools = {fn.__name__: fn for fn in create_tools(home, Actions(home), "legacy-chat")}
     assert len(tools) == 8
     assert tools["skill_library"]("read", "github-development") == skill("github-development")
-    assert all(b"PRIVATE" not in store.path(category, key).read_bytes()
-               for category, rows in before.items() for key in rows)
+    from amazonia.notes import read_all
+    imported = read_all(home.vault, "")
+    assert any("PRIVATE-LEGACY-ACTION" in row["text"] for row in imported)
+    assert all(store.path(category, key).read_bytes() == raw
+               for category, rows in before.items() for key, raw in rows.items())
 
 
 def test_retired_learning_worktree_cannot_be_published(home, tmp_path):
