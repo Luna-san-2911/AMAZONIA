@@ -225,9 +225,10 @@ def _memory_command(user, home, session, terminal):
             name, projects = target, [""] + ([focus] if focus else [])
         matches = [(project, row) for project in projects for row in notes.read_all(home.vault, project)
                    if row["name"] == name]
-        if command == "undo" and not matches:
-            matches = [(project, archived) for project in projects
-                       if (archived := read_archived(home.vault, project, name)) is not None]
+        if command == "undo":
+            live_projects = {project for project, _row in matches}
+            matches.extend((project, archived) for project in projects if project not in live_projects
+                           if (archived := read_archived(home.vault, project, name)) is not None)
         if len(matches) > 1:
             terminal.line(f"Name is present in both folders; use project/{name} or shared/{name}.", style="yellow")
             return True

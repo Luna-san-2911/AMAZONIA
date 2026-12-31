@@ -217,7 +217,7 @@ def test_acp_floor_proposal_waits_for_the_terminal_and_never_asks_the_client(nat
 
 
 def test_acp_real_floor_action_waits_for_terminal_without_permission_request(native, acp):
-    native.store.put("projects", "repo-1", {"id": "repo-1", "path": str(native.root)})
+    native.store.put("projects", "repo-1", {"id": "repo-1", "path": str(native.state.parent)})
     native.mock.replies.extend([
         call("propose", action="authorize_entire_capture",
              parameters={"project": "repo-1", "enabled": True}),

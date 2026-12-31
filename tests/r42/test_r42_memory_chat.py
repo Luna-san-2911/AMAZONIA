@@ -203,12 +203,13 @@ def test_memory_mutation_refuses_piped_confirmation_and_undo_reads_archive(tmp_p
     terminal = Terminal()
     monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
     _memory_command("/memory forget project/restore-me", home, "chat", terminal)
-    assert notes.read_all(home.vault, "repo-1") == []
+    assert len(notes.read_all(home.vault, "repo-1")) == 1
     assert any("trusted terminal" in line for line in terminal.lines)
     import io
     class TtyInput(io.StringIO):
         def isatty(self): return True
     monkeypatch.setattr("sys.stdin", TtyInput("y\n"))
+    _memory_command("/memory forget project/restore-me", home, "chat", terminal)
     _memory_command("/memory undo project/restore-me", home, "chat", terminal)
     restored = home.vault.root / "Projects/repo-1/_AMAZONIA/Memory/restore-me.md"
     assert restored.read_bytes() == original
