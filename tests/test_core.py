@@ -62,9 +62,8 @@ def test_skills_and_accessible_preferences(tmp_path):
     store = Store(tmp_path / "state")
     assert preferences(store)["palette_policy"] == "colorblind-friendly"
     assert "Okabe" in skill("visualization")
-    assert {"hpc", "genomics", "statistics", "software-onboarding",
-            "environment-management", "workspace-management",
-            "github-development"} <= set(available_skills())
+    assert {"hpc", "scientific-research", "software",
+            "workspace-management", "github-development"} <= set(available_skills())
     assert set_preferences(store, {"r_theme": "theme_user_custom.R"})["r_theme"] == "theme_user_custom.R"
     with pytest.raises(ValueError):
         set_preferences(store, {"unrelated_setting": "off"})

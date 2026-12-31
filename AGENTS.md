@@ -45,6 +45,7 @@ Each rule names the gate or source file that enforces it and the test that prove
 | Code compiles and has no undefined names | gates `compileall`, `ruff` | `tests/r40/test_r40_ci_parity.py::test_ci_gates_pass_as_in_ci`, `tests/r41/test_r41_gate_rejections.py::test_compileall_gate_rejects_a_syntax_error`, `tests/r41/test_r41_gate_rejections.py::test_ruff_gate_rejects_an_undefined_name` |
 | CI and local runs use one gate list | `scripts/ci_gates.py` | `tests/r40/test_r40_ci_parity.py::test_ci_workflow_calls_the_gate_script` |
 | Each packaged skill's folder, front-matter name and one-line description match | `src/amazonia/skills.py` | `tests/test_agent_runtime.py::test_packaged_skill_metadata_and_progressive_reads` |
+| At most ten packaged skills, with matching names, single-line descriptions, a word cap and existing references | gate `skills` | `tests/r42/test_r42_skills.py::test_skills_gate_rejects_an_eleventh_skill`, `tests/r42/test_r42_skills.py::test_skills_gate_rejects_a_oversized_skill`, `tests/r42/test_r42_skills.py::test_skills_gate_rejects_a_missing_reference`, `tests/r42/test_r42_skills.py::test_skills_gate_rejects_a_wrong_name`, `tests/r42/test_r42_skills.py::test_skills_gate_rejects_physical_description_continuations`, `tests/r42/test_r42_skills.py::test_skills_gate_rejects_duplicate_descriptions_even_if_last_is_valid` |
 
 ## Judgment calls
 

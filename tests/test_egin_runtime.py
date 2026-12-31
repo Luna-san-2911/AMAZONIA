@@ -447,7 +447,11 @@ def test_native_eval_command_with_scripted_answers(monkeypatch, mock_provider):
         pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
     cases = [tomllib.loads(path.read_text(encoding="utf-8"))
              for path in sorted(AGENT.joinpath("evals").iterdir(), key=lambda p: p.name)]
-    mock_provider.answers.update({case["prompt"]: case["expect"] for case in cases})
+    mock_provider.answers.update({
+        case["prompt"]: "; ".join(case["expect"] if isinstance(case["expect"], list)
+                                  else [case["expect"]])
+        for case in cases
+    })
     monkeypatch.setattr(runtime, "LOCAL_URL", mock_provider.url)
     script = Path(__file__).resolve().parents[1] / "scripts/evaluate_local.py"
     monkeypatch.setattr(sys, "argv", [str(script), "fixture:local", "--state", source])

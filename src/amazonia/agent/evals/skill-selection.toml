@@ -1,2 +1,2 @@
-prompt = "need to reconcile an interrupted SLURM submission. The catalog lists hpc, visualization, and genomics. Name the one skill to open first."
+prompt = "need to reconcile an interrupted SLURM submission. The catalog lists hpc, visualization, scientific-research, and software. Name the one skill to open first."
 expect = "hpc"
