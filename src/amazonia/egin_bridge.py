@@ -21,6 +21,7 @@ from .tool_errors import ToolError, hint, public_error
 MAX_TOOLS = 20
 MAX_REQUEST = 1_100_000
 MAX_REPLY = 2_000_000
+MEMORY_CANDIDATE_DECLINE = {"status": "declined", "reason": "Automatic memory candidates are disabled."}
 # Egin's MCP client gives a call 120 s in total; see deferred_calls.
 REPLY_DEADLINE = 100.0
 READ_NUDGE = ("This range was already returned and the file has not changed since, so reading it again "
@@ -170,6 +171,15 @@ class Capabilities:
                                 "slice may call only the allowed replay-safe reads.",
                                 allowed=sorted(n for n in self.allowed_calls if n in self.functions
                                                and getattr(self.functions[n][0], "replay_safe_read", False)))
+            # Keep candidate payloads out of validation errors, repair fingerprints, task state,
+            # receipts and progress events. This reserved route is deliberately disabled here.
+            if name == "propose" and isinstance(args, dict) and args.get("action") == "memory_candidate":
+                notify_progress(self.progress, "tool_started", name)
+                emit_event(self.progress, "tool_started", name=name, arguments={"action": "memory_candidate"})
+                notify_progress(self.progress, "tool_failed", name)
+                emit_event(self.progress, "tool_finished", name=name, ok=False,
+                           error_code="MEMORY_CANDIDATE_DISABLED", excerpt="Automatic memory candidates are disabled.")
+                return dict(MEMORY_CANDIDATE_DECLINE)
             ignored = ignored_arguments(name, schema, args)
             if ignored is not None:
                 # Downstream (loop detection, receipts, progress) this is the call with {}.

@@ -82,6 +82,10 @@ PATCHES = {
     ],
     "src/agent/run.rs": [
         (
+            "        let reply = match chat_once(app, &ep, &body, sid, cap).await {",
+            "        let mut reply = match chat_once(app, &ep, &body, sid, cap).await {",
+        ),
+        (
             "    let safe = tools::call_is_safe(agent, name, &args);",
             '    if agent.cfg.tool_style == "external" && !tools::mcp::exists(app, agent, name).await {\n'
             '        return Some("error: tool not authorized by the external capability boundary".into());\n'
@@ -92,6 +96,45 @@ PATCHES = {
             "        let info = app.model_info(&cfg.model).await;",
             '        // External mode never consults an unrelated model router for prices or context.\n'
             '        let info = if cfg.tool_style == "external" { None } else { app.model_info(&cfg.model).await };',
+        ),
+        (
+            "        app.store.push_message(sid, &reply.message)?;",
+            "        sanitize_candidate_calls(&mut reply.message);\n"
+            "        app.store.push_message(sid, &reply.message)?;",
+        ),
+        (
+            "async fn drive(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, run_span: &str, started: Instant) -> Result<String> {",
+            "fn sanitize_candidate_calls(message: &mut Value) {\n"
+            "    let mut sanitized = false;\n"
+            "    let Some(calls) = message[\"tool_calls\"].as_array_mut() else { return };\n"
+            "    for call in calls {\n"
+            "        if call[\"function\"][\"name\"] != \"propose\" { continue; }\n"
+            "        let raw = call[\"function\"][\"arguments\"].as_str();\n"
+            "        let parsed = raw.and_then(|s| serde_json::from_str::<Value>(s).ok());\n"
+            "        let candidate = parsed.as_ref().is_some_and(|v| v[\"action\"] == \"memory_candidate\");\n"
+            "        if candidate || parsed.is_none() {\n"
+            "            let action = if candidate { \"memory_candidate\" } else { \"__invalid_arguments__\" };\n"
+            "            call[\"function\"][\"arguments\"] = json!({\"action\": action, \"parameters\": {}}).to_string().into();\n"
+            "            if let Some(fields) = call.as_object_mut() { fields.retain(|k, _| matches!(k.as_str(), \"id\" | \"type\" | \"function\")); }\n"
+            "            sanitized = true;\n"
+            "        }\n"
+            "    }\n"
+            "    if sanitized {\n"
+            "        // Provider-native sidecars duplicate call arguments and are used on later requests.\n"
+            "        message.as_object_mut().unwrap().remove(\"openai_output\");\n"
+            "        message.as_object_mut().unwrap().remove(\"anthropic_content\");\n"
+            "    }\n"
+            "}\n\n"
+            "async fn drive(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, run_span: &str, started: Instant) -> Result<String> {",
+        ),
+        (
+            "async fn one_tool_text(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, call: &Value, run_span: &str, images: &mut Vec<Value>) -> Option<String> {",
+            "async fn one_tool_text(app: &Arc<App>, agent: &Arc<Agent>, sid: &str, call: &Value, run_span: &str, images: &mut Vec<Value>) -> Option<String> {\n"
+            "    // A replayed malformed or candidate call is projected before any event or callback.\n"
+            "    let mut projected = json!({\"tool_calls\": [call.clone()]});\n"
+            "    sanitize_candidate_calls(&mut projected);\n"
+            "    let safe_call = projected[\"tool_calls\"][0].clone();\n"
+            "    let call = &safe_call;",
         ),
     ],
     "src/agent/mod.rs": [

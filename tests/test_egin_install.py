@@ -58,6 +58,18 @@ def test_native_windows_logo_falls_back_without_unix_terminal_probe(tmp_path, mo
     assert "    None\n}\n\n#[cfg(unix)]\npub fn detect()" in logo
 
 
+def test_candidate_transport_patch_projects_before_storage_and_replay(tmp_path, monkeypatch):
+    root = fake_checkout(tmp_path, monkeypatch)
+    installer.patch_checkout(root)
+    run = (root / "src/agent/run.rs").read_text(encoding="utf-8")
+    assert "sanitize_candidate_calls(&mut reply.message);\n        app.store.push_message" in run
+    assert 'let candidate = parsed.as_ref().is_some_and(|v| v["action"] == "memory_candidate");' in run
+    assert 'let action = if candidate { "memory_candidate" } else { "__invalid_arguments__" };' in run
+    assert 'message.as_object_mut().unwrap().remove("openai_output");' in run
+    assert 'message.as_object_mut().unwrap().remove("anthropic_content");' in run
+    assert "sanitize_candidate_calls(&mut projected);" in run
+
+
 def test_runtime_patch_accepts_crlf_with_empty_context_line(tmp_path):
     source = tmp_path / "source"
     source.mkdir()

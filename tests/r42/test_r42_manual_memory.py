@@ -158,8 +158,9 @@ def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path, sco
     assert "outside the current active link index" in legacy_links
 
 
-def test_native_invalid_candidate_arguments_are_checkpointed_before_refusal(tmp_path, monkeypatch,
-                                                                            mock_provider):
+@pytest.mark.parametrize("malformed", [False, True], ids=["split-valid-arguments", "partial-json"])
+def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay(tmp_path, monkeypatch,
+                                                                                mock_provider, malformed):
     import os
     from amazonia import egin_runtime as runtime
     from amazonia.storage import Store
@@ -182,7 +183,12 @@ def test_native_invalid_candidate_arguments_are_checkpointed_before_refusal(tmp_
         "why": "Supported by " + quote, "support": {"start": 0, "end": 8},
         "unexpected": credential,
     }}
-    mock_provider.replies.extend([("amazonia__propose", arguments), "Candidate refused."])
+    raw = json.dumps(arguments)
+    if malformed:
+        raw = raw[:-1]
+    mock_provider.replies.extend([[("amazonia__propose", raw),
+                                   ("amazonia__inspect_status", {"scope": "overview"})],
+                                  "Candidate refused."])
     home = _home(tmp_path)
     session = runtime.EginSession(home.store, "native-candidate", "ollama-local:r42-fixture", "",
                                   create_tools(home, Actions(home), "native-candidate"))
@@ -193,12 +199,24 @@ def test_native_invalid_candidate_arguments_are_checkpointed_before_refusal(tmp_
     retained = json.dumps(checkpoint["messages"], ensure_ascii=False)
     native_events = json.dumps(checkpoint["events"], ensure_ascii=False)
     assert reply["text"] == "Candidate refused."
-    assert quote in retained and credential in retained
-    assert quote in native_events and credential in native_events
+    assert quote not in retained and credential not in retained
+    assert quote not in native_events and credential not in native_events
     outbound = json.dumps(mock_provider.requests[1]["messages"], ensure_ascii=False)
-    assert quote in outbound and credential in outbound
+    assert quote not in outbound and credential not in outbound
     started = next(event for event in displayed if event["type"] == "tool_started" and event["name"] == "propose")
-    assert quote in json.dumps(started["arguments"]) and credential in json.dumps(started["arguments"])
+    expected = ({"action": "__invalid_arguments__", "parameters": {}} if malformed
+                else {"action": "memory_candidate"})
+    assert started["arguments"] == expected
+    assert quote not in json.dumps(displayed) and credential not in json.dumps(displayed)
+    assert quote not in json.dumps(home.store.items("tool_receipts"))
+    assert credential not in json.dumps(home.store.items("tool_receipts"))
+    assistant = next(message for message in checkpoint["messages"]
+                     if message.get("role") == "assistant" and message.get("tool_calls"))
+    calls = assistant["tool_calls"]
+    assert len(calls) == 2 and calls[0]["id"] != calls[1]["id"]
+    results = [message for message in checkpoint["messages"] if message.get("role") == "tool"]
+    assert {message["tool_call_id"] for message in results} == {call["id"] for call in calls}
+    assert all("memory_candidate" not in result["content"] for result in results)
     assert not list(home.store.items("proposals"))
     assert not (home.vault.root / "Projects" / "repo-1" / "_AMAZONIA" / "Memory").exists()
     traces = json.dumps(home.store.items("egin_step_log"), ensure_ascii=False)
