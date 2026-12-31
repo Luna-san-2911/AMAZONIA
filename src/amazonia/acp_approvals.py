@@ -28,8 +28,18 @@ class ApprovalsMixin:
         for outcome in sess.engine.pick_up(bus, surface="acp"):
             sess.picked.add(outcome.id)
             self.message(sess, f"Picked up approval {outcome.id} from the terminal.")
+            try:
+                receipt = sess.actions.receipt(outcome.id, sess.id)
+                result = receipt.get("result", {}) if isinstance(receipt, dict) else {}
+                if isinstance(receipt, dict) and receipt.get("action") == "remember" \
+                        and isinstance(result, dict) and result.get("line"):
+                    self.message(sess, result["line"])
+            except (Blocked, KeyError, TypeError, ValueError):
+                pass
             if outcome.error:
                 self.message(sess, f"AMAZONIA: {outcome.error}")
+            for note_line in getattr(self.home, "note_lines", {}).pop(sess.id, []):
+                self.message(sess, note_line)
             proposals.extend(outcome.proposals)
         return proposals
 

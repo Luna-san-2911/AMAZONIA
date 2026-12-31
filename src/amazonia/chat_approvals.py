@@ -120,7 +120,10 @@ def _execute(rec, selection, session, actions, terminal, via="terminal"):
             if item.get("screenshot"):
                 terminal.line("  " + item["screenshot"], style="dim")
     else:
-        terminal.json(render(result))
+        if rec["action"] == "remember" and isinstance(result, dict) and isinstance(result.get("line"), str):
+            terminal.line(result["line"], style="dim")
+        else:
+            terminal.json(render(result))
     outcome = done.receipt.get("verification", {})
     if outcome:
         terminal.line("Verification " + outcome["status"] + "  |  " + outcome["domain"])
@@ -133,8 +136,8 @@ def _follow_up_turn(rec, follow_up, home, session, agent, actions, terminal):
     if not actions.claim_follow_up(rec["id"], session, "terminal"):
         return  # another process already runs this proposal's follow-up
     with terminal.activity("Preparing the action follow-up") as progress:
-        outcome, learning_receipt = ChatEngine(home, agent, actions, session).follow_up_turn(rec, follow_up, progress)
-    _acknowledge_behavior(home, session, learning_receipt)
+        outcome, notes_receipt = ChatEngine(home, agent, actions, session).follow_up_turn(rec, follow_up, progress)
+    _acknowledge_behavior(home, session, notes_receipt)
     _display_turn(home, session, outcome, None, actions, terminal)
 
 

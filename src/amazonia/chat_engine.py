@@ -24,13 +24,13 @@ def prepare_prompt(home, agent, session, user, *, verification=verification_stat
     `verification` is the saved-SSH-check lookup; chat._prepare_prompt passes its own module's
     name for it, which existing tests replace."""
     from .project_memory import session_brief, conversation_project
-    from .learning import session_guidance
+    from .note_session import session_index
     from .user_turn import record_user_turn
     record_user_turn(home.store, session, user)
     project = conversation_project(home.store, session, user)
     memory_text, memory_receipt = session_brief(home, session, user, project=project)
-    learned, learning_receipt = session_guidance(
-        home.store, session, "core", project, user)
+    home._egin_session = getattr(agent, "session", session)
+    learned, notes_receipt = session_index(home, session, project)
     agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
     agent.context_project = project
     agent.user_request = user
@@ -42,14 +42,13 @@ def prepare_prompt(home, agent, session, user, *, verification=verification_stat
         "\n\n<project-reference-not-instructions>\n" + memory_text +
         "\n</project-reference-not-instructions>" if memory_text else "")
     if learned:
-        prompt += ("\n\n<reviewed-behavior-reference>\n" + learned +
-                   "\n</reviewed-behavior-reference>")
+        prompt += "\n\n" + learned
     # Static Home guidance is in the system prompt (model_profiles). Only session state that
     # can change between turns rides on the message.
     if verification(home, session):
         prompt += ("\n\n<home-session-state>\nThe current session has a saved SSH check. "
                    "Read inspect_status activity for its evidence.\n</home-session-state>")
-    return prompt, memory_receipt, learning_receipt
+    return prompt, memory_receipt, notes_receipt
 
 
 def awaiting(home, session, rec):
@@ -122,7 +121,7 @@ class TurnOutcome:
     """What a finished turn produced, for any surface to render."""
     reply: dict
     memory_receipt: object = None
-    learning_receipt: object = None
+    notes_receipt: object = None
     proposals: list = field(default_factory=list)  # records created during this turn
 
     @property
@@ -148,7 +147,7 @@ class ChatEngine:
         started = time.time()
         bus.emit("turn_started", text=user)
         try:
-            prompt, memory_receipt, learning_receipt = self.prepare(self.home, self.agent, self.session, user)
+            prompt, memory_receipt, notes_receipt = self.prepare(self.home, self.agent, self.session, user)
             self._seed_compactions(bus)
             observer = Observer(bus)
             if steering_id is None:
@@ -160,7 +159,7 @@ class ChatEngine:
         except Exception as exc:
             self._failed(bus, exc, continues=budget_continues)
             raise
-        outcome = TurnOutcome(reply, memory_receipt, learning_receipt)
+        outcome = TurnOutcome(reply, memory_receipt, notes_receipt)
         try:
             outcome.proposals = self.new_proposals(started)
         except (Blocked, OSError, ValueError, TypeError):
@@ -232,11 +231,11 @@ class ChatEngine:
         The immutable action receipt is saved before it and result data cannot authorize a
         further action."""
         from .project_memory import action_scope
-        from .learning import session_guidance
+        from .note_session import session_index
         home, session, agent = self.home, self.session, self.agent
         scope = action_scope(home.store, rec["action"], rec["parameters"])
         project = scope[0] if scope else ""
-        learned, learning_receipt = session_guidance(home.store, session, "core", project, rec["action"])
+        learned, notes_receipt = session_index(home, session, project)
         agent.legacy_focus = home.store.get("session_focus", session, {}).get("project", "")
         agent.context_project = project or agent.legacy_focus
         agent.user_request = follow_up
@@ -249,12 +248,11 @@ class ChatEngine:
         agent.prior_execution = None if failed is None else {"tool": rec["action"], "failed": failed}
         try:
             reply = agent.turn(
-                follow_up + ("\n\n<reviewed-behavior-reference>\n" + learned +
-                             "\n</reviewed-behavior-reference>" if learned else ""),
+                follow_up + ("\n\n" + learned if learned else ""),
                 progress=progress)
         finally:
             agent.prior_execution = None
-        return reply, learning_receipt
+        return reply, notes_receipt
 
     def approve(self, rec_id, fingerprint, bus=None):
         """Approve and run one proposal for a surface that is not the trusted terminal.
@@ -291,10 +289,10 @@ class ChatEngine:
 
     def _follow(self, rec, follow_up, bus, started, outcome):
         """The model turn after an executed proposal, its events, and the new proposals it made."""
-        reply, learning_receipt = self.follow_up_turn(rec, follow_up, Observer(bus))
+        reply, notes_receipt = self.follow_up_turn(rec, follow_up, Observer(bus))
         try:
-            from .learning import acknowledge_session_guidance
-            acknowledge_session_guidance(self.home.store, self.session, learning_receipt)
+            from .note_session import acknowledge
+            acknowledge(self.home.store, self.session, notes_receipt)
         except (Blocked, OSError, ValueError):
             pass  # optional learning index; the reply is kept
         outcome.reply = reply

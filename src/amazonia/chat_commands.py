@@ -104,6 +104,7 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("/ssh-disconnect <alias>       Disconnect from a host")
         terminal.line("/verification                 Show the saved SSH verification record")
         terminal.line("/work [proposal-id]           Show saved work or an exact action receipt")
+        terminal.line("/memory [show|forget|undo]     List or show notes; forget and undo need terminal confirmation")
         terminal.line("/hub-inbox                    Review a queued Hub message")
         terminal.line("pending                       Show pending proposals")
         terminal.line("details <id>                  Show exact proposal parameters")
@@ -111,6 +112,8 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("yes                           Review the only pending proposal")
         terminal.line("exit                          Close chat")
         return True
+    if user == "/memory" or user.startswith("/memory "):
+        return _memory_command(user, home, session, terminal)
     if user == "/continue" or user.startswith("/continue "):
         _continue_command(user, home, session, agent, actions, terminal)
         return True
@@ -177,3 +180,67 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         print("SSH session closed. Submitted jobs continue remotely.")
         return True
     return False
+
+
+def _memory_command(user, home, session, terminal):
+    """Handle operator-typed note inventory and revision-checked local edits."""
+    from . import notes
+    from .storage import Blocked
+    parts = user.split()
+    focus = home.store.get("session_focus", session, {}).get("project", "")
+    try:
+        if len(parts) == 1:
+            for project, label in (("", "Shared"), (focus, "Project")):
+                if label == "Project" and not project:
+                    continue
+                rows = notes.read_all(home.vault, project)
+                terminal.line(f"{label} notes in {notes.folder(project)} (edit the files with any editor):")
+                if not rows:
+                    terminal.line("  (none)", style="dim")
+                for row in rows:
+                    terminal.line(f"  {row['name']} ({row['type']}): {row['description']}")
+                if rows.unreadable:
+                    terminal.line("  unreadable: " + ", ".join(rows.unreadable), style="yellow")
+            return True
+        if len(parts) != 3 or parts[1] not in {"show", "forget", "undo"}:
+            terminal.line("Use /memory, /memory show <name>, /memory forget <name>, or /memory undo <name>.",
+                          style="yellow")
+            return True
+        command, target = parts[1], parts[2]
+        explicit = "/" in target
+        if explicit:
+            scope, name = target.split("/", 1)
+            if scope == "shared":
+                projects = [""]
+            elif scope == "project" and focus:
+                projects = [focus]
+            else:
+                terminal.line("Use shared/<name> or project/<name> with a focused project.", style="yellow")
+                return True
+        else:
+            name, projects = target, [""] + ([focus] if focus else [])
+        matches = [(project, row) for project in projects for row in notes.read_all(home.vault, project)
+                   if row["name"] == name]
+        if len(matches) > 1:
+            terminal.line(f"Name is present in both folders; use project/{name} or shared/{name}.", style="yellow")
+            return True
+        if not matches:
+            terminal.line(f"No readable note named {name}.", style="yellow")
+            return True
+        project, row = matches[0]
+        if command == "show":
+            terminal.line(f"{row['name']} ({row['type']}, {'shared' if not project else project})")
+            terminal.line(row["description"])
+            terminal.line(row["text"])
+            terminal.line(f"Revision: {row['revision']}  Path: {notes.folder(project) / (name + '.md')}", style="dim")
+            return True
+        answer = input(f"{command.title()} note {name} at revision {row['revision']}? [y/N] ").strip().lower()
+        if answer != "y":
+            terminal.line("Cancelled.", style="dim")
+            return True
+        result = notes.apply(home.vault, {"project": project, "operation": command,
+                                          "name": name, "revision": row["revision"]})
+        terminal.line(result["line"], style="dim")
+    except (Blocked, OSError, ValueError, KeyError) as exc:
+        terminal.line(f"AMAZONIA: {exc}", style="yellow")
+    return True

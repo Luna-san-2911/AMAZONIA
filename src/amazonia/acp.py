@@ -229,7 +229,9 @@ class AcpServer(RenderMixin, ApprovalsMixin):
             if outcome is None:
                 stop = "max_turn_requests"
             else:
-                _settle(self.home, sess.id, outcome, sys.stderr)
+                _settle(self.home, sess.id, outcome, sys.stderr, display_notes=False)
+                for note_line in getattr(self.home, "note_lines", {}).pop(sess.id, []):
+                    self.message(sess, note_line)
                 stop = self._approvals(sess, bus, outcome.proposals)
         except TurnBudgetExhausted as exc:
             self.message(sess, f"AMAZONIA: {exc}")

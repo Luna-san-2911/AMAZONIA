@@ -18,12 +18,12 @@ def _banner(home, terminal, *, model, session, egin_session=None):
 
 
 def _acknowledge_behavior(home, session, receipt):
-    """Optional learning index failure never discards a completed Egin response."""
-    from .learning import acknowledge_session_guidance
+    """An optional index receipt failure never discards a completed Egin response."""
+    from .note_session import acknowledge
     try:
-        acknowledge_session_guidance(home.store, session, receipt)
+        acknowledge(home.store, session, receipt)
     except (Blocked, OSError, ValueError):
-        print("AMAZONIA: behavioral-context receipt pending reconciliation.")
+        print("AMAZONIA: note-index receipt pending reconciliation.")
 
 
 PENDING_SHOWN_AFTER_TURN = 3
@@ -79,6 +79,8 @@ def _display_turn(home, session, reply, memory_receipt, actions, terminal):
         terminal.line("Note: the reply was cut off at the model's output limit; it is incomplete. "
                       "Ask to continue or narrow the request.", style="yellow")
     terminal.reply(reply["text"])
+    for text in getattr(home, "note_lines", {}).pop(session, []):
+        terminal.line(text, style="dim")
     from .run_facts import turn_lines
     try:  # receipts of this user turn's code_tasks, read from records and Git; never model input
         for text in turn_lines(home.store, session):

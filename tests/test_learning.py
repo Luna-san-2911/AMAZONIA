@@ -179,7 +179,7 @@ def test_failed_learning_acknowledgement_does_not_replay_a_successful_turn(
     def unavailable(*_):
         raise Blocked("Storage temporarily unavailable")
 
-    monkeypatch.setattr("amazonia.learning.acknowledge_session_guidance", unavailable)
+    monkeypatch.setattr("amazonia.note_session.acknowledge", unavailable)
     _acknowledge_behavior(home, "blueberry", {"fingerprint": "a" * 64})
     assert "pending reconciliation" in capsys.readouterr().out
 

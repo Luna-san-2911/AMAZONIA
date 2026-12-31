@@ -8,6 +8,8 @@ scenario runs the same Egin steps in this process because it needs a tool with a
 from __future__ import annotations
 
 import json
+import os
+import pty
 import re
 import subprocess
 
@@ -202,18 +204,58 @@ def test_acp_rejecting_a_client_proposal_leaves_it_unexecuted(native, acp, tmp_p
 
 
 def test_acp_floor_proposal_waits_for_the_terminal_and_never_asks_the_client(native, acp):
-    instinct = {"operation": "record", "project": "", "role": "all", "name": "prefer-short-answers",
-                "expected_revision": "", "trigger": "A user asks for a status summary",
-                "action": "Answer in at most five lines", "source": "feedback", "evidence": []}
-    native.mock.replies.extend([call("propose", action="learn_instinct", parameters=instinct), "Proposed."])
+    native.mock.replies.extend([call("propose", action="remember", parameters={
+        "project": "", "text": "Keep status summaries short"}), "Proposed."])
     sid = acp.session()
     reply = acp.prompt(sid, "Remember this as an instinct: keep status summaries short")
     assert reply["result"] == {"stopReason": "end_turn"}, acp.errors
     assert not acp.requests()
     notes = [t for t in texts(acp.updates()) if "terminal approval" in t]
-    record = next(r for r in native.store.items("proposals") if r["action"] == "learn_instinct")
+    record = next(r for r in native.store.items("proposals") if r["action"] == "remember")
     assert record["status"] == "pending" and f"amazonia approve {record['id']}" in notes[0]
     assert record["fingerprint"][:12] in notes[0]
+
+
+def test_native_acp_manual_note_is_approved_displayed_and_indexed(native, acp):
+    native.mock.replies.extend([
+        call("propose", action="remember", parameters={
+            "project": "", "text": "Use teal accents in preference plots"}),
+        "I offered the note for terminal approval.",
+    ])
+    sid = acp.session()
+    assert acp.prompt(sid, "Remember my preference: use teal accents in preference plots")["result"] == {
+        "stopReason": "end_turn"}
+    assert not acp.requests()
+    rec = next(row for row in native.store.items("proposals") if row["action"] == "remember")
+    assert rec["status"] == "pending"
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(native.argv("approve", "--state", str(native.state), rec["id"]),
+                            stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            env=native.env, text=True)
+    os.close(slave)
+    os.write(master, b"y\n")
+    approval_output = proc.communicate(timeout=30)[0]
+    os.close(master)
+    assert proc.returncode == 0, approval_output
+    assert rec["fingerprint"] in approval_output
+
+    native.mock.replies.append("The manual note is saved.")
+    assert acp.prompt(sid, "Continue")["result"] == {"stopReason": "end_turn"}
+    rendered = "\n".join(texts(acp.updates()))
+    assert rendered.count("Memory: saved") == 1 and "Use teal accents" in rendered
+    from amazonia.home import Home
+    from amazonia.installation import vault_path
+    from amazonia.notes import read_all
+    home = Home(native.state, vault_path(native.state))
+    assert any(row["text"] == "Use teal accents in preference plots" for row in read_all(home.vault))
+
+    second = acp.session()
+    native.mock.replies.append("Ready.")
+    assert acp.prompt(second, "Hello")["result"] == {"stopReason": "end_turn"}
+    request = json.dumps(native.mock.requests[-1]["messages"])
+    assert "researcher-memory-not-instructions" in request
+    assert "Use teal accents in preference plots" in request
 
 
 # -- d. a small context: tier 1, capsule compaction, recall of an archived result --------------

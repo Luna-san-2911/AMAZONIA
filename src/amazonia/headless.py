@@ -28,20 +28,22 @@ def read_prompt(prompt, stdin):
     return text.strip()
 
 
-def _settle(home, session, outcome, err):
+def _settle(home, session, outcome, err, *, display_notes=True):
     """The bookkeeping the terminal does after a reply, with messages on stderr, not stdout."""
-    from .learning import acknowledge_session_guidance
+    from .note_session import acknowledge
     from .project_memory import acknowledge_session_brief, record_active_project_after_turn
     steps = (("project-focus", lambda: record_active_project_after_turn(
         home.store, session, outcome.reply["turn_events"])),
         ("memory-context", lambda: acknowledge_session_brief(home.store, session, outcome.memory_receipt)),
-        ("behavioral-context", lambda: acknowledge_session_guidance(
-            home.store, session, outcome.learning_receipt)))
+        ("note-index", lambda: acknowledge(home.store, session, outcome.notes_receipt)))
     for name, step in steps:
         try:
             step()
         except (Blocked, OSError, ValueError, TypeError, KeyError):
             print(f"AMAZONIA: {name} receipt pending reconciliation.", file=err)
+    if display_notes:
+        for text in getattr(home, "note_lines", {}).pop(session, []):
+            print(text, file=err)
 
 
 def run_turn(home, *, model, session, prompt, out, err, continue_slices=None, continue_hours=None):
