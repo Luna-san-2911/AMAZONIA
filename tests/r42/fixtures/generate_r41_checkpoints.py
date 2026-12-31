@@ -1,4 +1,4 @@
-"""Generate real R41 checkpoints with native Egin and the loopback test provider."""
+"""Generate native Home checkpoints with the installed Egin binary and local mock."""
 from __future__ import annotations
 
 import hashlib
@@ -63,7 +63,7 @@ class Provider(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 11434), Provider)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
-# Keep the local endpoint stable so the R41 binding can be reproduced by migration tests.
+# Keep the local endpoint stable so the saved binding can be reproduced by migration tests.
 providers.LOCAL_URL = egin_runtime.LOCAL_URL = "http://localhost:11434"
 root = Path(tempfile.mkdtemp(prefix="r42-native-fixture-"))
 home = Home(root / "state", root / "vault", remote_factory=lambda host: None)
@@ -120,8 +120,8 @@ finally:
 
 OUT.mkdir(parents=True, exist_ok=True)
 for family, data in files.items():
-    data = {"generated_by": "open_interactive + native EginSession.turn at ee5b06b (R41), loopback provider",
-            "release": "R41", "commit": COMMIT, "binary_sha256": binary_sha, **data}
+    data = {"generated_by": "open_interactive + native EginSession.turn at ee5b06b, loopback provider",
+            "commit": COMMIT, "binary_sha256": binary_sha, **data}
     payload = json.dumps(data, ensure_ascii=False, sort_keys=True)
     assert str(root) not in payload and str(Path.home()) not in payload
     (OUT / f"{family}.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

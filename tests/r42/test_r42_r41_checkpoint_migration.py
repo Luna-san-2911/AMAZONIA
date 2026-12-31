@@ -1,4 +1,4 @@
-"""Native migration proof for real R41 checkpoints generated through the loopback provider."""
+"""Native migration proof for old Home checkpoints generated through the loopback provider."""
 from __future__ import annotations
 
 import copy
@@ -97,7 +97,7 @@ def agent(home, key, selection):
 def test_real_r41_fixtures_cover_both_families_and_states():
     for family in FAMILIES:
         data = json.loads((ROOT / f"{family}.json").read_text(encoding="utf-8"))
-        assert data["commit"] == "ee5b06b" and data["release"] == "R41"
+        assert data["commit"] == "ee5b06b"
         assert data["generated_by"].endswith("loopback provider")
         assert {row["outcome"] for row in data["sessions"].values()} == {"settled", "paused"}
         assert {row["prompt_sha256"] for row in data["sessions"].values()} == {PROMPTS[family]}

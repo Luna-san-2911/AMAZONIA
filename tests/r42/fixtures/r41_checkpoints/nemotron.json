@@ -1,6 +1,5 @@
 {
- "generated_by": "open_interactive + native EginSession.turn at ee5b06b (R41), loopback provider",
- "release": "R41",
+ "generated_by": "open_interactive + native EginSession.turn at ee5b06b, loopback provider",
  "commit": "ee5b06b",
  "binary_sha256": "03cf8a07a6f13d11bdde82dc2bf985ebaed7a99a0d9fd2e487af5855ed9235ec",
  "family": "nemotron",
