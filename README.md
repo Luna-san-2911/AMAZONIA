@@ -20,7 +20,7 @@ AMAZONIA is an **agent harness**: it wraps a language model you choose in tools,
 
 | | |
 |---|---|
-| 🔬 **Research** | Recalls project evidence from an Obsidian-compatible vault and plans bounded analyses with scientific QC. |
+| 🔬 **Research** | Reads scoped project evidence and Markdown notes, and plans bounded analyses with scientific QC. |
 | 💻 **Code** | Edits a scoped Git worktree, experiments in an offline Docker sandbox, and passes an independent check before handing back. |
 | 🖥️ **HPC** | Runs approved campaigns on SLURM or tmux over SSH, within resource limits, and reconciles instead of blindly retrying. |
 | ✅ **You stay in control** | Side effects are fingerprinted proposals that you approve. Every action leaves a receipt. |
@@ -64,11 +64,7 @@ amazonia ssh              # optional: register an HPC cluster
 amazonia autonomy grant   # optional: let the coding worker experiment freely in the sandbox
 ```
 
-Guided setup runs nine steps: model, Obsidian, GitHub, Entire, offline sandbox, autonomy, HPC
-Remote (key-only SSH; Duo/password clusters are not supported), context and verification. It asks
-about each optional step and skips it when you press Enter. It never starts Docker or contacts a
-cluster without your yes, and grants autonomy only when you type the word `autonomy`. It ends with
-a summary table of every step and the next command to run. Run it again at any time.
+Guided setup selects the model and vault, then offers optional GitHub, Entire, offline sandbox, autonomy and HPC Remote setup (key-only SSH; Duo/password clusters are not supported), followed by context and verification. It asks about optional steps and skips them when you press Enter. It never starts Docker or contacts a cluster without your yes, and grants autonomy only when you type `autonomy`. It ends with a summary and next commands; run it again at any time.
 
 **Stuck coding runs.** A coding worker that spends its turn budget keeps its worktree. In chat,
 `/resume <proposal ID>` gives it one more bounded slice (up to the step budget and the approved
@@ -134,7 +130,8 @@ Setup details, the env file format and the optional `AMAZONIA_LITERATURE_EMAIL`,
 
 | Runs on its own | Needs your approval |
 |---|---|
-| Reading project memory, skills and status | Cluster jobs and campaigns |
+| Reading project evidence, skills and status | Cluster jobs and campaigns |
+| Reading existing notes | Manual `remember` writes, which need terminal approval |
 | Experiments in the offline sandbox (with autonomy) | Changes to methods, thresholds or protected inputs |
 | Self-checking and repairing its own patch | Paid model calls and web searches |
 | Bounded read-only queue work | Publishing code or transcripts |
@@ -147,10 +144,10 @@ Finish or reconcile running turns and jobs, then back up `~/.amazonia` and your 
 ```sh
 git pull --ff-only origin main
 python -m pip install --upgrade -e '.[agents]'
-amazonia install && amazonia setup
+amazonia sessions
 ```
 
-Existing chats and cluster authorizations keep their pinned revisions. Settled and paused chats from the previous release adopt the new Home prompt on their next turn; run `amazonia sessions` to see which cannot (for example a turn interrupted mid-step) and `amazonia sessions --archive <session>` to set them aside. Downgrading needs the old checkout. See [upgrade from R37](docs/DEPLOYMENT.md#upgrade-from-r37-home-chats) for behaviour changes and the [deployment guide](docs/DEPLOYMENT.md) before changing a Remote.
+Keep the verified Egin binary in place during the Home package upgrade. A settled or paused Home chat from a supported definition adopts the new prompt when its saved binding can be reproduced exactly. Use `amazonia sessions` to check migration status before resuming or archiving a chat. Keep the prior checkout and binary for recovery. Class grants become stale when the effect table changes. Install replacement grants from a trusted terminal. Cluster authorizations keep their pinned revisions. See [checkpoint migration](docs/DEPLOYMENT.md#upgrade-from-r37-home-chats) and [note and project-owner changes](docs/DEPLOYMENT.md#note-and-retired-feature-changes).
 </details>
 
 <details>
@@ -166,6 +163,6 @@ Set `AMAZONIA_EGIN_TEST_STATE` to an installed Egin state directory for native t
 
 ## Learn more
 
-[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Memory and evolution](docs/MEMORY_AND_EVOLUTION.md) · [Software environments](docs/SOFTWARE.md) · [Site acceptance checklist](docs/DEPLOYMENT.md#site-acceptance-checklist) · [Known limits](docs/DEPLOYMENT.md#known-limits-for-t3-and-long-runs) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Deployment and HPC onboarding](docs/DEPLOYMENT.md) · [Model providers](docs/PROVIDERS.md) · [Remote backends](docs/REMOTE_BACKENDS.md) · [Home notes and memory](docs/MEMORY.md) · [Software environments](docs/SOFTWARE.md) · [Site acceptance checklist](docs/DEPLOYMENT.md#site-acceptance-checklist) · [Known limits](docs/DEPLOYMENT.md#known-limits-for-t3-and-long-runs) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
 <sub>Logo and figure colors inspired by <a href="https://github.com/Luna-san-2911/Peru_Colors">Peru Colors</a>, led by Gallito de las Rocas.</sub>
