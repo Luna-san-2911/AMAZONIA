@@ -27,6 +27,7 @@ from .skills import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .route_context import OUTPUT_PIN, session_settings
+from .egin_patch_identity import TRANSPORT_PATCHSET
 from .egin_bridge import Capabilities, bridge
 from .storage import Blocked, Store, checksum, digest, ident
 from .model_profiles import home_prompt, short_turn_note
@@ -103,6 +104,20 @@ def verified_binary(store=None):
     if not hmac.compare_digest(checksum(path), expected):
         raise Blocked("Egin binary digest changed")
     return path.resolve(), expected
+
+
+def verified_transport_binary(store):
+    """Return the artifact only when the trusted install receipt binds the patchset.
+
+    Environment-selected paths and hashes deliberately cannot opt into the protected
+    transport. The receipt is written by the source build path after the executable runs.
+    """
+    if os.environ.get("AMAZONIA_EGIN_BIN") or os.environ.get("AMAZONIA_EGIN_SHA256"):
+        raise Blocked("Protected Egin transport requires the installed artifact receipt")
+    receipt = store.get("runtime", "egin", {}) or {}
+    if receipt.get("source_patchset") != TRANSPORT_PATCHSET:
+        raise Blocked("Installed Egin artifact does not prove the protected transport patchset")
+    return verified_binary(store)
 
 
 def _toml(values):
@@ -185,6 +200,12 @@ class EginSession:
         self._validate_turn(message, timeout, max_steps, steering_id, resume_slice)
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
+        protected_transport = False
+        try:
+            protected_binary, protected_sha = verified_transport_binary(self.store)
+            protected_transport = protected_binary == binary and hmac.compare_digest(protected_sha, binary_sha)
+        except Blocked:
+            pass
         marker = DispatchMarker(self)
         # A continuation slice may call exactly the capabilities flagged replay-safe reads.
         caps = Capabilities(self.functions, progress=progress,
@@ -196,6 +217,9 @@ class EginSession:
         caps.log_path = self.store.root / "egin_bridge.log"
         with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
+            if protected_transport:
+                from .egin_history_guard import refuse_legacy_candidate_history
+                refuse_legacy_candidate_history(self.store, self.session, state or {})
             # The context ceiling and output cap are pinned per checkpoint; see route_context.
             settings, pins = session_settings(self.store, self.selection, state, settings)
             window = limits(self.store, self.selection, settings, caps.specs)

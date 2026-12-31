@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -10,11 +11,24 @@ import sys
 from pathlib import Path
 
 from . import egin_prebuilt
+from .egin_patch_identity import TRANSPORT_PATCHSET
 from .egin_runtime import EGIN_REVISION, verified_binary
 from .storage import Blocked, Store, checksum, atomic_bytes
 
 _NAME = "egin.exe" if os.name == "nt" else "egin"
 EGIN_SOURCE = "https://github.com/zaidmukaddam/egin.git"
+
+
+def transport_patchset() -> str:
+    """Identify the reviewed native boundary patch plus its no-download diff."""
+    patch = Path(__file__).with_name("patches") / "egin-no-runtime-download.patch"
+    material = {"revision": EGIN_REVISION, "patches": PATCHES,
+                "runtime_patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
+    actual = hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":"),
+                                        ensure_ascii=False).encode()).hexdigest()
+    if actual != TRANSPORT_PATCHSET:
+        raise RuntimeError("Egin transport patchset identity changed")
+    return TRANSPORT_PATCHSET
 
 # An external-tools-only agent must not merely hide the built-in tools.
 # Reject fabricated calls at the dispatch boundary as well.
@@ -248,11 +262,14 @@ def _install_egin(store: Store, reinstall: bool, prebuilt: Path | None, build: b
         return record
 
 
-def _publish(store: Store, destination: Path, env, expected: str | None = None) -> dict:
+def _publish(store: Store, destination: Path, env, expected: str | None = None,
+             source_patchset: str | None = None) -> dict:
     subprocess.run([str(destination), "--version"], cwd=destination.parent, env=env,
                    check=True, capture_output=True, timeout=15)
     record = {"path": str(destination), "revision": EGIN_REVISION,
               "sha256": checksum(destination)}
+    if source_patchset is not None:
+        record["source_patchset"] = source_patchset
     if expected is not None and record["sha256"] != expected:
         raise Blocked("Installed Egin digest differs from the pinned prebuilt digest")
     store.put("runtime", "egin", record)
@@ -355,4 +372,4 @@ def _build(store: Store, folder: Path, destination: Path, env) -> dict:
         atomic_bytes(destination, built.read_bytes())
         if os.name != "nt":
             destination.chmod(0o700)
-        return _publish(store, destination, env)
+        return _publish(store, destination, env, source_patchset=transport_patchset())
