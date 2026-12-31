@@ -78,6 +78,11 @@ STEPS = 34  # one slice is 30 model steps; the 31st needs a continuation
 
 
 def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
+    from amazonia.home import Home
+    from amazonia.notes import apply
+    home = Home(native.state, Path(native.env["HOME"]) / "AMAZONIA_Vault")
+    apply(home.vault, {"project": "", "name": "continued", "type": "preference",
+                       "description": "Continuation receipt", "text": "Keep chart labels readable."})
     native.mock.replies.extend([call("inspect_status", scope="overview")] * STEPS + ["Finished after the budget."])
     code, evs, err = native.turn("e2e-slices", "Keep checking", "--continue", "3", "--hours", "1")
     assert code == 0, err
@@ -91,6 +96,7 @@ def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
     assert evs[-1]["stop"] == "end_turn"
     assert kinds(evs).count("tool_finished") == STEPS
     assert slice_usage(native.store, "e2e-slices") == 1
+    assert native.store.get("learning_sessions", "e2e-slices")["project"] == ""
     # inspect_status overview, called by the model in a next turn, reports the slices in its ledger.
     native.mock.replies.extend([call("inspect_status", scope="overview"), "Seen."])
     code, evs, err = native.turn("e2e-slices", "What is the state?")
@@ -98,6 +104,18 @@ def test_run_continue_goes_across_slices_and_the_ledger_shows_them(native):
     results = [m["content"] for m in native.mock.requests[-1]["messages"] if m.get("role") == "tool"]
     overview = json.loads(results[-1])
     assert overview["ledger"]["slices"] == 1
+
+
+def test_unfinished_native_turn_does_not_acknowledge_note_index(native):
+    from amazonia.home import Home
+    from amazonia.notes import apply
+    home = Home(native.state, Path(native.env["HOME"]) / "AMAZONIA_Vault")
+    apply(home.vault, {"project": "", "name": "unfinished", "type": "preference",
+                       "description": "Pending continuation", "text": "Keep the axis labels."})
+    native.mock.replies.extend([call("inspect_status", scope="overview")] * 31)
+    code, _events, _err = native.turn("e2e-unfinished", "Keep checking")
+    assert code == 3
+    assert native.store.get("learning_sessions", "e2e-unfinished") is None
     assert overview["continuation"] is None or overview["continuation"]["allowed"] is True
 
 

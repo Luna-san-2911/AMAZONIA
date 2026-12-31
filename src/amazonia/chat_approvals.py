@@ -150,6 +150,14 @@ def _pick_up(engine, home, session, actions, terminal):
         outcomes = engine.pick_up(EventBus(session, TerminalSink(progress)), surface="terminal")
     for outcome in outcomes:
         terminal.line(f"Picked up approval {outcome.id} from the terminal", style="dim")
+        try:
+            receipt = actions.receipt(outcome.id, session)
+            result = receipt.get("result", {}) if isinstance(receipt, dict) else {}
+            if (isinstance(receipt, dict) and receipt.get("action") == "remember"
+                    and isinstance(result, dict) and isinstance(result.get("line"), str)):
+                terminal.line(result["line"], style="dim")
+        except (Blocked, KeyError, TypeError, ValueError):
+            pass
         if outcome.error:
             terminal.line("AMAZONIA: " + outcome.error, style="yellow")
         elif outcome.reply is not None:

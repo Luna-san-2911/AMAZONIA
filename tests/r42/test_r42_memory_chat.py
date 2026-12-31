@@ -61,6 +61,28 @@ def test_note_index_uses_explicit_native_checkpoint_project_and_legacy_focus(tmp
                     ("native-agent-b", "repo-1", "")]
 
 
+def test_note_index_receipt_tracks_body_revision_scope_and_compaction(tmp_path, monkeypatch):
+    home = _home(tmp_path)
+    apply(home.vault, {"project": "", "name": "preference", "type": "preference",
+                       "description": "Chart preference", "text": "Use labeled axes."})
+    counts = iter((0, 0, 1, 1))
+    monkeypatch.setattr("amazonia.context_window.compaction_count", lambda *_args: next(counts))
+    first, receipt = session_index(home, "shared", checkpoint="native", project="")
+    assert "Chart preference" in first
+    acknowledge(home.store, "shared", receipt)
+    assert session_index(home, "shared", checkpoint="native", project="")[0] == ""
+    row = notes.read_all(home.vault)[0]
+    apply(home.vault, {"project": "", "name": "preference", "type": "preference",
+                       "description": "Chart preference", "text": "Use labeled axes and units.",
+                       "revision": row["revision"]})
+    body_update, _ = session_index(home, "shared", checkpoint="native", project="")
+    assert body_update and "Chart preference" in body_update
+    apply(home.vault, {"project": "repo-1", "name": "method", "type": "project",
+                       "description": "Project scope", "text": "Keep the project-specific method."})
+    scope_update, _ = session_index(home, "shared", checkpoint="native", project="repo-1")
+    assert "Project scope" in scope_update
+
+
 def test_import_is_resumable_idempotent_and_keeps_only_structured_evidence(tmp_path, monkeypatch):
     home = _home(tmp_path)
     _instinct(home, "one", role="core", project="repo-1")
@@ -184,6 +206,7 @@ def test_memory_commands_are_operator_only_and_revision_checked(tmp_path, monkey
         def isatty(self): return True
     monkeypatch.setattr("sys.stdin", TtyInput("y\n"))
     monkeypatch.setattr("builtins.input", lambda _prompt: "y")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     assert _memory_command("/memory forget project/same", home, "chat", terminal)
     assert not any(row["name"] == "same" for row in notes.read_all(home.vault, "repo-1"))
 
@@ -252,6 +275,28 @@ def test_memory_confirmation_uses_reviewed_revision_after_concurrent_edit(tmp_pa
     assert any("revision changed" in line.lower() for line in terminal.lines)
 
 
+def test_terminal_pickup_displays_one_manual_note_receipt_line(tmp_path):
+    from types import SimpleNamespace
+    from amazonia.chat_approvals import _pick_up
+    from contextlib import nullcontext
+    home = _home(tmp_path)
+    class Terminal:
+        lines = []
+        def line(self, value="", **_kwargs): self.lines.append(value)
+        def reply(self, value): self.lines.append(value)
+        def activity(self, _label): return nullcontext()
+    class Actions:
+        def receipt(self, _selection, _session):
+            return {"action": "remember", "result": {"line": "Memory: saved one preference."}}
+    class Engine:
+        def pickable(self): return [object()]
+        def pick_up(self, *_args, **_kwargs):
+            return [SimpleNamespace(id="proposal-1", error="", reply=None)]
+    terminal = Terminal()
+    _pick_up(Engine(), home, "chat", Actions(), terminal)
+    assert terminal.lines.count("Memory: saved one preference.") == 1
+
+
 def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypatch):
     home = _home(tmp_path)
     marker = "SYNTHETIC_PRIVATE_MEMORY_MARKER"
@@ -284,15 +329,29 @@ def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypat
     assert marker not in repr(plan)
 
     calls = []
+    from amazonia.storage import Store
+    from amazonia.memory import acknowledge as acknowledge_remote
+    remote_store = Store(tmp_path / "remote")
+    project_export = "PUBLIC_PROJECT_EXPORT_CONTROL"
+    update = {"id": "remote-progress-1", "project": "repo-1", "source": "mock",
+              "category": "progress", "text": project_export, "outcome": "observed"}
+    remote_store.put("knowledge_outbox", update["id"], update)
 
     class RemoteStub:
         def request(self, route, **kwargs):
             calls.append((route, kwargs))
-            return []
+            if route == "knowledge":
+                return remote_store.items("knowledge_outbox")
+            if route == "ack":
+                return acknowledge_remote(remote_store, kwargs["receipt"])
+            raise AssertionError(route)
 
     home.host = lambda _host: object()
     home.remote_factory = lambda _host: RemoteStub()
-    home.sync("mock", allowed_projects={"repo-1"})
+    receipts = home.sync("mock", allowed_projects={"repo-1"})
+    assert len(receipts) == 1 and not remote_store.items("knowledge_outbox")
+    assert project_export not in repr(calls) and marker not in repr(calls)
+    assert project_export in repr(home.store.items("project_memory"))
     assert all(marker not in repr(call) for call in calls)
 
     from amazonia.telemetry import export_events
@@ -307,3 +366,46 @@ def test_notes_stay_out_of_code_and_remote_guidance_and_sync(tmp_path, monkeypat
     from amazonia.process import Result
     trail = entire.read_trail(home.store, "repo-1", runner=lambda *_args, **_kwargs: Result(0, "public trail", ""))
     assert marker not in repr(trail)
+
+
+def test_worker_capture_serializes_its_checkpoint_without_home_notes(tmp_path, monkeypatch):
+    import subprocess
+    from amazonia.entire_capture import capture_turn
+    from amazonia.entire_agent import session_file
+    home = _home(tmp_path)
+    marker = "PRIVATE_NOTES_CAPTURE_CONTROL"
+    for project in ("", "repo-1"):
+        apply(home.vault, {"project": project, "name": "private-marker", "type": "preference",
+                           "description": marker, "text": marker})
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "--allow-empty", "-m", "seed", "-q"], check=True)
+    policy = repo / ".entire" / "push-policy"
+    policy.parent.mkdir()
+    policy.write_text("manual\n", encoding="utf-8")
+    home.store.put("entire_capture_permissions", "repo-1", {"enabled": True})
+    checkpoint = {"status": "done", "inflight": None,
+                  "messages": [{"role": "assistant", "content": "Worker checkpoint is independent."}]}
+    home.store.put("egin_sessions", "worker-checkpoint", checkpoint)
+    monkeypatch.setattr("amazonia.entire_agent._enabled", lambda _repo: True)
+    monkeypatch.setattr("amazonia.entire_agent._policy", lambda _repo: policy)
+    monkeypatch.setattr("amazonia.managed_clients.client_command", lambda *_args: ["entire"])
+    hooks = []
+    def process_runner(argv, **_kwargs):
+        if argv[0] == "git":
+            return SimpleNamespace(returncode=0, stdout="")
+        hooks.append(argv[-1])
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr("amazonia.entire_capture.subprocess.run", process_runner)
+    response = {"turn_events": [{"type": "assistant_text", "text": "Worker done."}],
+                "stats": {"steps": 1}, "text": "Worker done."}
+    cursor = capture_turn(home.store, "repo-1", {"id": "task-1", "path": str(repo)},
+                          tmp_path / "evidence", response, "worker-checkpoint")
+    artifact = session_file(repo, "worker-checkpoint").read_text(encoding="utf-8")
+    trace = json.loads(Path(cursor["trace"]).read_text(encoding="utf-8"))
+    assert cursor["capture"] == "captured_locally"
+    assert hooks == ["session-start", "turn-start", "stop"]
+    assert trace["events"] == response["turn_events"]
+    assert "Worker checkpoint is independent." in artifact and marker not in artifact
