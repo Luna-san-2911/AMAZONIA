@@ -16,6 +16,21 @@ RECONCILE = {
 }
 
 
+def candidate_guidance(store, session):
+    """Describe the candidate envelope only for an untainted live turn."""
+    if user_turn.outside_result_in_turn(store, session) or user_turn.tainted(store, session):
+        return ""
+    return (
+        "\n\nFor a clearly stated lasting preference or correction in the original "
+        "researcher message, you may propose memory_candidate with project "
+        "(blank for shared), name, type, description, text, and support containing "
+        "start and end. Use zero-based Unicode character offsets into the original "
+        "message, end exclusive, spanning the complete statement. Paraphrase the "
+        "lesson without quoting it or including credentials. Manual remember "
+        "still requires terminal approval."
+    )
+
+
 @dataclass(frozen=True)
 class LiveCandidateContext:
     """Ephemeral authority copied from the owning live Home turn."""

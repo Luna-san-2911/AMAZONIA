@@ -11,7 +11,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from .action_effects import NEVER_AUTO, effect_class, is_floor
-from .candidate_guard import begin_live_context, clear_live_context
+from .candidate_guard import begin_live_context, candidate_guidance, clear_live_context
 from .context_window import compaction_count
 from .egin_runtime import TurnBudgetExhausted
 from .events import EventBus, Observer, turn_warnings
@@ -171,21 +171,8 @@ class ChatEngine:
                     )
             if candidate_context is not None and getattr(self.agent, "local_session", False):
                 from .egin_runtime import protected_candidate_route_enabled
-                from .user_turn import outside_result_in_turn, tainted
-
-                store = self.home.store
-                if (protected_candidate_route_enabled(store, self.agent.selection)
-                        and not outside_result_in_turn(store, self.session)
-                        and not tainted(store, self.session)):
-                    prompt += (
-                        "\n\nFor a clearly stated lasting preference or correction in the original "
-                        "researcher message, you may propose memory_candidate with project "
-                        "(blank for shared), name, type, description, text, and support containing "
-                        "start and end. Use zero-based Unicode character offsets into the original "
-                        "message, end exclusive, spanning the complete statement. Paraphrase the "
-                        "lesson without quoting it or including credentials. Manual remember "
-                        "still requires terminal approval."
-                    )
+                if protected_candidate_route_enabled(self.home.store, self.agent.selection):
+                    prompt += candidate_guidance(self.home.store, self.session)
             self._seed_compactions(bus)
             observer = Observer(bus)
             if steering_id is None:
