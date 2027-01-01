@@ -1,6 +1,8 @@
 name: Native live handoff (opt-in)
 on:
   workflow_dispatch:
+  push:
+    branches: [r42/native-handoff-proof]
 permissions:
   contents: read
 jobs:
@@ -14,8 +16,8 @@ jobs:
           python-version: "3.12"
       - name: Select the pinned Rust toolchain
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
           rustc --version
           cargo --version
       - name: Install Home and test dependencies
@@ -48,4 +50,6 @@ jobs:
       - name: Verify transport refusal, authentication, and replay/privacy contracts
         run: python -m pytest -q -rs tests/r42/test_r42_transport_refusal.py
       - name: Exercise patched native live loopback handoff and replay controls
+        env:
+          AMAZONIA_REQUIRE_TRANSPORT_PROOF: "1"
         run: python -m pytest -q -rs tests/r42/test_r42_manual_memory.py -k 'native_candidate_arguments or authenticated_live_candidate_handoff or native_candidate_placeholder_replay'
