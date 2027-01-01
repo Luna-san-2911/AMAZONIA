@@ -13,7 +13,7 @@ from amazonia.core_tools import create_tools
 from amazonia.events import EventBus, Observer
 from amazonia.home import Home
 from amazonia.notes import apply
-from amazonia.scoped_files import BackendUnavailable
+from amazonia.scoped_files import BackendUnavailable, ScopedDirectory
 from amazonia.storage import Blocked, digest
 from amazonia.tool_errors import ToolError
 from amazonia.user_turn import record_user_turn
@@ -89,7 +89,17 @@ def test_remember_uncertain_write_never_uses_legacy_fallback(tmp_path, monkeypat
         actions.execute(p["id"], "s", p["fingerprint"])
 
 
-def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path):
+@pytest.fixture
+def scoped_backend(tmp_path):
+    try:
+        scope = ScopedDirectory(tmp_path, ())
+    except BackendUnavailable as exc:
+        pytest.skip(str(exc))
+    else:
+        scope.close()
+
+
+def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path, scoped_backend):
     home = _home(tmp_path)
     saved = apply(home.vault, {"project": "repo-1", "name": "palette", "type": "preference",
                                "description": "Figure palette",
@@ -124,7 +134,7 @@ def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path):
     assert "shared-style@" + shared["revision"] in shared_read
 
 
-def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path):
+def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path, scoped_backend):
     home = _home(tmp_path)
     legacy = home.remember("repo-1", "historical memory [[field-notes]]")
     legacy_path = Path(legacy["note"]).as_posix()

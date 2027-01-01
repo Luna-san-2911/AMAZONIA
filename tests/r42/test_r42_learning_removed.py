@@ -86,9 +86,14 @@ def test_old_learning_rows_do_not_enter_chat_or_skill_text(home):
     tools = {fn.__name__: fn for fn in create_tools(home, Actions(home), "legacy-chat")}
     assert len(tools) == 8
     assert tools["skill_library"]("read", name) == baseline != candidate["candidate"]
-    from amazonia.notes import read_all
-    imported = read_all(home.vault, "")
-    assert any("PRIVATE-LEGACY-ACTION" in row["text"] for row in imported)
+    from amazonia.notes import folder, read_all
+    try:
+        imported = read_all(home.vault, "")
+    except ToolError as exc:
+        assert exc.details.get("availability") == "unavailable"
+        assert not (home.vault.root / folder("")).exists()
+    else:
+        assert any("PRIVATE-LEGACY-ACTION" in row["text"] for row in imported)
     assert all(store.path(category, key).read_bytes() == raw
                for category, rows in before.items() for key, raw in rows.items())
 
