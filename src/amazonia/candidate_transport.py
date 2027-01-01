@@ -8,6 +8,10 @@ from .storage import digest
 from .tool_errors import looks_credential
 
 
+class _DuplicateKey(ValueError):
+    pass
+
+
 def _safe_result(result, decline):
     """Keep the native placeholder to one bounded note line or a fixed refusal."""
     if result in (decline, {"accepted": False, "reason": "candidate_refused"},
@@ -63,7 +67,7 @@ def handoff_candidate(capabilities, request, max_request, decline):
             value = {}
             for name, item in pairs:
                 if name in value:
-                    raise ValueError("duplicate key")
+                    raise _DuplicateKey("duplicate key")
                 value[name] = item
             return value
 

@@ -192,8 +192,8 @@ class Capabilities:
                 notify_progress(self.progress, "tool_started", name)
                 emit_event(self.progress, "tool_started", name=name, arguments={})
                 notify_progress(self.progress, "tool_finished", name)
-                emit_event(self.progress, "tool_finished", name=name, ok=result.get("accepted") is True,
-                           error_code="" if result.get("accepted") is True else "MEMORY_CANDIDATE_DECLINED",
+                emit_event(self.progress, "tool_finished", name=name, ok=False,
+                           error_code="MEMORY_CANDIDATE_DISABLED",
                            excerpt=excerpt(result))
                 return result
             replay_safe = getattr(fn, "replay_safe_read", False)

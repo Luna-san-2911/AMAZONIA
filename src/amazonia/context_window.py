@@ -188,8 +188,6 @@ def recall(store, session, project, selector):
     state = store.get("egin_sessions", session, {})
     if project != state.get("context_project", ""):
         raise Blocked("Choose the current conversation project")
-    if selector:
-        refuse_legacy_candidate_history(store, session, state, destination_project=project)
     keys = state.get("archives", [])
     if not selector:
         return {"archives": keys, "usage": state.get("context_usage")}
@@ -200,6 +198,7 @@ def recall(store, session, project, selector):
     row = store.get("context_archives", key)
     if not row or digest(row) != key or row["project"] != project or row["session"] != session:
         raise Blocked("Archive scope or digest changed")
+    refuse_legacy_candidate_history(store, session, state, destination_project=project)
     data = json.dumps([m for m in row["messages"] if m["role"] != "system"], ensure_ascii=False)
     offset = int(page or "0") * 3200
     return {"archive": key, "text": data[offset:offset + 3200],

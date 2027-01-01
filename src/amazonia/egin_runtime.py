@@ -30,6 +30,7 @@ from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .route_context import OUTPUT_PIN, session_settings
 from .egin_patch_identity import TRANSPORT_PATCHSET
 from .egin_bridge import Capabilities, bridge
+from .tool_errors import ToolError
 from .storage import Blocked, Store, checksum, digest, ident
 from .model_profiles import home_prompt, short_turn_note
 from .home_migration import upgrade as _upgrade_home_prompt
@@ -114,10 +115,10 @@ def verified_transport_binary(store):
     transport. The receipt is written by the source build path after the executable runs.
     """
     if os.environ.get("AMAZONIA_EGIN_BIN") or os.environ.get("AMAZONIA_EGIN_SHA256"):
-        raise Blocked("Protected Egin transport requires the installed artifact receipt")
+        raise ToolError("PROTECTED_INPUT", "Protected Egin transport requires the installed artifact receipt")
     receipt = store.get("runtime", "egin", {}) or {}
     if receipt.get("source_patchset") != TRANSPORT_PATCHSET:
-        raise Blocked("Installed Egin artifact does not prove the protected transport patchset")
+        raise ToolError("PROTECTED_INPUT", "Installed Egin artifact does not prove the protected transport patchset")
     return verified_binary(store)
 
 

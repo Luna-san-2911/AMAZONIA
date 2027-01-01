@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 
 from .candidate_transport import _safe_result as bounded_candidate_result
-from .storage import Blocked, digest
+from .storage import digest
+from .tool_errors import ToolError
 
 REFUSAL = "Saved Egin history is not safe for this transport; preserve it and start a fresh session."
 PROPOSE = "amazonia__propose"
@@ -276,7 +277,7 @@ def _archive_digest(row, key):
 def refuse_legacy_candidate_history(store, session, state, *, destination_project="") -> None:
     """Refuse before replay, recall or restore; never rewrite source records."""
     if _contains_candidate(state):
-        raise Blocked(REFUSAL)
+        raise ToolError("PROTECTED_INPUT", REFUSAL)
     for payload in _archive_payloads(store, session, state, destination_project):
         if _contains_candidate(payload):
-            raise Blocked(REFUSAL)
+            raise ToolError("PROTECTED_INPUT", REFUSAL)
