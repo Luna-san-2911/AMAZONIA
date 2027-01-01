@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from amazonia.egin_runtime import verified_binary
+from amazonia.egin_runtime import EginSession, verified_binary
 from amazonia.storage import Store
 
 R37 = """
@@ -111,8 +111,11 @@ def test_r37_home_chats_migrate_after_upgrade(tmp_path, mock_provider):
         assert after["previous_definition"]["binding"] == before[name]["binding"] != after["binding"]
         assert after["previous_definition"]["release"] == "R37"
     systems = [request["messages"][0]["content"].replace("\r\n", "\n") for request in mock_provider.requests[-2:]]
-    assert all(system != old_system and system.startswith(old_system.split("\n\n# Environment")[0])
-               for system in systems)
+    expected = EginSession(Store(tmp_path / "prompt-proof"), "prompt-proof",
+                           "ollama-local:fixture", "", []).instructions
+    for system in systems:
+        assert system != old_system
+        assert system.partition("\n\n# Environment\n")[0] == expected
     assert "First reply from R37" in str(mock_provider.requests[-2]["messages"])
     assert {row["id"]: row["migration"] for row in json.loads(cli("sessions"))} == {
         "settled": "migrated", "paused": "migrated"}

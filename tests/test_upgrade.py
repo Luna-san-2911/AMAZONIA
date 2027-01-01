@@ -126,11 +126,19 @@ raise SystemExit(main())
     assert state.get("egin_sessions", blocked)["inflight"]
     assert len(mock_provider.requests) == 3
     assert {name: state.items(name) for name in categories} == preserved
-    assert {p: p.read_bytes() for p in vault.rglob("*.md")} == notes
+    after_notes = {p: p.read_bytes() for p in vault.rglob("*.md")}
+    assert {path: after_notes[path] for path in notes} == notes
+    memory = vault / "_AMAZONIA" / "Memory"
+    assert after_notes.keys() - notes.keys() == {memory / "fixture.md", memory / "MEMORY.md"}
+    imported = after_notes[memory / "fixture.md"].decode()
+    assert "When Check a fixture: Use fixture checksums." in imported
+    assert 'evidence: ""' in imported
+    assert "- fixture (correction): Imported fixture" in after_notes[memory / "MEMORY.md"].decode()
+    mock_provider.replies.append("Import stays settled")
+    assert "Import stays settled" in chat("Continue again\nexit\n")
+    assert {p: p.read_bytes() for p in vault.rglob("*.md")} == after_notes
     packaged = run("-Ic", """
-from pathlib import Path
-import sys
-from amazonia.skills import packaged_asset
-print(packaged_asset("role", "code"))
-""", state.root)
-    assert "# GitHub development" in packaged and "Reuse reviewed fixture checksums." not in packaged
+from amazonia.skills import skill_reference
+print(skill_reference("github-development", "references/coding.md"))
+""")
+    assert "Use one AMAZONIA identity" in packaged and "Reuse reviewed fixture checksums." not in packaged
