@@ -165,11 +165,21 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     import os
     from amazonia import egin_runtime as runtime
     from amazonia.storage import Store
+    from amazonia.storage import checksum
 
+    binary = Path("/staged/target/release/egin")
+    if not binary.is_file():
+        pytest.skip("reviewed staged Egin artifact is not mounted")
+    expected_sha = "37cae9b36fc53baad0b1fcfaf7ef0a6904e5d52093e954da84a71136f4cee4de"
     source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
     if not source:
         pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = runtime.verified_binary(Store(Path(source)))
+    sha = checksum(binary)
+    assert sha == expected_sha
+    receipt = {"path": str(binary), "sha256": sha, "revision": runtime.EGIN_REVISION,
+               "source_patchset": runtime.transport_patchset()}
+    Store(Path(source)).put("runtime", "egin", receipt)
+    assert runtime.verified_transport_binary(Store(Path(source))) == (binary.resolve(), sha)
     monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
     monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
     settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
@@ -235,6 +245,46 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     assert not (home.vault.root / "Projects" / "repo-1" / "_AMAZONIA" / "Memory").exists()
     traces = json.dumps(home.store.items("egin_step_log"), ensure_ascii=False)
     assert quote not in traces and credential not in traces
+
+
+def test_default_native_artifact_retains_invalid_candidate_arguments_before_refusal(tmp_path, monkeypatch,
+                                                                                    mock_provider):
+    import os
+    from amazonia import egin_runtime as runtime
+    from amazonia.storage import Store
+
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source:
+        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
+    binary, sha = runtime.verified_binary(Store(Path(source)))
+    assert sha == "03cf8a07a6f13d11bdde82dc2bf985ebaed7a99a0d9fd2e487af5855ed9235ec"
+    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
+    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
+    settings["base_url"] = mock_provider.url + "/v1"
+    monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, credentials))
+
+    quote = "SYNTHETIC-R42-QUOTE-do-not-retain-this-fragment"
+    credential = "sk-r42SyntheticCredentialSentinel000000000000"
+    arguments = {"action": "memory_candidate", "parameters": {
+        "project": "repo-1", "name": "palette", "type": "preference",
+        "description": "The lab prefers viridis.", "text": "The lab prefers viridis.",
+        "why": "Supported by " + quote, "support": {"start": 0, "end": 8},
+        "unexpected": credential,
+    }}
+    mock_provider.replies.extend([("amazonia__propose", arguments), "Candidate refused."])
+    home = _home(tmp_path)
+    session = runtime.EginSession(home.store, "native-candidate", "ollama-local:r42-fixture", "",
+                                  create_tools(home, Actions(home), "native-candidate"))
+    reply = session.turn("Use a synthetic preference for this test.", timeout=60, max_steps=4)
+    checkpoint = home.store.get("egin_sessions", "native-candidate")
+    retained = json.dumps(checkpoint["messages"], ensure_ascii=False)
+    native_events = json.dumps(checkpoint["events"], ensure_ascii=False)
+    assert reply["text"] == "Candidate refused."
+    assert quote in retained and credential in retained
+    assert quote in native_events and credential in native_events
+    assert not list(home.store.items("proposals"))
+    assert not (home.vault.root / "Projects" / "repo-1" / "_AMAZONIA" / "Memory").exists()
 
 
 def test_native_candidate_placeholder_replay_without_result_settles_without_callback(tmp_path, monkeypatch,
