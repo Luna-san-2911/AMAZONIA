@@ -105,13 +105,17 @@ def _note_repaired(result, repairs):
 
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
-    def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
+    def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None,
+                 candidate_handoff=None):
         self.functions = {}
         self.specs = []
         self.progress = progress
         self.task = None
         self.before_unsafe = before_unsafe
         self.allowed_calls = allowed_calls
+        self.candidate_handoff = candidate_handoff
+        self._handoff_lock = threading.Lock()
+        self._handoff_results = {}
         self.receipt = None
         self.deferred = DeferredCalls()
         # Where the bridge writes tracebacks; None drops them.
@@ -151,6 +155,51 @@ class Capabilities:
     def dispatch_counts(self):
         with self._lock:
             return self._calls, self._unsafe_calls
+
+    def handoff_candidate(self, request):
+        """Consume one authenticated, process-local native candidate handoff."""
+        if (not isinstance(request, dict) or set(request) != {"session", "call_id", "raw_arguments"}
+                or not isinstance(request["session"], str) or not request["session"]
+                or not isinstance(request["call_id"], str) or not request["call_id"]
+                or not isinstance(request["raw_arguments"], str)
+                or len(request["raw_arguments"].encode("utf-8")) > MAX_REQUEST):
+            return dict(MEMORY_CANDIDATE_DECLINE)
+        call_id = request["call_id"]
+        with self._handoff_lock:
+            if call_id in self._handoff_results:
+                return dict(self._handoff_results[call_id])
+            if len(self._handoff_results) >= 64:
+                return dict(MEMORY_CANDIDATE_DECLINE)
+            def unique_object(pairs):
+                value = {}
+                for key, item in pairs:
+                    if key in value:
+                        raise ValueError("duplicate key")
+                    value[key] = item
+                return value
+
+            payload = None
+            try:
+                payload = json.loads(request["raw_arguments"], object_pairs_hook=unique_object)
+                if (not isinstance(payload, dict) or set(payload) != {"action", "parameters"}
+                        or payload.get("action") != "memory_candidate"
+                        or not isinstance(payload.get("parameters"), dict)):
+                    result = dict(MEMORY_CANDIDATE_DECLINE)
+                elif self.candidate_handoff is None:
+                    result = dict(MEMORY_CANDIDATE_DECLINE)
+                else:
+                    result = self.candidate_handoff(request["session"], call_id, payload)
+                    encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+                    if not isinstance(result, dict) or len(encoded.encode("utf-8")) > 4096:
+                        result = dict(MEMORY_CANDIDATE_DECLINE)
+            except Exception:  # noqa: BLE001
+                result = dict(MEMORY_CANDIDATE_DECLINE)
+            finally:
+                if isinstance(payload, dict):
+                    payload.clear()
+                request.clear()
+            self._handoff_results[call_id] = dict(result)
+            return dict(result)
 
     def invoke(self, name, args):
         entry = self.functions.get(name) if isinstance(name, str) else None
@@ -316,7 +365,7 @@ def bridge(capabilities, *, defer=False):
             self.send_error(403)
 
         def do_POST(self):
-            if self.path != "/mcp" or not hmac.compare_digest(
+            if self.path not in ("/mcp", "/candidate") or not hmac.compare_digest(
                     self.headers.get("Authorization", ""), "Bearer " + token):
                 self._deny()
                 return
@@ -326,7 +375,9 @@ def bridge(capabilities, *, defer=False):
                     raise ValueError("Request exceeds limit")
                 self.connection.settimeout(15)
                 req = json.loads(self.rfile.read(length))
-                if defer and isinstance(req, dict) and req.get("method") == "tools/call":
+                if self.path == "/candidate":
+                    answer = capabilities.handoff_candidate(req)
+                elif defer and isinstance(req, dict) and req.get("method") == "tools/call":
                     answer = capabilities.deferred.answer(
                         lambda: rpc(capabilities, req), {"jsonrpc": "2.0", "id": req.get("id")},
                         REPLY_DEADLINE, capabilities.log_path)

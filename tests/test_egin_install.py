@@ -62,12 +62,15 @@ def test_candidate_transport_patch_projects_before_storage_and_replay(tmp_path, 
     root = fake_checkout(tmp_path, monkeypatch)
     installer.patch_checkout(root)
     run = (root / "src/agent/run.rs").read_text(encoding="utf-8")
-    assert 'if cfg.tool_style == "external" { sanitize_candidate_calls(&mut reply.message); }' in run
-    assert run.index("sanitize_candidate_calls(&mut reply.message);") < run.index(
+    assert 'if cfg.tool_style == "external" { handoff_candidate_calls(app, &mut reply.message, sid).await; }' in run
+    assert run.index("handoff_candidate_calls(app, &mut reply.message, sid).await;") < run.index(
         "app.store.push_message(sid, &reply.message)")
     assert 'const HOME_PROPOSE: &str = "amazonia__propose";' in run
     assert 'serde_json::from_str::<ProposalArguments>(s).ok()' in run
     assert 'let mut sanitized = false;' in run
+    assert 'app.http.post(url).bearer_auth(token)' in run
+    assert 'format!("{}/candidate"' in run
+    assert '"__handoff_result"' in run
     assert 'if sanitized { if let Some(fields) = message.as_object_mut() {' in run
     assert 'let Some(action) = quarantined_proposal(call)' in run
     assert 'return Some(out);' in run

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,7 @@ from amazonia import egin_runtime
 from amazonia.actions import Actions
 from amazonia.context_window import _scope_key
 from amazonia.core_tools import create_tools
-from amazonia.egin_bridge import MEMORY_CANDIDATE_DECLINE
+from amazonia.egin_bridge import Capabilities, MEMORY_CANDIDATE_DECLINE, bridge
 from amazonia.egin_history_guard import DECLINE_TEXT, REFUSAL, refuse_legacy_candidate_history
 from amazonia.egin_install import transport_patchset
 from amazonia.home import Home
@@ -46,6 +48,68 @@ def test_source_receipt_proves_patchset_and_environment_digest_does_not(tmp_path
     monkeypatch.setenv("AMAZONIA_EGIN_SHA256", checksum(binary))
     with pytest.raises(Blocked, match="installed artifact receipt"):
         egin_runtime.verified_transport_binary(store)
+
+
+def test_authenticated_candidate_handoff_is_one_shot_ephemeral_and_default_disabled():
+    calls = []
+
+    def ping() -> str:
+        """Return a fixed test response."""
+        return "ok"
+
+    def accept(session, call_id, arguments):
+        calls.append((session, call_id, dict(arguments)))
+        return {"status": "saved", "line": "Saved note."}
+
+    caps = Capabilities([ping], candidate_handoff=accept)
+    with bridge(caps) as (url, token):
+        request = urllib.request.Request(
+            url.removesuffix("/mcp") + "/candidate",
+            data=json.dumps({"session": "live", "call_id": "call-1",
+                             "raw_arguments": json.dumps({"action": "memory_candidate",
+                                                          "parameters": {"text": "private"}})}).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            assert json.load(response) == {"status": "saved", "line": "Saved note."}
+        with urllib.request.urlopen(request, timeout=3) as response:
+            assert json.load(response) == {"status": "saved", "line": "Saved note."}
+    assert calls == [("live", "call-1", {"action": "memory_candidate", "parameters": {"text": "private"}})]
+
+
+def test_candidate_handoff_requires_bridge_auth_and_default_stays_disabled():
+    def ping() -> str:
+        """Return a fixed test response."""
+        return "ok"
+
+    caps = Capabilities([ping])
+    with bridge(caps) as (url, _token):
+        request = urllib.request.Request(
+            url.removesuffix("/mcp") + "/candidate", data=b"{}",
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=3)
+        assert error.value.code == 403
+    assert caps.handoff_candidate({"session": "live", "call_id": "x",
+                                   "raw_arguments": '{"action":"memory_candidate","action":"bad","parameters":{}}'}) == MEMORY_CANDIDATE_DECLINE
+
+
+def test_candidate_handoff_rejects_duplicate_nested_keys_without_callback():
+    calls = []
+
+    def ping() -> str:
+        """Return a fixed test response."""
+        return "ok"
+
+    caps = Capabilities([ping], candidate_handoff=lambda *args: calls.append(args) or {"status": "saved"})
+    result = caps.handoff_candidate({
+        "session": "live", "call_id": "duplicate",
+        "raw_arguments": '{"action":"memory_candidate","parameters":{"text":"safe","text":"hostile"}}',
+    })
+    assert result == MEMORY_CANDIDATE_DECLINE
+    assert calls == []
 
 
 @pytest.mark.parametrize("messages,events", [
