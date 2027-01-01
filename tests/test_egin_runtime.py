@@ -93,8 +93,20 @@ def test_memory_candidate_is_quarantined_before_validation_or_observation(monkey
     assert caps.dispatch_counts == (1, 0)
     assert caps.task == {"last_failure": {"count": 0}, "evidence": []}
     assert marker not in json.dumps(events) and credential not in json.dumps(events)
-    assert events[-2]["arguments"] == {"action": "memory_candidate"}
+    assert events[-2]["arguments"] == {}
     assert events[-1]["error_code"] == "MEMORY_CANDIDATE_DISABLED"
+
+    # A replay with a different payload is refused without validation, observation, receipt,
+    # or argument-bearing trace data as well.
+    replay_marker = "SYNTHETIC_REPLAY_QUOTE_f319"
+    replay_result = caps.invoke("propose", {"action": "memory_candidate", "parameters": {
+        "text": replay_marker, "credential": "sk-replay-only-secret"}})
+    assert replay_result == result
+    assert not observed and not receipts and not called
+    assert replay_marker not in json.dumps(events)
+    assert "sk-replay-only-secret" not in json.dumps(events)
+    assert events[-2]["arguments"] == {}
+    assert caps.dispatch_counts == (2, 0)
 
     response = rpc(caps, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                           "params": {"name": "propose", "arguments": {

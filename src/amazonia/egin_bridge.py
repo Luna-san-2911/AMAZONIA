@@ -174,9 +174,12 @@ class Capabilities:
             # Keep candidate payloads out of validation errors, repair fingerprints, task state,
             # receipts and progress events. This reserved route is deliberately disabled here.
             if name == "propose" and isinstance(args, dict) and args.get("action") == "memory_candidate":
+                # The native transport pairs this refusal with the original call ID. Keep the
+                # bridge-side event equally content-free: even the reserved token is unnecessary
+                # once the dispatch branch has been selected.
                 notify_progress(self.progress, "tool_started", name)
-                emit_event(self.progress, "tool_started", name=name, arguments={"action": "memory_candidate"})
-                notify_progress(self.progress, "tool_failed", name)
+                emit_event(self.progress, "tool_started", name=name, arguments={})
+                notify_progress(self.progress, "tool_finished", name)
                 emit_event(self.progress, "tool_finished", name=name, ok=False,
                            error_code="MEMORY_CANDIDATE_DISABLED", excerpt="Automatic memory candidates are disabled.")
                 return dict(MEMORY_CANDIDATE_DECLINE)
