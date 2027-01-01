@@ -37,7 +37,7 @@ def _fail_closed_errors(callback, home, session):
     return wrapped
 
 
-def _review_tool(home):
+def _review_tool(home, session):
     """The review_science capability, bound to this Home."""
     @presented
     def review_science(project: str, dossier_id: str, question: str, method: str = "",
@@ -201,7 +201,7 @@ def create_tools(home, actions, session, *, route_status=None):
         from .action_contracts import describe_action
         return describe_action(action)
 
-    review_science = _review_tool(home)
+    review_science = _review_tool(home, session)
 
     tools = [_fail_closed_errors(fn, home, session) for fn in
              [inspect_status, read_context, software_context, skill_library,
