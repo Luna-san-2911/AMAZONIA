@@ -161,21 +161,21 @@ def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path, sco
 def _staged_binary(tmp_path):
     import os
     from amazonia import egin_runtime as runtime
-    from amazonia.egin_patch_identity import TRANSPORT_PATCHSET
     from amazonia.storage import Store
 
     source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
     if not source:
         pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
-    binary, sha = runtime.verified_binary(Store(Path(source)))
-    if sha != "37cae9b36fc53baad0b1fcfaf7ef0a6904e5d52093e954da84a71136f4cee4de":
-        pytest.skip("reviewed staged Egin artifact is required")
-    fixture = Store(tmp_path / "transport-receipt")
-    fixture.put("runtime", "egin", {
-        "path": str(binary), "sha256": sha, "revision": runtime.EGIN_REVISION,
-        "source_patchset": TRANSPORT_PATCHSET,
-    })
-    return runtime.verified_transport_binary(fixture)
+    return runtime.verified_transport_binary(Store(Path(source)))
+
+
+def _register_transport(store, binary, sha):
+    from amazonia import egin_runtime as runtime
+    from amazonia.egin_patch_identity import TRANSPORT_PATCHSET
+
+    store.put("runtime", "egin", {"path": str(binary), "sha256": sha,
+                                   "revision": runtime.EGIN_REVISION,
+                                   "source_patchset": TRANSPORT_PATCHSET})
 
 
 @pytest.mark.parametrize("encoding", ["candidate", "partial", "duplicate-action"],
@@ -185,8 +185,6 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     from amazonia import egin_runtime as runtime
 
     binary, sha = _staged_binary(tmp_path)
-    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
-    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
     settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
     settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, credentials))
@@ -209,6 +207,7 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
                                    ("amazonia__inspect_status", {"scope": "overview"})],
                                   "Candidate refused."])
     home = _home(tmp_path)
+    _register_transport(home.store, binary, sha)
     session = runtime.EginSession(home.store, "native-candidate", "ollama-local:r42-fixture", "",
                                   create_tools(home, Actions(home), "native-candidate"))
     displayed = []
@@ -250,6 +249,70 @@ def test_native_candidate_arguments_are_quarantined_before_checkpoint_and_replay
     assert not (home.vault.root / "Projects" / "repo-1" / "_AMAZONIA" / "Memory").exists()
     traces = json.dumps(home.store.items("egin_step_log"), ensure_ascii=False)
     assert quote not in traces and credential not in traces
+
+
+def test_authenticated_live_candidate_handoff_is_ephemeral_and_scrubbed(tmp_path, monkeypatch,
+                                                                       mock_provider):
+    from amazonia import egin_bridge, egin_runtime as runtime
+    from amazonia.process import run
+
+    binary, sha = _staged_binary(tmp_path)
+    settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
+    settings["base_url"] = mock_provider.url + "/v1"
+    monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, credentials))
+
+    quote = "SYNTHETIC-R42-LIVE-QUOTE-do-not-retain-this-fragment"
+    credential = "sk-r42LiveSyntheticCredential000000000000000"
+    raw = json.dumps({"action": "memory_candidate", "parameters": {
+        "project": "repo-1", "name": "palette", "type": "preference",
+        "description": "The lab prefers viridis.", "text": "The lab prefers viridis.",
+        "why": "Supported by " + quote, "support": {"start": 0, "end": 8},
+        "extra": credential,
+    }})
+    mock_provider.replies.extend([[('amazonia__propose', raw)], "Candidate saved."])
+    home = _home(tmp_path)
+    _register_transport(home.store, binary, sha)
+    received = []
+    original_init = egin_bridge.Capabilities.__init__
+
+    def candidate_handoff(session, call_id, arguments):
+        received.append((session, call_id, json.loads(json.dumps(arguments))))
+        return {"status": "saved", "line": "Saved note."}
+
+    def init_with_candidate(self, functions, **kwargs):
+        kwargs["candidate_handoff"] = candidate_handoff
+        original_init(self, functions, **kwargs)
+
+    monkeypatch.setattr(egin_bridge.Capabilities, "__init__", init_with_candidate)
+    session = runtime.EginSession(home.store, "native-live-handoff", "ollama-local:r42-fixture", "",
+                                  create_tools(home, Actions(home), "native-live-handoff"))
+    spooled = []
+    original_run = run
+
+    def capture(*args, **kwargs):
+        response = original_run(*args, **kwargs)
+        spooled.extend((response.stdout, response.stderr))
+        return response
+
+    monkeypatch.setattr(runtime, "run", capture)
+    displayed = []
+    reply = session.turn("Use a synthetic preference for this test.", timeout=60, max_steps=4,
+                         progress=Observer(EventBus("native-live-handoff", displayed.append)))
+    checkpoint = home.store.get("egin_sessions", "native-live-handoff")
+    persisted = json.dumps(checkpoint, ensure_ascii=False)
+    assert reply["text"] == "Candidate saved."
+    assert len(received) == 1
+    assert received[0][0] == "native-live-handoff"
+    assert received[0][1]
+    assert received[0][2]["parameters"]["why"] == "Supported by " + quote
+    assert received[0][2]["parameters"]["extra"] == credential
+    for data in (persisted, "".join(spooled), json.dumps(displayed),
+                 json.dumps(home.store.items("tool_receipts")),
+                 json.dumps(home.store.items("egin_step_log")),
+                 json.dumps(mock_provider.requests[1]["messages"])):
+        assert quote not in data and credential not in data
+    assert "Saved note." in persisted
+    assert not list(home.store.items("proposals"))
 
 
 def test_default_native_artifact_retains_invalid_candidate_arguments_before_refusal(tmp_path, monkeypatch,
