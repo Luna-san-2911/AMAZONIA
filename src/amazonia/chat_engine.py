@@ -169,6 +169,23 @@ class ChatEngine:
                         self.home, self.agent, self.session, turn, user,
                         getattr(self.agent, "context_project", ""),
                     )
+            if candidate_context is not None and getattr(self.agent, "local_session", False):
+                from .egin_runtime import protected_candidate_route_enabled
+                from .user_turn import outside_result_in_turn, tainted
+
+                store = self.home.store
+                if (protected_candidate_route_enabled(store, self.agent.selection)
+                        and not outside_result_in_turn(store, self.session)
+                        and not tainted(store, self.session)):
+                    prompt += (
+                        "\n\nFor a clearly stated lasting preference or correction in the original "
+                        "researcher message, you may propose memory_candidate with project "
+                        "(blank for shared), name, type, description, text, and support containing "
+                        "start and end. Use zero-based Unicode character offsets into the original "
+                        "message, end exclusive, spanning the complete statement. Paraphrase the "
+                        "lesson without quoting it or including credentials. Manual remember "
+                        "still requires terminal approval."
+                    )
             self._seed_compactions(bus)
             observer = Observer(bus)
             if steering_id is None:

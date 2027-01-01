@@ -394,6 +394,8 @@ def test_native_protected_route_writes_one_grounded_note_and_refuses_replay_with
     next_turn = engine.run_turn("Keep going from the previous note.")
     assert next_turn.reply["text"] == "Continuing with the saved note."
     assert len(mock_provider.requests) == 3
+    assert "zero-based Unicode character offsets" in json.dumps(mock_provider.requests[0]["messages"])
+    assert "zero-based Unicode character offsets" not in json.dumps(mock_provider.requests[-1]["messages"][-1:])
     assert "__handoff_result" not in json.dumps(mock_provider.requests)
     assert len(read_all(home.vault, "repo-1")) == 1
 
