@@ -127,6 +127,11 @@ def commit_candidate(home, context, parameters):
                     written = notes.apply(home.vault, request)
                 except Exception:  # noqa: BLE001 - any post-reservation writer failure may be ambiguous
                     return dict(RECONCILE)
+                if context.home is home:
+                    lines = getattr(home, "note_lines", None)
+                    if lines is None:
+                        lines = home.note_lines = {}
+                    lines.setdefault(context.session, []).append(written["line"])
                 return {
                     "accepted": True,
                     "operation": written["operation"],
