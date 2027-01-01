@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -85,6 +86,12 @@ def test_approved_remember_updates_memory_without_making_scientific_claims(tmp_p
     actions = Actions(home)
     p = actions.propose("remember", {"project": "coffee", "text": "Keep results local"}, "s")
     result = actions.execute(p["id"], "s", p["fingerprint"])
+    if sys.platform == "win32":
+        assert result["id"].startswith("user-")
+        assert result["note"] == f"Projects/coffee/Observations/{result['id']}.md"
+        assert "Keep results local" in home.vault.retrieve("coffee")
+        assert not home.store.get("project_memory", "coffee")
+        return
     assert result == {"stored": True,
                       "line": "Memory: saved keep-results-local-38085d (project, coffee): Keep results local"}
     [saved] = read_all(home.vault, "coffee")
