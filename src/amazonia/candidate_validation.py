@@ -19,7 +19,9 @@ _NEGATION = re.compile(
 )
 _UNCERTAIN = re.compile(r"\b(?:maybe|perhaps|possibly|might|could|unsure|not sure|i think)\b", re.I)
 _ATTRIBUTION = re.compile(
-    r"\b(?:they|someone|the user|the researcher|a colleague)\s+(?:said|wrote|asked|prefers?)\b", re.I
+    r"\b(?:they|someone|the user|the researcher|a colleague|my colleague|my teammate)\s+"
+    r"(?:said|says|wrote|writes|asked|asks|prefers?|likes?)\b|"
+    r"\b(?:according to|quoted from|copied from|pasted from)\b", re.I
 )
 _PREFERENCE = re.compile(
     r"\b(?:i|we|our lab|the lab)\s+(?:really\s+|generally\s+)?"
@@ -30,7 +32,10 @@ _CORRECTION = re.compile(
     r"please\s+(?:call|name|replace|change)\b|use\b.{1,80}\binstead\b)", re.I
 )
 _STOP = frozenset(
-    "a an and are as at be by for from is it of on or our please the this to use we with i".split()
+    "a an and are as at be by default for from is it of on or our please the this to use we with i".split()
+)
+_QUALIFIERS = frozenset(
+    "only just always never exclusively solely unless except all every generally usually".split()
 )
 _REFUSAL = {"accepted": False, "reason": "candidate_refused"}
 
@@ -64,24 +69,24 @@ def _grounded(kind, span, description, body):
     marker = marker.search(span)
     if marker is None:
         return False
-    # Claims must preserve the order of the affirmative clause's subject and
-    # value. A shared bag of words can otherwise reverse or invent a relation.
+    # Keep a small phrase grammar: every substantive claim token must be
+    # present in order, and adjacent claim tokens must be adjacent in source.
+    # This rejects dropped qualifiers such as "only" and relation reversals.
     source_words = [word for word in _words(span[marker.end():]) if word not in _STOP]
     claim_words = [word for word in _words(description) if word not in _STOP]
     body_words = [word for word in _words(body) if word not in _STOP]
+    if any(word in _QUALIFIERS and word not in claim_words for word in _words(span)):
+        return False
     return bool(claim_words and body_words
-                and _ordered_subsequence(claim_words, source_words)
-                and _ordered_subsequence(body_words, source_words))
+                and _phrase_supported(claim_words, source_words)
+                and _phrase_supported(body_words, source_words))
 
 
-def _ordered_subsequence(needles, source):
-    position = 0
-    for word in source:
-        if word == needles[position]:
-            position += 1
-            if position == len(needles):
-                return True
-    return False
+def _phrase_supported(needles, source):
+    if any(word in _QUALIFIERS and word not in needles for word in source):
+        return False
+    width = len(needles)
+    return any(source[index:index + width] == needles for index in range(len(source) - width + 1))
 
 
 def _complete_statement(raw, start, end):
@@ -94,6 +99,10 @@ def _complete_statement(raw, start, end):
     selected = raw[start:end]
     # Reject quote framing even when its delimiter falls just outside offsets.
     if any(mark in statement for mark in ('"', "'", "`", "“", "”", "‘", "’", ">")):
+        return None
+    # Attribution, negation, or uncertainty anywhere around the selected span
+    # invalidates it, including framing such as "Someone said: ...".
+    if _NEGATION.search(statement) or _UNCERTAIN.search(statement) or _ATTRIBUTION.search(statement):
         return None
     selected_text = selected.strip()
     if selected_text.endswith((".", "!", "?", ";")):
@@ -132,18 +141,22 @@ def validate_candidate(parameters, *, raw_input, turn_ordinal, active_project):
         return dict(_REFUSAL)
     if (not isinstance(raw_input, str) or not isinstance(turn_ordinal, int) or isinstance(turn_ordinal, bool)
             or not 1 <= turn_ordinal <= 999_999_999 or not isinstance(active_project, str)
-            or not active_project or parameters["project"] != active_project):
+            or not isinstance(parameters["project"], str)
+            or parameters["project"] not in ("", active_project)):
         return dict(_REFUSAL)
     if (not isinstance(parameters["type"], str)
             or parameters["type"] not in {"preference", "correction"}
             or not note_format.valid_name(parameters["name"])
-            or not _clean_line(parameters["project"], 96)
+            or (parameters["project"] != "" and not _clean_line(parameters["project"], 96))
             or not _clean_line(parameters["description"], note_format.MAX_DESCRIPTION)
             or not _clean_body(parameters["text"])):
         return dict(_REFUSAL)
-    why = parameters.get("why", "")
+    # Rationale is server-authored: model prose can otherwise make an
+    # unsupported claim or retain a quote outside the grounding check.
+    why = "supported by this turn"
+    submitted_why = parameters.get("why", "")
     revision = parameters.get("revision", "")
-    if (not isinstance(why, str) or (why and not _clean_line(why, note_format.MAX_WHY))
+    if (not isinstance(submitted_why, str) or (submitted_why and not _clean_line(submitted_why, note_format.MAX_WHY))
             or not isinstance(revision, str)
             or (revision and not re.fullmatch(r"[0-9a-f]{16}", revision))):
         return dict(_REFUSAL)
@@ -161,7 +174,7 @@ def validate_candidate(parameters, *, raw_input, turn_ordinal, active_project):
         parameters["type"], span, parameters["description"], parameters["text"]
     ):
         return dict(_REFUSAL)
-    values = (parameters["name"], parameters["description"], parameters["text"], why)
+    values = (parameters["name"], parameters["description"], parameters["text"], submitted_why)
     if _copies_excerpt(span, values):
         return dict(_REFUSAL)
     return {

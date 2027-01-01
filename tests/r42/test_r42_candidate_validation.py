@@ -6,7 +6,7 @@ def _candidate(raw, *, kind="preference", span=None):
     start = raw.index(span)
     return {
         "project": "repo-1", "name": "heatmap-palette", "type": kind,
-        "description": "Viridis heatmaps", "text": "Use viridis for heatmaps.",
+        "description": "Viridis palette heatmaps", "text": "Use viridis palette for heatmaps.",
         "support": {"start": start, "end": start + len(span)},
     }
 
@@ -23,8 +23,8 @@ def test_accepts_grounded_preference_and_returns_bounded_data_without_span():
     result = _validate(raw, _candidate(raw, span=span))
     assert result == {"accepted": True, "candidate": {
         "project": "repo-1", "name": "heatmap-palette", "type": "preference",
-        "description": "Viridis heatmaps", "text": "Use viridis for heatmaps.",
-        "why": "", "revision": "", "source": "researcher", "evidence": "turn:3",
+        "description": "Viridis palette heatmaps", "text": "Use viridis palette for heatmaps.",
+        "why": "supported by this turn", "revision": "", "source": "researcher", "evidence": "turn:3",
     }}
     assert span not in repr(result)
 
@@ -89,6 +89,34 @@ def test_rejects_reversed_relationships_and_malformed_falsey_why_values():
     for why in (0, False, [], None):
         candidate = _candidate(raw) | {"why": why}
         assert _validate(raw, candidate)["accepted"] is False
+
+
+def test_shared_project_scope_is_allowed_and_model_rationale_is_not_retained():
+    raw = "I prefer viridis palette for heatmaps by default."
+    candidate = _candidate(raw) | {"project": "", "why": "a fabricated reason"}
+    result = _validate(raw, candidate, active_project="repo-1")
+    assert result["accepted"] is True
+    assert result["candidate"]["project"] == ""
+    assert result["candidate"]["why"] == "supported by this turn"
+    assert "fabricated reason" not in repr(result)
+
+
+def test_rejects_dropped_qualifiers_and_statement_level_attribution_or_negation():
+    cases = [
+        ("I prefer only viridis palette for heatmaps by default.", "I prefer only viridis palette for heatmaps by default."),
+        ("I prefer viridis palette for heatmaps by default, not plasma.", "I prefer viridis palette for heatmaps by default, not plasma."),
+        ("Someone said: I prefer viridis palette for heatmaps by default.",
+         "I prefer viridis palette for heatmaps by default."),
+        ("My colleague says: I prefer viridis palette for heatmaps by default.",
+         "I prefer viridis palette for heatmaps by default."),
+    ]
+    for raw, selected in cases:
+        candidate = _candidate(raw, span=selected)
+        assert _validate(raw, candidate)["accepted"] is False
+
+    raw = "I prefer only viridis palette for heatmaps by default."
+    candidate = _candidate(raw) | {"description": "Viridis heatmaps", "text": "Use viridis for heatmaps."}
+    assert _validate(raw, candidate)["accepted"] is False
 
 
 def test_full_span_controls_accept_affirmative_preference_and_correction():
