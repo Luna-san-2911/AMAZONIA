@@ -19,7 +19,7 @@ def _validate(raw, candidate=None, **kw):
 
 def test_accepts_grounded_preference_and_returns_bounded_data_without_span():
     raw = "For figures, I prefer viridis palette for heatmaps by default."
-    span = raw[4:]
+    span = raw
     result = _validate(raw, _candidate(raw, span=span))
     assert result == {"accepted": True, "candidate": {
         "project": "repo-1", "name": "heatmap-palette", "type": "preference",
@@ -31,8 +31,7 @@ def test_accepts_grounded_preference_and_returns_bounded_data_without_span():
 
 def test_unicode_offsets_are_character_offsets_and_booleans_are_not_offsets():
     raw = "🧪 For figures, I prefer viridis palette for heatmaps by default."
-    span = "I prefer viridis palette for heatmaps by default."
-    candidate = _candidate(raw, span=span)
+    candidate = _candidate(raw, span=raw)
     assert _validate(raw, candidate)["accepted"] is True
     candidate["support"] = {"start": True, "end": len(raw)}
     assert _validate(raw, candidate)["accepted"] is False
@@ -68,6 +67,42 @@ def test_rejects_negated_quoted_attributed_and_ambiguous_evidence():
         assert _validate(raw, candidate)["accepted"] is False
 
 
+def test_offsets_must_cover_quote_and_negation_context_outside_the_selected_phrase():
+    quoted = '"I prefer viridis palette for heatmaps by default."'
+    quoted_candidate = _candidate(quoted, span=quoted[1:-2])
+    assert _validate(quoted, quoted_candidate)["accepted"] is False
+
+    negated = "I do not prefer viridis palette for heatmaps by default."
+    start = negated.index("prefer")
+    partial = _candidate(negated, span=negated[start:-1])
+    assert _validate(negated, partial)["accepted"] is False
+
+
+def test_rejects_reversed_relationships_and_malformed_falsey_why_values():
+    raw = "I prefer palette viridis for heatmaps by default."
+    reversed_claim = _candidate(raw) | {
+        "description": "Viridis palette", "text": "Viridis palette for heatmaps.",
+    }
+    assert _validate(raw, reversed_claim)["accepted"] is False
+
+    raw = "I prefer viridis palette for heatmaps by default."
+    for why in (0, False, [], None):
+        candidate = _candidate(raw) | {"why": why}
+        assert _validate(raw, candidate)["accepted"] is False
+
+
+def test_full_span_controls_accept_affirmative_preference_and_correction():
+    preference = "I prefer viridis palette for heatmaps by default."
+    assert _validate(preference, _candidate(preference))["accepted"] is True
+    correction = "Correction: please change atlas labels to lower case from now on."
+    candidate = {
+        "project": "repo-1", "name": "atlas-labels", "type": "correction",
+        "description": "Atlas labels lower case", "text": "Atlas labels lower case now.",
+        "support": {"start": 0, "end": len(correction)},
+    }
+    assert _validate(correction, candidate)["accepted"] is True
+
+
 def test_rejects_excerpt_reuse_and_credentials_in_candidate_or_span():
     raw = "I prefer viridis palette for heatmaps by default."
     exact = _candidate(raw)
@@ -95,7 +130,7 @@ def test_accepts_a_direct_correction_when_claim_terms_are_grounded():
     raw = "Correction: please change atlas labels to lower case from now on."
     candidate = {
         "project": "repo-1", "name": "atlas-labels", "type": "correction",
-        "description": "Atlas labels lower case", "text": "Atlas lower case labels now.",
+        "description": "Atlas labels lower case", "text": "Atlas labels lower case now.",
         "support": {"start": 0, "end": len(raw)},
     }
     assert _validate(raw, candidate)["accepted"] is True

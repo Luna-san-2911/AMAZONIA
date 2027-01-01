@@ -61,11 +61,49 @@ def _grounded(kind, span, description, body):
     marker = _PREFERENCE if kind == "preference" else _CORRECTION
     if not marker.search(span):
         return False
-    source_words = set(_words(span)) - _STOP
-    claim_words = (set(_words(description)) | set(_words(body))) - _STOP
-    # Every substantive claim token must be present in the supporting span.
-    # This intentionally declines broader paraphrases rather than guessing.
-    return bool(claim_words) and claim_words <= source_words
+    marker = marker.search(span)
+    if marker is None:
+        return False
+    # Claims must preserve the order of the affirmative clause's subject and
+    # value. A shared bag of words can otherwise reverse or invent a relation.
+    source_words = [word for word in _words(span[marker.end():]) if word not in _STOP]
+    claim_words = [word for word in _words(description) if word not in _STOP]
+    body_words = [word for word in _words(body) if word not in _STOP]
+    return bool(claim_words and body_words
+                and _ordered_subsequence(claim_words, source_words)
+                and _ordered_subsequence(body_words, source_words))
+
+
+def _ordered_subsequence(needles, source):
+    position = 0
+    for word in source:
+        if word == needles[position]:
+            position += 1
+            if position == len(needles):
+                return True
+    return False
+
+
+def _complete_statement(raw, start, end):
+    """Require offsets to cover one whole punctuation-delimited statement."""
+    left = max(raw.rfind(mark, 0, start) for mark in ".!?;\n") + 1
+    right_candidates = [raw.find(mark, end) for mark in ".!?;\n"]
+    right_candidates = [value for value in right_candidates if value >= 0]
+    right = min(right_candidates) if right_candidates else len(raw)
+    statement = raw[left:right]
+    selected = raw[start:end]
+    # Reject quote framing even when its delimiter falls just outside offsets.
+    if any(mark in statement for mark in ('"', "'", "`", "“", "”", "‘", "’", ">")):
+        return None
+    selected_text = selected.strip()
+    if selected_text.endswith((".", "!", "?", ";")):
+        selected_text = selected_text[:-1].rstrip()
+    statement_text = statement.strip()
+    if statement_text.endswith((".", "!", "?", ";")):
+        statement_text = statement_text[:-1].rstrip()
+    if selected_text != statement_text:
+        return None
+    return statement_text
 
 
 def _copies_excerpt(span, values):
@@ -105,7 +143,8 @@ def validate_candidate(parameters, *, raw_input, turn_ordinal, active_project):
         return dict(_REFUSAL)
     why = parameters.get("why", "")
     revision = parameters.get("revision", "")
-    if ((why and not _clean_line(why, note_format.MAX_WHY)) or not isinstance(revision, str)
+    if (not isinstance(why, str) or (why and not _clean_line(why, note_format.MAX_WHY))
+            or not isinstance(revision, str)
             or (revision and not re.fullmatch(r"[0-9a-f]{16}", revision))):
         return dict(_REFUSAL)
     if (not isinstance(support, dict) or set(support) != _SUPPORT_FIELDS
@@ -115,7 +154,9 @@ def validate_candidate(parameters, *, raw_input, turn_ordinal, active_project):
     start, end = support["start"], support["end"]
     if start < 0 or end < start or end > len(raw_input) or not 8 <= end - start <= 300:
         return dict(_REFUSAL)
-    span = raw_input[start:end]
+    span = _complete_statement(raw_input, start, end)
+    if span is None:
+        return dict(_REFUSAL)
     if looks_credential(span) or not _grounded(
         parameters["type"], span, parameters["description"], parameters["text"]
     ):
