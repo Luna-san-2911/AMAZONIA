@@ -2,6 +2,7 @@
 import json
 import re
 
+from .egin_history_guard import _scope_key, refuse_legacy_candidate_history
 from .context_compaction import TIER1, TRIGGER, clear_old_results, compact, last_request, strip_reasoning
 from .route_context import DEFAULT, PIN, cut_note
 from .storage import Blocked, canonical, digest, ident
@@ -73,10 +74,6 @@ def scaled_budget(state, budget):
     effective = min(max(rate * RATE_MARGIN, RATE_FLOOR), RATE_CAP)
     new_budget = int(budget * effective / RATE_FLOOR)
     return (new_budget, round(rate, 2))
-
-
-def _scope_key(session, state, project):
-    return digest([session, state["id"], state["binding"], project])
 
 
 def compaction_count(store, session, project, legacy_focus=""):
@@ -192,7 +189,6 @@ def recall(store, session, project, selector):
     if project != state.get("context_project", ""):
         raise Blocked("Choose the current conversation project")
     if selector:
-        from .egin_history_guard import refuse_legacy_candidate_history
         refuse_legacy_candidate_history(store, session, state, destination_project=project)
     keys = state.get("archives", [])
     if not selector:

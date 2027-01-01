@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .storage import Blocked
+from .storage import Blocked, digest
 
 REFUSAL = "Saved Egin history is not safe for this transport; preserve it and start a fresh session."
 PROPOSE = "amazonia__propose"
@@ -222,12 +222,16 @@ def _contains_candidate(value, safe_ids=frozenset()):
     return False
 
 
+def _scope_key(session, state, project):
+    return digest([session, state["id"], state["binding"], project])
+
+
+
 def _scope_states(store, session, state, destination_project):
     yield state, state.get("context_project", "") if isinstance(state, dict) else ""
     if not isinstance(state, dict) or not isinstance(state.get("id"), str) or not isinstance(state.get("binding"), str):
         return
     projects = {state.get("context_project", ""), destination_project or ""}
-    from .context_window import _scope_key
     for project in projects:
         if project == state.get("context_project", ""):
             continue
@@ -263,7 +267,6 @@ def _archive_payloads(store, session, state, destination_project):
 
 
 def _archive_digest(row, key):
-    from .storage import digest
     try:
         return digest(row) == key
     except (TypeError, ValueError):
