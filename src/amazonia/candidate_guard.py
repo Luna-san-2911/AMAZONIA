@@ -56,7 +56,8 @@ def commit_candidate(home, context, parameters):
             if (type(row.get("turn")) is not int or row["turn"] != context.ordinal
                     or type(row.get("at")) not in (int, float)
                     or not isinstance(context.raw_input, str)
-                    or user_turn.tainted(store, context.session)):
+                    or user_turn.tainted(store, context.session)
+                    or user_turn.outside_result_in_turn(store, context.session)):
                 return dict(REFUSED)
             if not user_turn.take_auto_run(store, context.session, "memory_candidate"):
                 return dict(REFUSED)

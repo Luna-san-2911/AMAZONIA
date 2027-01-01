@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import threading
 
 import pytest
 
@@ -6,7 +7,10 @@ from amazonia.candidate_guard import LiveCandidateContext, RECONCILE, commit_can
 from amazonia.memory import Vault
 from amazonia.notes import read_all
 from amazonia.storage import Store
-from amazonia.user_turn import AUTO_RUNS_PER_TURN, record_user_turn, taint_after_egress, auto_runs_left
+from amazonia.tool_errors import ToolError
+from amazonia.user_turn import (AUTO_RUNS_PER_TURN, OUTSIDE_RESULTS, auto_runs_left,
+                                mark_outside_result, record_user_turn, taint_after_egress,
+                                take_auto_run)
 
 
 @pytest.fixture(autouse=True)
@@ -89,4 +93,101 @@ def test_shared_memory_candidate_is_scoped_to_the_current_live_turn(tmp_path):
     result = commit_candidate(home, context, candidate)
     assert result["accepted"] is True
     assert read_all(home.vault, "")
+    assert read_all(home.vault, "repo-1") == []
+
+
+def test_outside_result_marker_blocks_only_its_session_and_current_turn(tmp_path):
+    home, context, candidate = _setup(tmp_path)
+    mark_outside_result(home.store, context.session, "review_result")
+    assert commit_candidate(home, context, candidate)["accepted"] is False
+    assert auto_runs_left(home.store, context.session) == AUTO_RUNS_PER_TURN
+
+    other = LiveCandidateContext("other-session", 1, context.raw_input, context.active_project)
+    record_user_turn(home.store, other.session, context.raw_input)
+    assert commit_candidate(home, other, candidate)["accepted"] is True
+
+
+def test_outside_result_marker_is_cleared_by_next_recorded_turn(tmp_path):
+    home, context, candidate = _setup(tmp_path)
+    mark_outside_result(home.store, context.session, "remote_reply")
+    record_user_turn(home.store, context.session, "For figures, I prefer viridis palette for heatmaps by default.")
+    fresh = LiveCandidateContext(context.session, 2, context.raw_input, context.active_project)
+    assert commit_candidate(home, fresh, candidate)["accepted"] is True
+
+
+def test_damaged_outside_result_marker_refuses_closed(tmp_path):
+    home, context, candidate = _setup(tmp_path)
+    home.store.put(OUTSIDE_RESULTS, context.session, {"turn": "1", "source": "review_result"})
+    assert commit_candidate(home, context, candidate)["accepted"] is False
+    assert auto_runs_left(home.store, context.session) == AUTO_RUNS_PER_TURN
+
+
+def test_outside_marker_rejects_unregistered_or_content_like_source(tmp_path):
+    home, context, _candidate = _setup(tmp_path)
+    with pytest.raises(ToolError):
+        mark_outside_result(home.store, context.session, "A result excerpt")
+    assert home.store.get(OUTSIDE_RESULTS, context.session) is None
+
+
+def test_candidate_commit_serializes_turn_reset_and_outside_mark_after_final_gate(tmp_path, monkeypatch):
+    home, context, candidate = _setup(tmp_path)
+    entered_writer = threading.Event()
+    release_writer = threading.Event()
+    reset_entering = threading.Event()
+    marker_entering = threading.Event()
+    reset_done = threading.Event()
+    marker_done = threading.Event()
+    original_transaction = home.store.transaction
+
+    def transaction(name="registry", *, wait=0):
+        if name == "approvals":
+            if threading.current_thread().name == "reset":
+                reset_entering.set()
+            elif threading.current_thread().name == "outside-marker":
+                marker_entering.set()
+        return original_transaction(name, wait=wait)
+
+    monkeypatch.setattr(home.store, "transaction", transaction)
+
+    def writer(*args, **kwargs):
+        entered_writer.set()
+        assert release_writer.wait(5)
+        return {"operation": "save", "project": "repo-1", "name": "heatmap-palette",
+                "revision": "rev-1", "line": "Memory: saved heatmap-palette (rev-1)."}
+
+    monkeypatch.setattr("amazonia.candidate_guard.notes.apply", writer)
+    committed = []
+    commit_thread = threading.Thread(target=lambda: committed.append(
+        commit_candidate(home, context, candidate)), name="commit")
+    commit_thread.start()
+    assert entered_writer.wait(5)
+
+    reset_thread = threading.Thread(target=lambda: (
+        record_user_turn(home.store, context.session, "Replacement turn."), reset_done.set()), name="reset")
+    marker_thread = threading.Thread(target=lambda: (
+        mark_outside_result(home.store, context.session, "outside_read"), marker_done.set()),
+        name="outside-marker")
+    reset_thread.start()
+    marker_thread.start()
+    assert reset_entering.wait(5)
+    assert marker_entering.wait(5)
+    assert not reset_done.is_set()
+    assert not marker_done.is_set()
+    release_writer.set()
+    for thread in (commit_thread, reset_thread, marker_thread):
+        thread.join(5)
+        assert not thread.is_alive()
+    assert committed[0]["accepted"] is True
+    assert reset_done.is_set() and marker_done.is_set()
+    assert home.store.get(OUTSIDE_RESULTS, context.session)["turn"] in {1, 2}
+    assert auto_runs_left(home.store, context.session) in {
+        AUTO_RUNS_PER_TURN, AUTO_RUNS_PER_TURN - 1}
+
+
+def test_candidate_cap_refusal_does_not_write_a_note(tmp_path):
+    home, context, candidate = _setup(tmp_path)
+    for _ in range(AUTO_RUNS_PER_TURN):
+        with home.store.transaction("approvals"):
+            assert take_auto_run(home.store, context.session, "other_action")
+    assert commit_candidate(home, context, candidate)["accepted"] is False
     assert read_all(home.vault, "repo-1") == []

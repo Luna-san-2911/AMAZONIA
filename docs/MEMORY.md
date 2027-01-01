@@ -16,6 +16,10 @@ No new note is saved automatically from chat text or a model candidate. Chat tur
 
 `/memory` lists shared and focused-project notes. `/memory show <name>` displays the note, path and revision. `/memory forget <name>` and `/memory undo <name>` ask for a trusted-terminal y/N confirmation at the displayed revision. Use `shared/<name>` or `project/<name>` to resolve an ambiguous name. Edit the note Markdown directly and keep its front matter valid. If the file contains `text_length`, update it to match the edited body length in characters. If an edit conflicts with a pending change, reread and review the current revision.
 
+## Outside-result guard contract
+
+`user_turn.mark_outside_result(store, session, source)` is the learning-only marker for a future Home candidate caller. Call it immediately before an outside or mixed result can enter model-visible prompt text or tool output; `source` must be one of the stable labels in `user_turn.OUTSIDE_SOURCE_LABELS`, never result content. If marking fails, stop delivery. Call it outside any `approvals` or `memory` transaction. The marker shares the `approvals` lock with turn resets and the candidate final gate, and it does not alter grant behavior. Existing egress dispatch is marked before fetch. Other Home source paths still need explicit wiring, including Remote replies, reviews, user-controlled file or note bodies, dynamic skill overlays, free-form activity, receipt results and outside-derived prompt material. Native candidate handling remains disabled; this API does not authorize or enable writes.
+
 ## Existing records and boundaries
 
 The import converts active legacy `instincts` rows into scoped notes and can retry safely. Their original store rows are retained. An incomplete import is visible and retried on a later turn; do not delete the source rows to clear the warning. Retired action proposals remain readable and rejectable, but actions removed from this version cannot be approved. Old local skill guidance no longer affects the packaged skill text; historical rows remain stored. A learning-update worktree cannot be published by this version.
