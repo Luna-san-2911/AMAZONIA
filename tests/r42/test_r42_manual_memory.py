@@ -16,7 +16,7 @@ from amazonia.notes import apply
 from amazonia.scoped_files import BackendUnavailable, ScopedDirectory
 from amazonia.storage import Blocked, digest
 from amazonia.tool_errors import ToolError
-from amazonia.user_turn import record_user_turn
+from amazonia.user_turn import OUTSIDE_RESULTS, record_user_turn
 
 
 def _home(tmp_path):
@@ -101,6 +101,7 @@ def scoped_backend(tmp_path):
 
 def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path, scoped_backend):
     home = _home(tmp_path)
+    record_user_turn(home.store, "read-session", "Read the scoped notes.")
     saved = apply(home.vault, {"project": "repo-1", "name": "palette", "type": "preference",
                                "description": "Figure palette",
                                "text": "Use viridis for figures. [[legend]] [[palette]]"})
@@ -113,6 +114,7 @@ def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path, scope
     read_context = next(fn for fn in create_tools(home, Actions(home), "read-session")
                         if fn.__name__ == "read_context")
     index = read_context("notes", "repo-1", "memory:index")
+    assert home.store.get(OUTSIDE_RESULTS, "read-session")["source"] == "user_note"
     assert f"palette@{saved['revision']} (preference)" in index["index"]
     assert index["unreadable"] == [] and index["unreadable_omitted"] == 0
     exact = read_context("notes", "repo-1", f"memory:palette@{saved['revision']}")
@@ -136,6 +138,7 @@ def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path, scope
 
 def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path, scoped_backend):
     home = _home(tmp_path)
+    record_user_turn(home.store, "read-session", "Read the scoped notes.")
     legacy = home.remember("repo-1", "historical memory [[field-notes]]")
     legacy_path = Path(legacy["note"]).as_posix()
     (home.vault.root / "Projects/repo-1/Observations/field-notes.md").write_text("field protocol")

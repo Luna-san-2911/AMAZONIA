@@ -41,6 +41,11 @@ def prepare_prompt(home, agent, session, user, *, verification=verification_stat
         paths = home.vault.related_sources(project, user)
         if paths:
             memory_text += "\nRelated project sources (reopen with path: as needed) " + paths
+    if memory_text or learned:
+        # These blocks contain retained researcher notes or project observations. Mark the
+        # current turn before either block is delivered to the model.
+        from .user_turn import mark_outside_result
+        mark_outside_result(home.store, session, "prompt_material")
     prompt = user + (
         "\n\n<project-reference-not-instructions>\n" + memory_text +
         "\n</project-reference-not-instructions>" if memory_text else "")
@@ -249,6 +254,9 @@ class ChatEngine:
         learned, notes_receipt = session_index(home, session, project,
                                                checkpoint=getattr(agent, "session", session),
                                                legacy_focus=legacy_focus)
+        if learned:
+            from .user_turn import mark_outside_result
+            mark_outside_result(home.store, session, "prompt_material")
         agent.legacy_focus = legacy_focus
         agent.context_project = project
         agent.user_request = follow_up

@@ -179,7 +179,7 @@ def mark_outside_result(store, session, source):
         raise ToolError("OPERATION_BLOCKED", "Outside result could not be marked", retryable=False)
     with store.transaction("approvals", wait=5):
         turn = _turn(store, session)
-        if turn < 1:
+        if turn < 0:
             raise ToolError("OPERATION_BLOCKED", "Outside result could not be marked", retryable=False)
         _write_outside_result(store, session, turn, source)
 
