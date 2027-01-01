@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -10,102 +11,25 @@ import sys
 from pathlib import Path
 
 from . import egin_prebuilt
+from .egin_source_patches import PATCHES
+from .egin_patch_identity import TRANSPORT_PATCHSET
 from .egin_runtime import EGIN_REVISION, verified_binary
 from .storage import Blocked, Store, checksum, atomic_bytes
 
 _NAME = "egin.exe" if os.name == "nt" else "egin"
 EGIN_SOURCE = "https://github.com/zaidmukaddam/egin.git"
 
-# An external-tools-only agent must not merely hide the built-in tools.
-# Reject fabricated calls at the dispatch boundary as well.
-PATCHES = {
-    # Egin's optional OAuth credential store uses Unix-only permission APIs.
-    # AMAZONIA uses a short-lived authenticated loopback MCP header, not OAuth.
-    # On unsupported platforms fail before OAuth I/O rather than saving tokens
-    # without the upstream owner-only permission guarantees.
-    "src/tools/oauth.rs": [
-        (
-            "fn save(file: &Path, t: &Tokens) -> Result<()> {",
-            '#[cfg(not(unix))]\n'
-            'fn save(_file: &Path, _t: &Tokens) -> Result<()> {\n'
-            '    bail!("OAuth token persistence is unavailable on this platform")\n'
-            '}\n\n'
-            '#[cfg(unix)]\n'
-            'fn save(file: &Path, t: &Tokens) -> Result<()> {',
-        ),
-        (
-            "pub async fn access_token(http: &reqwest::Client, file: &Path, refused: bool) -> Result<String> {",
-            'pub async fn access_token(http: &reqwest::Client, file: &Path, refused: bool) -> Result<String> {\n'
-            '    if !cfg!(unix) { bail!("OAuth token access is unavailable on this platform"); }',
-        ),
-        (
-            "pub async fn login(http: &reqwest::Client, file: &Path, url: &str, client_id: Option<&str>, show: impl FnOnce(&str)) -> Result<Tokens> {",
-            'pub async fn login(http: &reqwest::Client, file: &Path, url: &str, client_id: Option<&str>, show: impl FnOnce(&str)) -> Result<Tokens> {\n'
-            '    if !cfg!(unix) { bail!("OAuth sign-in is unavailable on this platform"); }',
-        ),
-    ],
-    # The image-logo probe uses Unix poll/read APIs. On other targets keep
-    # the existing typographic fallback without touching terminal input.
-    "src/tui/logo.rs": [
-        (
-            "use std::{\n    io::Write,\n    time::{Duration, Instant},\n};",
-            "use std::io::Write;\n#[cfg(unix)]\nuse std::time::{Duration, Instant};",
-        ),
-        (
-            "fn kitty_supported() -> bool {",
-            "#[cfg(unix)]\nfn kitty_supported() -> bool {",
-        ),
-        (
-            "pub fn detect() -> Option<Proto> {",
-            "#[cfg(not(unix))]\npub fn detect() -> Option<Proto> {\n"
-            "    // Use the existing typographic wordmark without probing stdin.\n"
-            "    None\n}\n\n"
-            "#[cfg(unix)]\npub fn detect() -> Option<Proto> {",
-        ),
-    ],
-    "src/tools/mod.rs": [
-        (
-            "    let cfg = &agent.cfg;\n    let s = json!({\"type\": \"string\"});",
-            "    let cfg = &agent.cfg;\n    if cfg.tool_style == \"external\" { return vec![]; }\n"
-            "    let s = json!({\"type\": \"string\"});",
-        ),
-        (
-            '    if name == "read_file" {\n        let path = args["path"]',
-            '    if agent.cfg.tool_style == "external" {\n'
-            '        let text = if mcp::exists(app, agent, name).await {\n'
-            '            mcp::call(app, agent, name, args).await.unwrap_or_else(|| "error: tool unavailable".into())\n'
-            '        } else { "error: tool not authorized by the external capability boundary".into() };\n'
-            '        return Output { text, images: vec![] };\n'
-            '    }\n'
-            '    if name == "read_file" {\n        let path = args["path"]',
-        ),
-    ],
-    "src/agent/run.rs": [
-        (
-            "    let safe = tools::call_is_safe(agent, name, &args);",
-            '    if agent.cfg.tool_style == "external" && !tools::mcp::exists(app, agent, name).await {\n'
-            '        return Some("error: tool not authorized by the external capability boundary".into());\n'
-            '    }\n'
-            "    let safe = tools::call_is_safe(agent, name, &args);",
-        ),
-        (
-            "        let info = app.model_info(&cfg.model).await;",
-            '        // External mode never consults an unrelated model router for prices or context.\n'
-            '        let info = if cfg.tool_style == "external" { None } else { app.model_info(&cfg.model).await };',
-        ),
-    ],
-    "src/agent/mod.rs": [
-        (
-            '        if !matches!(cfg.approval.as_str(), "ask" | "once" | "never") {',
-            '        if cfg.tool_style == "external" && (cfg.web != "off" || cfg.ask || cfg.review || cfg.helper\n'
-            '            || cfg.memory_max != 0 || cfg.index || cfg.planning || cfg.mcp_tools != "listed"\n'
-            '            || cfg.sandbox != "local" || cfg.max_cost != 0.0) {\n'
-            '            bail!("external mode requires listed MCP capabilities, no built-in execution, and host-enforced budgets");\n'
-            '        }\n'
-            '        if !matches!(cfg.approval.as_str(), "ask" | "once" | "never") {',
-        ),
-    ],
-}
+
+def transport_patchset() -> str:
+    """Identify the reviewed native boundary patch plus its no-download diff."""
+    patch = Path(__file__).with_name("patches") / "egin-no-runtime-download.patch"
+    material = {"revision": EGIN_REVISION, "patches": PATCHES,
+                "runtime_patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
+    actual = hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":"),
+                                        ensure_ascii=False).encode()).hexdigest()
+    if actual != TRANSPORT_PATCHSET:
+        raise RuntimeError("Egin transport patchset identity changed")
+    return TRANSPORT_PATCHSET
 
 
 def patch_checkout(root: Path) -> None:
@@ -180,11 +104,14 @@ def _install_egin(store: Store, reinstall: bool, prebuilt: Path | None, build: b
         return record
 
 
-def _publish(store: Store, destination: Path, env, expected: str | None = None) -> dict:
+def _publish(store: Store, destination: Path, env, expected: str | None = None,
+             source_patchset: str | None = None) -> dict:
     subprocess.run([str(destination), "--version"], cwd=destination.parent, env=env,
                    check=True, capture_output=True, timeout=15)
     record = {"path": str(destination), "revision": EGIN_REVISION,
               "sha256": checksum(destination)}
+    if source_patchset is not None:
+        record["source_patchset"] = source_patchset
     if expected is not None and record["sha256"] != expected:
         raise Blocked("Installed Egin digest differs from the pinned prebuilt digest")
     store.put("runtime", "egin", record)
@@ -287,4 +214,4 @@ def _build(store: Store, folder: Path, destination: Path, env) -> dict:
         atomic_bytes(destination, built.read_bytes())
         if os.name != "nt":
             destination.chmod(0o700)
-        return _publish(store, destination, env)
+        return _publish(store, destination, env, source_patchset=transport_patchset())

@@ -2,6 +2,7 @@
 import json
 import re
 
+from .egin_history_guard import _scope_key, refuse_legacy_candidate_history
 from .context_compaction import TIER1, TRIGGER, clear_old_results, compact, last_request, strip_reasoning
 from .route_context import DEFAULT, PIN, cut_note
 from .storage import Blocked, canonical, digest, ident
@@ -73,10 +74,6 @@ def scaled_budget(state, budget):
     effective = min(max(rate * RATE_MARGIN, RATE_FLOOR), RATE_CAP)
     new_budget = int(budget * effective / RATE_FLOOR)
     return (new_budget, round(rate, 2))
-
-
-def _scope_key(session, state, project):
-    return digest([session, state["id"], state["binding"], project])
 
 
 def compaction_count(store, session, project, legacy_focus=""):
@@ -201,6 +198,7 @@ def recall(store, session, project, selector):
     row = store.get("context_archives", key)
     if not row or digest(row) != key or row["project"] != project or row["session"] != session:
         raise Blocked("Archive scope or digest changed")
+    refuse_legacy_candidate_history(store, session, state, destination_project=project)
     data = json.dumps([m for m in row["messages"] if m["role"] != "system"], ensure_ascii=False)
     offset = int(page or "0") * 3200
     return {"archive": key, "text": data[offset:offset + 3200],

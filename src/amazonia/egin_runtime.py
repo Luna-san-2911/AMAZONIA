@@ -10,6 +10,7 @@ from contextlib import ExitStack
 import hmac
 import json
 import os
+import sys
 import tempfile
 import time
 import tomllib
@@ -27,7 +28,9 @@ from .skills import AGENT
 from .process import run
 from .providers import CLOUD_URL, LOCAL_URL, parse_model, read_credential
 from .route_context import OUTPUT_PIN, session_settings
+from .egin_patch_identity import TRANSPORT_PATCHSET
 from .egin_bridge import Capabilities, bridge
+from .tool_errors import ToolError
 from .storage import Blocked, Store, checksum, digest, ident
 from .model_profiles import home_prompt, short_turn_note
 from .home_migration import upgrade as _upgrade_home_prompt
@@ -103,6 +106,38 @@ def verified_binary(store=None):
     if not hmac.compare_digest(checksum(path), expected):
         raise Blocked("Egin binary digest changed")
     return path.resolve(), expected
+
+
+def verified_transport_binary(store):
+    """Return the artifact only when the trusted install receipt binds the patchset.
+
+    Environment-selected paths and hashes deliberately cannot opt into the protected
+    transport. The receipt is written by the source build path after the executable runs.
+    """
+    if os.environ.get("AMAZONIA_EGIN_BIN") or os.environ.get("AMAZONIA_EGIN_SHA256"):
+        raise ToolError("PROTECTED_INPUT", "Protected Egin transport requires the installed artifact receipt")
+    receipt = store.get("runtime", "egin", {}) or {}
+    if receipt.get("source_patchset") != TRANSPORT_PATCHSET:
+        raise ToolError("PROTECTED_INPUT", "Installed Egin artifact does not prove the protected transport patchset")
+    return verified_binary(store)
+
+
+def protected_candidate_route_enabled(store, selection):
+    """Enable learning on the supported route unless Home has an explicit override."""
+    override = os.environ.get("AMAZONIA_EGIN_CANDIDATE_ROUTE")
+    if sys.platform != "linux" or (override is not None and override != selection):
+        return False
+    try:
+        from .providers import byok_route, parse_model
+        provider, _ = parse_model(selection)
+        route = byok_route(selection) if provider == "byok" else None
+        if (route is None or route.protocol != "chat-completions"
+                or "gemma" not in route.model.casefold()):
+            return False
+        verified_transport_binary(store)
+    except (Blocked, OSError, TypeError, ValueError):
+        return False
+    return True
 
 
 def _toml(values):
@@ -181,21 +216,78 @@ class EginSession:
             raise ValueError("A continuation slice requires a saved Home turn without interactive steering")
 
     def turn(self, message, *, timeout=600, max_steps=30, renew_exhausted=False,
-             progress=None, steering_id=None, resume_slice=False):
+             progress=None, steering_id=None, resume_slice=False, candidate_context=None):
         self._validate_turn(message, timeout, max_steps, steering_id, resume_slice)
+        if message is not None and candidate_context is None:
+            candidate_context = getattr(self, "_live_candidate_context", None)
         settings, credentials = model_settings(self.selection)
         binary, binary_sha = verified_binary(self.store)
+        protected_transport = False
+        try:
+            protected_binary, protected_sha = verified_transport_binary(self.store)
+            protected_transport = protected_binary == binary and hmac.compare_digest(protected_sha, binary_sha)
+        except Blocked:
+            pass
         marker = DispatchMarker(self)
-        # A continuation slice may call exactly the capabilities flagged replay-safe reads.
+        # A continuation slice may call replay-safe reads plus a held one-shot candidate callback.
+        candidate_handoff = candidate_rejected = None
+        if (candidate_context is not None and self.home_chat and self.local_session
+                and protected_candidate_route_enabled(self.store, self.selection)):
+            from .candidate_guard import commit_candidate
+            from .user_turn import mark_outside_result
+
+            def reject_candidate():
+                mark_outside_result(self.store, candidate_context.session, "outside_read")
+
+            def handoff_candidate(native_session, call_id, envelope):
+                current = self.store.get("egin_sessions", self.session, {})
+                step_id = current.get("local_inflight_step") if isinstance(current, dict) else None
+                native_id = current.get("id") if isinstance(current, dict) else None
+                owned = (isinstance(native_id, str) and native_session == native_id
+                         and isinstance(step_id, str) and bool(step_id)
+                         and isinstance(current, dict) and current.get("inflight") is True
+                         and callable(candidate_context.held) and candidate_context.held())
+                if (not owned or not isinstance(call_id, str) or not call_id
+                        or not isinstance(envelope, dict) or set(envelope) != {"action", "parameters"}
+                        or not isinstance(envelope.get("parameters"), dict)):
+                    reject_candidate()
+                    return {"accepted": False, "reason": "candidate_refused"}
+                native_context = candidate_context.for_native_call(
+                    native_session, step_id, call_id,
+                    lambda: (callable(candidate_context.held) and candidate_context.held()
+                             and self.store.get("egin_sessions", self.session, {}).get("id") == native_session
+                             and self.store.get("egin_sessions", self.session, {}).get("inflight") is True
+                             and self.store.get("egin_sessions", self.session, {}).get("local_inflight_step")
+                             == step_id),
+                )
+                result = commit_candidate(candidate_context.home, native_context, envelope["parameters"])
+                if result.get("reason") == "write_uncertain":
+                    reject_candidate()
+                return result
+
+            candidate_handoff, candidate_rejected = handoff_candidate, reject_candidate
         caps = Capabilities(self.functions, progress=progress,
                             before_unsafe=marker if self.local_session else None,
                             allowed_calls={fn.__name__ for fn in self.functions
                                            if getattr(fn, "replay_safe_read", False)}
-                            if resume_slice else None)
+                            if resume_slice else None,
+                            candidate_handoff=candidate_handoff,
+                            candidate_rejected=candidate_rejected,
+                            candidate_session=self.session if candidate_handoff is not None else None)
         caps.receipt = self._tool_receipt
         caps.log_path = self.store.root / "egin_bridge.log"
         with self.store.checkpoint_ownership(self.session, self.local_session):
             state = self.store.get("egin_sessions", self.session)
+            try:
+                held_continuation = (message is None and candidate_context is not None
+                                     and callable(getattr(candidate_context, "held", None))
+                                     and candidate_context.held())
+            except Exception:  # noqa: BLE001 - malformed in-memory authority cannot bypass replay checks
+                held_continuation = False
+            if protected_transport and not held_continuation:
+                from .egin_history_guard import refuse_legacy_candidate_history
+                refuse_legacy_candidate_history(self.store, self.session, state or {},
+                                                 destination_project=getattr(self, "context_project", ""))
             # The context ceiling and output cap are pinned per checkpoint; see route_context.
             settings, pins = session_settings(self.store, self.selection, state, settings)
             window = limits(self.store, self.selection, settings, caps.specs)
@@ -216,6 +308,8 @@ class EginSession:
                     raise DefinitionChanged(UNMIGRATABLE + " " + str(exc)) from None
                 if not migrated:
                     raise DefinitionChanged(UNMIGRATABLE)
+            if candidate_handoff is not None:
+                caps.candidate_session = state["id"]
             if state.get("inflight"):
                 recover_local_step(self, state, resume_slice)
             baseline_stats = state.get("stats", {})

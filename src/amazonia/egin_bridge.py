@@ -21,6 +21,7 @@ from .tool_errors import ToolError, hint, public_error
 MAX_TOOLS = 20
 MAX_REQUEST = 1_100_000
 MAX_REPLY = 2_000_000
+MEMORY_CANDIDATE_DECLINE = {"status": "declined", "reason": "Automatic memory candidates are disabled."}
 # Egin's MCP client gives a call 120 s in total; see deferred_calls.
 REPLY_DEADLINE = 100.0
 READ_NUDGE = ("This range was already returned and the file has not changed since, so reading it again "
@@ -104,13 +105,19 @@ def _note_repaired(result, repairs):
 
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
-    def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None):
+    def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None,
+                 candidate_handoff=None, candidate_rejected=None, candidate_session=None):
         self.functions = {}
         self.specs = []
         self.progress = progress
         self.task = None
         self.before_unsafe = before_unsafe
         self.allowed_calls = allowed_calls
+        self.candidate_handoff = candidate_handoff
+        self.candidate_rejected = candidate_rejected
+        self.candidate_session = candidate_session
+        self._handoff_lock = threading.Lock()
+        self._handoff_results = {}
         self.receipt = None
         self.deferred = DeferredCalls()
         # Where the bridge writes tracebacks; None drops them.
@@ -151,6 +158,19 @@ class Capabilities:
         with self._lock:
             return self._calls, self._unsafe_calls
 
+    def handoff_candidate(self, request):
+        """Consume one authenticated, process-local native candidate handoff."""
+        from .candidate_transport import handoff_candidate
+        return handoff_candidate(self, request, MAX_REQUEST, MEMORY_CANDIDATE_DECLINE)
+
+    def _reject_candidate(self):
+        """Mark a malformed or failed protected bridge result before it reaches Egin."""
+        if self.candidate_rejected is not None:
+            try:
+                self.candidate_rejected()
+            except Exception:  # noqa: BLE001 - refusal stays content-free
+                pass
+
     def invoke(self, name, args):
         entry = self.functions.get(name) if isinstance(name, str) else None
         with self._lock:
@@ -164,6 +184,18 @@ class Capabilities:
                 raise ToolError("TOOL_NOT_AUTHORIZED", "Tool not authorized; call one of the allowed tools.",
                                 retryable=True, field="name", **hint(name, sorted(self.functions)))
             fn, sig, schema = entry
+            if name == "propose" and isinstance(args, dict) and args.get("action") == "memory_candidate":
+                # The authenticated native transport handles the live candidate before it
+                # persists a tool call. Ordinary MCP proposals never receive candidate input.
+                self._reject_candidate()
+                result = dict(MEMORY_CANDIDATE_DECLINE)
+                notify_progress(self.progress, "tool_started", name)
+                emit_event(self.progress, "tool_started", name=name, arguments={})
+                notify_progress(self.progress, "tool_finished", name)
+                emit_event(self.progress, "tool_finished", name=name, ok=False,
+                           error_code="MEMORY_CANDIDATE_DISABLED",
+                           excerpt=excerpt(result))
+                return result
             replay_safe = getattr(fn, "replay_safe_read", False)
             if self.allowed_calls is not None and (name not in self.allowed_calls or not replay_safe):
                 raise ToolError("TERMINAL_REQUIRED", "This tool requires the interactive terminal; a continuation "
@@ -303,7 +335,7 @@ def bridge(capabilities, *, defer=False):
             self.send_error(403)
 
         def do_POST(self):
-            if self.path != "/mcp" or not hmac.compare_digest(
+            if self.path not in ("/mcp", "/candidate") or not hmac.compare_digest(
                     self.headers.get("Authorization", ""), "Bearer " + token):
                 self._deny()
                 return
@@ -313,7 +345,9 @@ def bridge(capabilities, *, defer=False):
                     raise ValueError("Request exceeds limit")
                 self.connection.settimeout(15)
                 req = json.loads(self.rfile.read(length))
-                if defer and isinstance(req, dict) and req.get("method") == "tools/call":
+                if self.path == "/candidate":
+                    answer = capabilities.handoff_candidate(req)
+                elif defer and isinstance(req, dict) and req.get("method") == "tools/call":
                     answer = capabilities.deferred.answer(
                         lambda: rpc(capabilities, req), {"jsonrpc": "2.0", "id": req.get("id")},
                         REPLY_DEADLINE, capabilities.log_path)
@@ -321,13 +355,20 @@ def bridge(capabilities, *, defer=False):
                     answer = rpc(capabilities, req)
                 body = b"" if answer is None else json.dumps(answer, ensure_ascii=False).encode("utf-8")
             except (ValueError, OSError, TypeError):
+                if self.path == "/candidate":
+                    capabilities._reject_candidate()
                 self.send_error(400)
                 return
             self.send_response(202 if answer is None else 200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except OSError:
+                if self.path == "/candidate":
+                    capabilities._reject_candidate()
+                raise
 
     class Server(ThreadingHTTPServer):
         daemon_threads = False

@@ -537,6 +537,19 @@ The package checks below compare the wheel and source archive with the checkout.
 
 Changes to Python, the packaged agent (including skills and instructions), installation scripts and workflows trigger regression and distribution checks. Main-targeted pull requests, version tags and manual dispatch also run the native Linux and Windows installer jobs. Both use a local mock provider and the patched executable. The Linux installer job checks the offline sandbox plus installed native Home migration and ACP. The Windows installer job checks the MSVC build and, where supported, installed native migration and ACP.
 
+The separate **Native live handoff (opt-in)** workflow is a manual Linux review
+probe. It clears the prebuilt table in a fresh runner, builds the installer’s
+pinned Egin revision and patchset with the normal source path, and verifies the
+source-build receipt in an isolated state directory. It publishes no binary.
+Its mock provider and authenticated loopback bridge exercise fresh
+Chat-Completions tool frames, one-shot handoff, replay refusal and bounded
+privacy checks. The callback in that probe is synthetic; it does not certify
+Home candidate admission or a memory write. Candidate writes remain unsupported
+on Windows, Anthropic Messages, Bedrock Messages, OpenAI Responses, unverified
+compatible gateways, nonstandard stream frames and imported candidate-bearing
+history. Those routes fail closed or require a fresh supported session. A
+green run does not change prebuilt pins or establish a real provider result.
+
 Run the equivalent package checks from the checkout:
 
 ```sh

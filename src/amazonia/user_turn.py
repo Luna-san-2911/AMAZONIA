@@ -59,15 +59,16 @@ def _row(store, session):
 
 def record_user_turn(store, session, text):
     """Home only: classify the user text of the turn that is starting; store no text."""
-    previous = _row(store, session)
-    wanted = [a for a in sorted(GATED_ACTIONS) if requested(a, text)]
-    affirmed = affirmation(text)
-    if affirmed and previous.get("suggested") in GATED_ACTIONS and previous["suggested"] not in wanted:
-        wanted.append(previous["suggested"])
-    turn = previous.get("turn", 0)
-    store.put(COLLECTION, ident(session), {
-        "requested": wanted, "affirmed": affirmed, "at": time.time(),
-        "turn": (turn if type(turn) is int else 0) + 1, "consumed": [], "suggested": ""})
+    with store.transaction("approvals", wait=5):
+        previous = _row(store, session)
+        wanted = [a for a in sorted(GATED_ACTIONS) if requested(a, text)]
+        affirmed = affirmation(text)
+        if affirmed and previous.get("suggested") in GATED_ACTIONS and previous["suggested"] not in wanted:
+            wanted.append(previous["suggested"])
+        turn = previous.get("turn", 0)
+        store.put(COLLECTION, ident(session), {
+            "requested": wanted, "affirmed": affirmed, "at": time.time(),
+            "turn": (turn if type(turn) is int else 0) + 1, "consumed": [], "suggested": ""})
 
 
 def check_requested(store, session, action):
@@ -126,6 +127,11 @@ def has_turn(store, session) -> bool:
 
 
 TAINTS = "user_turn_taints"  # Separate collection prevents user_turns read-modify-write loss.
+OUTSIDE_RESULTS = "user_turn_outside_results"
+OUTSIDE_SOURCE_LABELS = frozenset({
+    "remote_reply", "review_result", "user_file", "user_note", "dynamic_skill_overlay",
+    "freeform_activity", "receipt_result", "prompt_material", "outside_read",
+})
 UNRESUMED = "taint unavailable; not resumed"
 
 
@@ -151,7 +157,47 @@ def taint_after_egress(store, session, action):
     if not session or effect_class(action) != "egress-query":
         return
     with store.transaction("approvals", wait=5):
-        store.put(TAINTS, ident(session), {"turn": _turn(store, session)})
+        turn = _turn(store, session)
+        store.put(TAINTS, ident(session), {"turn": turn})
+        _write_outside_result(store, session, turn, "egress-query:" + action)
+
+
+def _write_outside_result(store, session, turn, source):
+    store.put(OUTSIDE_RESULTS, ident(session), {"turn": turn, "source": source})
+
+
+def mark_outside_result(store, session, source):
+    """Mark before an outside or mixed result can reach Home's model.
+
+    Source callers must use one of OUTSIDE_SOURCE_LABELS (never result text) and
+    call this before returning/inserting the result. A failure must stop delivery.
+    This marker is learning-only and does not change grant or action taint policy.
+    Callers must not already hold an approvals or memory transaction; the only
+    nested order in this boundary is approvals then memory in candidate_guard.
+    """
+    if not session or not isinstance(source, str) or source not in OUTSIDE_SOURCE_LABELS:
+        raise ToolError("OPERATION_BLOCKED", "Outside result could not be marked", retryable=False)
+    with store.transaction("approvals", wait=5):
+        turn = _turn(store, session)
+        if turn < 0:
+            raise ToolError("OPERATION_BLOCKED", "Outside result could not be marked", retryable=False)
+        _write_outside_result(store, session, turn, source)
+
+
+def outside_result_in_turn(store, session) -> bool:
+    """Return whether this turn saw outside text; malformed or unreadable state refuses."""
+    try:
+        mark = store.get(OUTSIDE_RESULTS, ident(session))
+        turn = _turn(store, session)
+    except Exception:  # noqa: BLE001 - a missing safety record fails closed
+        return True
+    if turn < 1:
+        return True
+    if mark is None:
+        return False
+    return (not isinstance(mark, dict) or type(mark.get("turn")) is not int
+            or not isinstance(mark.get("source"), str) or not mark["source"]
+            or mark["turn"] == turn)
 
 
 def tainted(store, session) -> bool:

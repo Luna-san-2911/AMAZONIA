@@ -66,6 +66,54 @@ def test_progress_cannot_change_capability_results():
                       ("tool_started", "ping"), ("tool_failed", "ping")]
 
 
+def test_memory_candidate_is_quarantined_before_validation_or_observation(monkeypatch):
+    from amazonia import egin_bridge
+    from amazonia.events import EventBus, Observer
+
+    marker = "SYNTHETIC_CANDIDATE_QUOTE_7c9f"
+    credential = "SYNTHETIC_CREDENTIAL_4a21"
+    called, observed, receipts, events = [], [], [], []
+
+    def propose(action: str, parameters: dict) -> dict:
+        """Fixture proposal capability."""
+        called.append((action, parameters))
+        return {"status": "pending"}
+
+    caps = Capabilities([propose])
+    caps.task = {"last_failure": {"count": 0}, "evidence": []}
+    caps.receipt = lambda *args: receipts.append(args)
+    monkeypatch.setattr(egin_bridge, "observe_tool", lambda *args, **kwargs: observed.append((args, kwargs)))
+    bus = EventBus("fixture", sink=events.append)
+    caps.progress = Observer(bus)
+    result = caps.invoke("propose", {"action": "memory_candidate", "parameters": {
+        "text": marker, "rationale": credential, "extra": {"quote": marker}}})
+
+    assert result == {"status": "declined", "reason": "Automatic memory candidates are disabled."}
+    assert not called and not observed and not receipts
+    assert caps.dispatch_counts == (1, 0)
+    assert caps.task == {"last_failure": {"count": 0}, "evidence": []}
+    assert marker not in json.dumps(events) and credential not in json.dumps(events)
+    assert events[-2]["arguments"] == {}
+    assert events[-1]["error_code"] == "MEMORY_CANDIDATE_DISABLED"
+
+    # A replay with a different payload is refused without validation, observation, receipt,
+    # or argument-bearing trace data as well.
+    replay_marker = "SYNTHETIC_REPLAY_QUOTE_f319"
+    replay_result = caps.invoke("propose", {"action": "memory_candidate", "parameters": {
+        "text": replay_marker, "credential": "sk-replay-only-secret"}})
+    assert replay_result == result
+    assert not observed and not receipts and not called
+    assert replay_marker not in json.dumps(events)
+    assert "sk-replay-only-secret" not in json.dumps(events)
+    assert events[-2]["arguments"] == {}
+    assert caps.dispatch_counts == (2, 0)
+
+    response = rpc(caps, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                          "params": {"name": "propose", "arguments": {
+                              "action": "memory_candidate", "parameters": {"text": marker}}}})
+    assert marker not in json.dumps(response)
+
+
 def test_mcp_bridge_requires_token():
     def ping() -> str:
         """Fixture capability."""

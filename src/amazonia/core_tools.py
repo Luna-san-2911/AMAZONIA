@@ -1,5 +1,6 @@
 """The Core's explicit capabilities; no model-controlled execution or approval."""
 from __future__ import annotations
+import functools
 from typing import Literal
 from .storage import ident
 from .action_names import ACTION_NAMES
@@ -16,7 +17,27 @@ from .grant_status import overview as grant_overview
 ActionName = Literal[("", *ACTION_NAMES)]
 
 
-def _review_tool(home):
+def _outside(home, session, source, result):
+    """Mark a content-bearing result before it crosses the Home model boundary."""
+    from .user_turn import mark_outside_result
+    mark_outside_result(home.store, session, source)
+    return result
+
+
+def _fail_closed_errors(callback, home, session):
+    """Keep textual callback failures from leaving a turn eligible for learning."""
+    @functools.wraps(callback)
+    def wrapped(*args, **kwargs):
+        try:
+            return callback(*args, **kwargs)
+        except Exception:
+            if home is not None:
+                _outside(home, session, "outside_read", None)
+            raise
+    return wrapped
+
+
+def _review_tool(home, session):
     """The review_science capability, bound to this Home."""
     @presented
     def review_science(project: str, dossier_id: str, question: str, method: str = "",
@@ -56,8 +77,8 @@ def _review_tool(home):
             outcome = reviewer.turn(prompt, timeout=85, max_steps=12)
         options = {"method": method, "limit": limit, "include_abstracts": include_abstracts}
         trace = record(home.store, evidence, options, review_id, question, outcome["text"])
-        return {"review": outcome["text"], "project": project, "dossier_id": dossier_id,
-                "scientifically_validated": False, **trace}
+        return _outside(home, session, "review_result", {"review": outcome["text"], "project": project,
+                "dossier_id": dossier_id, "scientifically_validated": False, **trace})
     return review_science
 
 
@@ -100,13 +121,13 @@ def create_tools(home, actions, session, *, route_status=None):
             activity = recent_activity(home.store, limit=limit)
             ssh = verification_status(home, session)
             if view == "raw":
-                return Raw({**activity, "ssh_verification": ssh})
-            return {**activity_summary(activity), "ssh_verification": ssh}
+                return _outside(home, session, "freeform_activity", Raw({**activity, "ssh_verification": ssh}))
+            return _outside(home, session, "freeform_activity", {**activity_summary(activity), "ssh_verification": ssh})
         if not host:
             raise ArgumentError("host", f"Scope {scope} needs a registered host ID in host.",
                                 allowed=home.host_ids(), suggested_tools=("inspect_status",))
         if scope == "host" and key == "verification":
-            return remote_observations(home, host_id=host)[0]
+            return _outside(home, session, "remote_reply", remote_observations(home, host_id=host)[0])
         remote = home.remote_factory(home.host(require_id(host, "host", "Use a registered host ID.")))
         if scope == "host":
             profile = remote.request("profile")
@@ -114,18 +135,18 @@ def create_tools(home, actions, session, *, route_status=None):
                 raise ToolError("DISCOVERY_PENDING", "Remote installation discovery has not completed. "
                                 "Check installer accounting with inspect_status overview.",
                                 suggested_tools=("inspect_status",))
-            return profile
+            return _outside(home, session, "remote_reply", profile)
         if scope == "input":
-            return remote.request("input_status", key=require_id(
-                key, "key", "Scope input needs the registered input ID in key."))
+            return _outside(home, session, "remote_reply", remote.request("input_status", key=require_id(
+                key, "key", "Scope input needs the registered input ID in key.")))
         # Recorded calls put the campaign or project ID in key; accept it here.
         item = require_id(campaign or key, "campaign", f"Scope {scope} needs the campaign or project ID in campaign.")
         if scope == "campaign":
-            return remote.request("campaign", id=item)
+            return _outside(home, session, "remote_reply", remote.request("campaign", id=item))
         if scope == "scientific_qc":
-            return remote.request("qc_status", id=item)
+            return _outside(home, session, "remote_reply", remote.request("qc_status", id=item))
         if scope == "autonomous_project":
-            return remote.request("project_status", project=item)
+            return _outside(home, session, "remote_reply", remote.request("project_status", project=item))
         raise ValueError("Unsupported inspection scope")
 
     read_context, software_context, skill_library = _context_tools(home, session)
@@ -148,9 +169,11 @@ def create_tools(home, actions, session, *, route_status=None):
             kind = "local inspection" if ran.get("approved_under", {}).get("grant") == "local_inspection" \
                 else "effect-class"
             from .worker_continuation import auto_ran
-            return auto_ran(ran, rec["fingerprint"], f"Ran under the {kind} grant made in the terminal.")
-        return {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
-                "message": pending_note(actions, rec, session)}
+            source = "user_file" if action == "inspect_local" else "receipt_result"
+            return _outside(home, session, source,
+                            auto_ran(ran, rec["fingerprint"], f"Ran under the {kind} grant made in the terminal."))
+        return _outside(home, session, "receipt_result", {"id": rec["id"], "fingerprint": rec["fingerprint"], "status": "pending",
+                "message": pending_note(actions, rec, session)})
 
     @replay_safe_read
     @presented
@@ -161,11 +184,11 @@ def create_tools(home, actions, session, *, route_status=None):
         By scope: recent: none; result: proposal_id from recent.
         """
         if scope == "result":
-            return actions.receipt(require_id(proposal_id, "proposal_id", "Scope result needs a proposal_id "
+            return _outside(home, session, "receipt_result", actions.receipt(require_id(proposal_id, "proposal_id", "Scope result needs a proposal_id "
                                               "from action_history recent.", suggested_tools=("action_history",)),
-                                   session)
+                                   session))
         if scope == "recent":
-            return actions.recent(session)
+            return _outside(home, session, "receipt_result", actions.recent(session))
         raise ValueError("Unsupported history scope")
 
     @replay_safe_read
@@ -178,10 +201,11 @@ def create_tools(home, actions, session, *, route_status=None):
         from .action_contracts import describe_action
         return describe_action(action)
 
-    review_science = _review_tool(home)
+    review_science = _review_tool(home, session)
 
-    tools = [inspect_status, read_context, software_context, skill_library,
-             action_schema, propose, action_history, review_science]
+    tools = [_fail_closed_errors(fn, home, session) for fn in
+             [inspect_status, read_context, software_context, skill_library,
+              action_schema, propose, action_history, review_science]]
     if len({fn.__name__ for fn in tools}) != len(tools) or len(tools) > MAX_TOOLS:
         raise RuntimeError("Supervisor tool budget exceeded or names duplicated")
     return tools
@@ -217,10 +241,10 @@ def _context_tools(home, session):
             return home.store.items("projects")
         if scope == "autonomous_projects":
             # Explicit inspection reconciles scoped Remote memory on reconnect.
-            return home.projects(refresh=True)
+            return _outside(home, session, "remote_reply", home.projects(refresh=True))
         if scope == "entire_history":
             from .entire_capture import search_history
-            return search_history(home.store, need_project(project), query)
+            return _outside(home, session, "user_note", search_history(home.store, need_project(project), query))
         if scope == "active_project":
             return home.store.get("session_focus", session, {"project": ""})
         if scope == "focus":
@@ -240,48 +264,48 @@ def _context_tools(home, session):
                 owned = home.store.get("interactive_sessions", session, {})
                 if owned.get("session") != session:
                     raise ValueError("Conversation is not registered")
-                return recall(home.store, owned["egin_id"], project, query[8:])
+                return _outside(home, session, "user_note", recall(home.store, owned["egin_id"], project, query[8:]))
             if query.startswith("memory:"):
                 from .memory_context import read
-                return read(home, project, query.removeprefix("memory:"))
+                return _outside(home, session, "user_note", read(home, project, query.removeprefix("memory:")))
             # Existing tool: blank project searches only shared knowledge.
-            return (home.vault.retrieve(need_project(project), query, limit=4000)
+            return _outside(home, session, "user_note", home.vault.retrieve(need_project(project), query, limit=4000)
                     if project else home.vault.recall_shared(query, limit=4000))
         project = need_project(project)
         if scope == "brief":
             if query == "plan":
                 from .actions import Actions
                 from .project_plan import plan_view
-                return plan_view(Actions(home), project)
+                return _outside(home, session, "receipt_result", plan_view(Actions(home), project))
             if query.startswith("stage:"):
                 from .project_context import stage_brief
-                return stage_brief(home.store, project, query)
+                return _outside(home, session, "user_note", stage_brief(home.store, project, query))
             from .project_memory import brief
-            return brief(home.store, project, limit=1200)
+            return _outside(home, session, "prompt_material", brief(home.store, project, limit=1200))
         if scope == "dossiers":
             if query.startswith("compare:"):
                 from .claim_reviews import compare
                 ids = query[len("compare:"):].split("/")
                 if len(ids) != 2:
                     raise ValueError("Use compare:<left-review-id>/<right-review-id>")
-                return compare(home.store, project, *ids)
+                return _outside(home, session, "review_result", compare(home.store, project, *ids))
             if query.startswith("reviews:"):
                 from .claim_reviews import recent
-                return recent(home.store, project, query[8:])
+                return _outside(home, session, "review_result", recent(home.store, project, query[8:]))
             if query.startswith("review:"):
                 from .claim_reviews import lookup
-                return lookup(home.store, project, query[7:])
+                return _outside(home, session, "review_result", lookup(home.store, project, query[7:]))
             from .research import summary
-            return summary(home.store, project)
+            return _outside(home, session, "review_result", summary(home.store, project))
         if scope == "methods":
             from .method_memory import list_methods
-            return list_methods(home.store, project)
+            return _outside(home, session, "user_note", list_methods(home.store, project))
         if scope == "method":
             from .method_memory import get_method
-            return get_method(home.store, project, require_id(query, "query", "Scope method needs the method ID in query."))
+            return _outside(home, session, "user_note", get_method(home.store, project, require_id(query, "query", "Scope method needs the method ID in query.")))
         if scope == "entire_trail":
             from .entire import read_trail
-            return read_trail(home.store, project)
+            return _outside(home, session, "freeform_activity", read_trail(home.store, project))
         raise ValueError("Unsupported context scope")
 
     @replay_safe_read
@@ -298,11 +322,13 @@ def _context_tools(home, session):
         """
         if scope == "inventory":
             from .software import inventory, starter_recipes
+            remote = bool(host)
             rows = (home.remote_factory(home.host(require_id(host, "host", "Use a registered host ID.")))
                     .request("software_inventory")
                     if host else inventory(home.store))
-            return {"managed": rows, "starters": starter_recipes(),
-                    "note": "Recorded evidence; revalidate tools on the execution host."}
+            result = {"managed": rows, "starters": starter_recipes(),
+                      "note": "Recorded evidence; revalidate tools on the execution host."}
+            return _outside(home, session, "remote_reply", result) if remote else result
         if scope == "environments":
             from .environment_planning import plan_toolsets
             if not isinstance(tool_requirements, list) or not tool_requirements:

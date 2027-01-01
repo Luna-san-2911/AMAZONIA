@@ -336,6 +336,24 @@ def restore(store, archive_id, *, yes=False):
             return {"restored": archive_id, "restored_at": saved["restored_at"]}
         if found is not None and found.get("archive_id") != archive_id and found.get("state") != "restored":
             raise Blocked("A later archive of this checkpoint exists; restore that one")
+        if yes:
+            from .egin_history_guard import REFUSAL, refuse_legacy_candidate_history
+            checkpoint_state = store.get("egin_sessions", checkpoint)
+            records = saved.get("records")
+            if not isinstance(checkpoint_state, dict) or not isinstance(records, dict):
+                raise Blocked(REFUSAL)
+            destination_project = checkpoint_state.get("context_project", "")
+            focus_copy = records.get("session_focus")
+            if focus_copy is not None:
+                try:
+                    focus = json.loads(_bytes(focus_copy))
+                except (ValueError, TypeError, KeyError):
+                    raise Blocked(REFUSAL) from None
+                if not isinstance(focus, dict) or not isinstance(focus.get("project", ""), str):
+                    raise Blocked(REFUSAL)
+                destination_project = focus.get("project", "")
+            refuse_legacy_candidate_history(store, checkpoint, checkpoint_state,
+                                             destination_project=destination_project)
         missing = _restorable(store, saved, session, checkpoint)
         if not yes:
             return {"would_restore": archive_id, "session": session,

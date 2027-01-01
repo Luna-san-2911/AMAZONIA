@@ -169,9 +169,24 @@ def mock_provider():
             if isinstance(reply, (tuple, list)):
                 # One (name, args) call or a list of them; str args are sent verbatim.
                 calls = [reply] if isinstance(reply, tuple) else reply
+                deltas = []
+                for index, (name, args) in enumerate(calls):
+                    raw = args if isinstance(args, str) else json.dumps(args)
+                    chunks = [raw[pos:pos + 7] for pos in range(0, len(raw), 7)] or [""]
+                    for part, chunk in enumerate(chunks):
+                        function = {"arguments": chunk}
+                        call = {"index": index, "function": function}
+                        if part == 0:
+                            call.update(id=f"call-{len(requests)}" + (f"-{index}" if index else ""),
+                                        type="function")
+                            function["name"] = name
+                        deltas.append({"role": "assistant" if not deltas else None,
+                                       "tool_calls": [call]})
+                # Keep the role only on the first frame; JSON null is ignored by Egin's stream parser.
                 delta = {"role": "assistant", "tool_calls": [{
-                    "index": index, "id": f"call-{len(requests)}" + (f"-{index}" if index else ""), "type": "function",
-                    "function": {"name": name, "arguments": args if isinstance(args, str) else json.dumps(args)}}
+                    "index": index, "id": f"call-{len(requests)}" + (f"-{index}" if index else ""),
+                    "type": "function", "function": {"name": name,
+                        "arguments": args if isinstance(args, str) else json.dumps(args)}}
                     for index, (name, args) in enumerate(calls)]}
                 finish = "tool_calls"
             else:
@@ -186,9 +201,12 @@ def mock_provider():
                 self.wfile.write(data)
                 return
             finish = mock.finish or finish
+            parts = deltas if isinstance(reply, (tuple, list)) else [delta]
             chunks = [{"id": "mock", "object": "chat.completion.chunk", "created": 1,
-                       "model": "fixture", "choices": [{"index": 0, "delta": part, "finish_reason": stop}]}
-                      for part, stop in ((delta, None), ({}, finish))]
+                       "model": "fixture", "choices": [{"index": 0, "delta": part, "finish_reason": None}]}
+                      for part in parts]
+            chunks.append({"id": "mock", "object": "chat.completion.chunk", "created": 1,
+                           "model": "fixture", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
             if mock.usage is not None:
                 chunks[-1]["usage"] = mock.usage
             data = ("".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n").encode()

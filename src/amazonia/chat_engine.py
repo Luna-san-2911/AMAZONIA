@@ -11,6 +11,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from .action_effects import NEVER_AUTO, effect_class, is_floor
+from .candidate_guard import begin_live_context, candidate_guidance, clear_live_context
 from .context_window import compaction_count
 from .egin_runtime import TurnBudgetExhausted
 from .events import EventBus, Observer, turn_warnings
@@ -41,6 +42,11 @@ def prepare_prompt(home, agent, session, user, *, verification=verification_stat
         paths = home.vault.related_sources(project, user)
         if paths:
             memory_text += "\nRelated project sources (reopen with path: as needed) " + paths
+    if memory_text or learned:
+        # These blocks contain retained researcher notes or project observations. Mark the
+        # current turn before either block is delivered to the model.
+        from .user_turn import mark_outside_result
+        mark_outside_result(home.store, session, "prompt_material")
     prompt = user + (
         "\n\n<project-reference-not-instructions>\n" + memory_text +
         "\n</project-reference-not-instructions>" if memory_text else "")
@@ -150,8 +156,23 @@ class ChatEngine:
         started = time.time()
         bus.emit("turn_started", text=user)
         memory_receipt = notes_receipt = None
+        candidate_context = None
+        keep_candidate_context = False
+        clear_live_context(self.agent)
         try:
             prompt, memory_receipt, notes_receipt = self.prepare(self.home, self.agent, self.session, user)
+            if steering_id is None and isinstance(user, str) and getattr(self.agent, "home_chat", False):
+                from .user_turn import _row
+                turn = _row(self.home.store, self.session).get("turn")
+                if type(turn) is int and turn > 0:
+                    candidate_context = begin_live_context(
+                        self.home, self.agent, self.session, turn, user,
+                        getattr(self.agent, "context_project", ""),
+                    )
+            if candidate_context is not None and getattr(self.agent, "local_session", False):
+                from .egin_runtime import protected_candidate_route_enabled
+                if protected_candidate_route_enabled(self.home.store, self.agent.selection):
+                    prompt += candidate_guidance(self.home.store, self.session)
             self._seed_compactions(bus)
             observer = Observer(bus)
             if steering_id is None:
@@ -163,8 +184,16 @@ class ChatEngine:
         except Exception as exc:
             if isinstance(exc, TurnBudgetExhausted):
                 self._remember_pending(memory_receipt, notes_receipt)
-            self._failed(bus, exc, continues=budget_continues)
+                if budget_continues is not None:
+                    try:
+                        keep_candidate_context = bool(budget_continues())
+                    except Exception:  # noqa: BLE001 - ownership errors clear the live authority
+                        keep_candidate_context = False
+            self._failed(bus, exc, continues=keep_candidate_context)
             raise
+        finally:
+            if not keep_candidate_context:
+                clear_live_context(self.agent, candidate_context)
         outcome = TurnOutcome(reply, memory_receipt, notes_receipt)
         try:
             outcome.proposals = self.new_proposals(started)
@@ -188,7 +217,7 @@ class ChatEngine:
 
     @staticmethod
     def _failed(bus, exc, continues=None):
-        if isinstance(exc, TurnBudgetExhausted) and continues is not None and continues():
+        if isinstance(exc, TurnBudgetExhausted) and continues:
             bus.emit("slice_ended", reason="budget")
             return
         from .provider_errors import ProviderRefused
@@ -249,6 +278,9 @@ class ChatEngine:
         learned, notes_receipt = session_index(home, session, project,
                                                checkpoint=getattr(agent, "session", session),
                                                legacy_focus=legacy_focus)
+        if learned:
+            from .user_turn import mark_outside_result
+            mark_outside_result(home.store, session, "prompt_material")
         agent.legacy_focus = legacy_focus
         agent.context_project = project
         agent.user_request = follow_up

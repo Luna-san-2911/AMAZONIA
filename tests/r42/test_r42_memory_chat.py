@@ -68,6 +68,8 @@ def test_note_index_uses_active_checkpoint_and_scope_during_model_followup(tmp_p
     from amazonia.storage import digest
 
     home = _home(tmp_path)
+    from amazonia.user_turn import record_user_turn
+    record_user_turn(home.store, "chat", "Please inspect repo-1.")
     apply(home.vault, {"project": "repo-1", "name": "one", "type": "project",
                        "description": "Project note", "text": "A bounded project note."})
     home.store.put("session_focus", "chat", {"project": "repo-2"})
@@ -85,6 +87,7 @@ def test_note_index_uses_active_checkpoint_and_scope_during_model_followup(tmp_p
     proposal = {"id": "p-test", "action": "record_method", "parameters": {"project": "repo-1"}}
     _, first = engine.follow_up_turn(proposal, "Approval result.", None)
     assert "Project notes (repo-1)" in prompts[-1] and "Project note" in prompts[-1]
+    assert home.store.get("user_turn_outside_results", "chat")["source"] == "prompt_material"
     acknowledge(home.store, "chat", first)
     home.store.put("egin_sessions", "native-b", {"context_project": "repo-1",
                                                  "context_usage": {"compactions": 10}})

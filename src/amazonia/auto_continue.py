@@ -187,11 +187,24 @@ def continue_turn(agent, limits, *, store, session, model, bus=None, should_stop
         return any(isinstance(r, dict) and r.get("session") == session and r.get("status") == "pending"
                    and (r.get("created_at") or 0) >= started for r in store.items("proposals"))
 
-    return run(lambda: agent.turn(None, renew_exhausted=True, progress=Observer(bus)), limits, bus=bus,
-               clock=clock, should_stop=should_stop,
-               route=lambda: allowed(store, model, limits, steps_per_slice=steps_per_slice),
-               pending=pending, store=store, session=session, steps_per_slice=steps_per_slice,
-               cap=lambda: step_cap(store, model), announce=announce)
+    candidate_context = getattr(agent, "_live_candidate_context", None)
+    held = getattr(candidate_context, "held", None)
+    if not callable(held) or not held():
+        candidate_context = None
+
+    def resume():
+        kwargs = {"candidate_context": candidate_context} if candidate_context is not None else {}
+        return agent.turn(None, renew_exhausted=True, progress=Observer(bus), **kwargs)
+
+    try:
+        return run(resume, limits, bus=bus, clock=clock, should_stop=should_stop,
+                   route=lambda: allowed(store, model, limits, steps_per_slice=steps_per_slice),
+                   pending=pending, store=store, session=session, steps_per_slice=steps_per_slice,
+                   cap=lambda: step_cap(store, model), announce=announce)
+    finally:
+        if candidate_context is not None and getattr(agent, "_live_candidate_context", None) is candidate_context:
+            from .candidate_guard import clear_live_context
+            clear_live_context(agent, candidate_context)
 
 
 def stop_text(reason, store, model, limits, steps_per_slice=STEPS_PER_SLICE):
