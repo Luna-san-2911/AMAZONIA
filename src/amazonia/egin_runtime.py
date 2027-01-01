@@ -123,8 +123,9 @@ def verified_transport_binary(store):
 
 
 def protected_candidate_route_enabled(store, selection):
-    """Whether the owner explicitly selected the reviewed Linux Gemma handoff route."""
-    if sys.platform != "linux" or os.environ.get("AMAZONIA_EGIN_CANDIDATE_ROUTE") != selection:
+    """Enable learning on the supported route unless Home has an explicit override."""
+    override = os.environ.get("AMAZONIA_EGIN_CANDIDATE_ROUTE")
+    if sys.platform != "linux" or (override is not None and override != selection):
         return False
     try:
         from .providers import byok_route, parse_model

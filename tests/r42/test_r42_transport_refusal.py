@@ -51,7 +51,7 @@ def test_source_receipt_proves_patchset_and_environment_digest_does_not(tmp_path
         egin_runtime.verified_transport_binary(store)
 
 
-def test_candidate_route_is_default_off_and_requires_exact_linux_gemma_selection(tmp_path, monkeypatch):
+def test_candidate_route_defaults_on_only_for_verified_linux_gemma(tmp_path, monkeypatch):
     store = Store(tmp_path / "state")
     binary = tmp_path / "egin"
     binary.write_bytes(b"reviewed artifact bytes")
@@ -61,6 +61,8 @@ def test_candidate_route_is_default_off_and_requires_exact_linux_gemma_selection
     monkeypatch.delenv("AMAZONIA_EGIN_SHA256", raising=False)
     monkeypatch.delenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", raising=False)
     monkeypatch.setattr(egin_runtime.sys, "platform", "linux")
+    assert egin_runtime.protected_candidate_route_enabled(store, selection)
+    monkeypatch.setenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", "off")
     assert not egin_runtime.protected_candidate_route_enabled(store, selection)
     monkeypatch.setenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", selection)
     assert egin_runtime.protected_candidate_route_enabled(store, selection)

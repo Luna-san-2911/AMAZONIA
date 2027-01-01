@@ -339,7 +339,7 @@ def test_native_protected_route_writes_one_grounded_note_and_refuses_replay_with
     settings["model"] = "google/gemma-r42"
     settings["base_url"] = mock_provider.url + "/v1"
     monkeypatch.setattr(runtime, "model_settings", lambda model: (settings, credentials))
-    monkeypatch.setenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", selection)
+    monkeypatch.delenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", raising=False)
 
     raw_input = "I prefer viridis palette for figures."
     quote = "SYNTHETIC-R42-QUOTE-do-not-retain-this-fragment"
