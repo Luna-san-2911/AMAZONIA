@@ -360,7 +360,7 @@ def test_native_protected_route_writes_one_grounded_note_and_refuses_replay_with
     home.store.put("session_focus", "native-live", {"project": "repo-1"})
     actions = Actions(home)
     session = runtime.EginSession(home.store, "native-live", selection, "",
-                                  create_tools(home, actions, "native-live"))
+                                  create_tools(home, actions, "native-live"), local_session=True)
     displayed, spooled = [], []
     original_run = run
 
@@ -371,7 +371,7 @@ def test_native_protected_route_writes_one_grounded_note_and_refuses_replay_with
 
     session.runner = capture
     engine = ChatEngine(home, session, actions, "native-live")
-    outcome = engine.run_turn(raw_input, Observer(EventBus("native-live", displayed.append)))
+    outcome = engine.run_turn(raw_input, EventBus("native-live", displayed.append))
     checkpoint = home.store.get("egin_sessions", "native-live")
     saved = read_all(home.vault, "repo-1")
     assert outcome.reply["text"] == "Saved the preference."
