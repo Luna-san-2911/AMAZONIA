@@ -106,7 +106,7 @@ def _note_repaired(result, repairs):
 class Capabilities:
     """Expose only explicitly supplied typed Python callbacks, never a generic RPC."""
     def __init__(self, functions, *, progress=None, before_unsafe=None, allowed_calls=None,
-                 candidate_handoff=None):
+                 candidate_handoff=None, candidate_rejected=None, candidate_session=None):
         self.functions = {}
         self.specs = []
         self.progress = progress
@@ -114,6 +114,8 @@ class Capabilities:
         self.before_unsafe = before_unsafe
         self.allowed_calls = allowed_calls
         self.candidate_handoff = candidate_handoff
+        self.candidate_rejected = candidate_rejected
+        self.candidate_session = candidate_session
         self._handoff_lock = threading.Lock()
         self._handoff_results = {}
         self.receipt = None
@@ -158,48 +160,16 @@ class Capabilities:
 
     def handoff_candidate(self, request):
         """Consume one authenticated, process-local native candidate handoff."""
-        if (not isinstance(request, dict) or set(request) != {"session", "call_id", "raw_arguments"}
-                or not isinstance(request["session"], str) or not request["session"]
-                or not isinstance(request["call_id"], str) or not request["call_id"]
-                or not isinstance(request["raw_arguments"], str)
-                or len(request["raw_arguments"].encode("utf-8")) > MAX_REQUEST):
-            return dict(MEMORY_CANDIDATE_DECLINE)
-        call_id = request["call_id"]
-        with self._handoff_lock:
-            if call_id in self._handoff_results:
-                return dict(self._handoff_results[call_id])
-            if len(self._handoff_results) >= 64:
-                return dict(MEMORY_CANDIDATE_DECLINE)
-            def unique_object(pairs):
-                value = {}
-                for key, item in pairs:
-                    if key in value:
-                        raise ValueError("duplicate key")
-                    value[key] = item
-                return value
+        from .candidate_transport import handoff_candidate
+        return handoff_candidate(self, request, MAX_REQUEST, MEMORY_CANDIDATE_DECLINE)
 
-            payload = None
+    def _reject_candidate(self):
+        """Mark a malformed or failed protected bridge result before it reaches Egin."""
+        if self.candidate_rejected is not None:
             try:
-                payload = json.loads(request["raw_arguments"], object_pairs_hook=unique_object)
-                if (not isinstance(payload, dict) or set(payload) != {"action", "parameters"}
-                        or payload.get("action") != "memory_candidate"
-                        or not isinstance(payload.get("parameters"), dict)):
-                    result = dict(MEMORY_CANDIDATE_DECLINE)
-                elif self.candidate_handoff is None:
-                    result = dict(MEMORY_CANDIDATE_DECLINE)
-                else:
-                    result = self.candidate_handoff(request["session"], call_id, payload)
-                    encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-                    if not isinstance(result, dict) or len(encoded.encode("utf-8")) > 4096:
-                        result = dict(MEMORY_CANDIDATE_DECLINE)
-            except Exception:  # noqa: BLE001
-                result = dict(MEMORY_CANDIDATE_DECLINE)
-            finally:
-                if isinstance(payload, dict):
-                    payload.clear()
-                request.clear()
-            self._handoff_results[call_id] = dict(result)
-            return dict(result)
+                self.candidate_rejected()
+            except Exception:  # noqa: BLE001 - refusal stays content-free
+                pass
 
     def invoke(self, name, args):
         entry = self.functions.get(name) if isinstance(name, str) else None
@@ -214,24 +184,24 @@ class Capabilities:
                 raise ToolError("TOOL_NOT_AUTHORIZED", "Tool not authorized; call one of the allowed tools.",
                                 retryable=True, field="name", **hint(name, sorted(self.functions)))
             fn, sig, schema = entry
+            if name == "propose" and isinstance(args, dict) and args.get("action") == "memory_candidate":
+                # The authenticated native transport handles the live candidate before it
+                # persists a tool call. Ordinary MCP proposals never receive candidate input.
+                self._reject_candidate()
+                result = dict(MEMORY_CANDIDATE_DECLINE)
+                notify_progress(self.progress, "tool_started", name)
+                emit_event(self.progress, "tool_started", name=name, arguments={})
+                notify_progress(self.progress, "tool_finished", name)
+                emit_event(self.progress, "tool_finished", name=name, ok=result.get("accepted") is True,
+                           error_code="" if result.get("accepted") is True else "MEMORY_CANDIDATE_DECLINED",
+                           excerpt=excerpt(result))
+                return result
             replay_safe = getattr(fn, "replay_safe_read", False)
             if self.allowed_calls is not None and (name not in self.allowed_calls or not replay_safe):
                 raise ToolError("TERMINAL_REQUIRED", "This tool requires the interactive terminal; a continuation "
                                 "slice may call only the allowed replay-safe reads.",
                                 allowed=sorted(n for n in self.allowed_calls if n in self.functions
                                                and getattr(self.functions[n][0], "replay_safe_read", False)))
-            # Keep candidate payloads out of validation errors, repair fingerprints, task state,
-            # receipts and progress events. This reserved route is deliberately disabled here.
-            if name == "propose" and isinstance(args, dict) and args.get("action") == "memory_candidate":
-                # The native transport pairs this refusal with the original call ID. Keep the
-                # bridge-side event equally content-free: even the reserved token is unnecessary
-                # once the dispatch branch has been selected.
-                notify_progress(self.progress, "tool_started", name)
-                emit_event(self.progress, "tool_started", name=name, arguments={})
-                notify_progress(self.progress, "tool_finished", name)
-                emit_event(self.progress, "tool_finished", name=name, ok=False,
-                           error_code="MEMORY_CANDIDATE_DISABLED", excerpt="Automatic memory candidates are disabled.")
-                return dict(MEMORY_CANDIDATE_DECLINE)
             ignored = ignored_arguments(name, schema, args)
             if ignored is not None:
                 # Downstream (loop detection, receipts, progress) this is the call with {}.
@@ -385,13 +355,20 @@ def bridge(capabilities, *, defer=False):
                     answer = rpc(capabilities, req)
                 body = b"" if answer is None else json.dumps(answer, ensure_ascii=False).encode("utf-8")
             except (ValueError, OSError, TypeError):
+                if self.path == "/candidate":
+                    capabilities._reject_candidate()
                 self.send_error(400)
                 return
             self.send_response(202 if answer is None else 200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except OSError:
+                if self.path == "/candidate":
+                    capabilities._reject_candidate()
+                raise
 
     class Server(ThreadingHTTPServer):
         daemon_threads = False

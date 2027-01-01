@@ -16,6 +16,7 @@ from amazonia.egin_bridge import Capabilities, MEMORY_CANDIDATE_DECLINE, bridge
 from amazonia.egin_history_guard import DECLINE_TEXT, REFUSAL, refuse_legacy_candidate_history
 from amazonia.egin_install import transport_patchset
 from amazonia.home import Home
+from amazonia.providers import byok_selection
 from amazonia.session_archive import archive, restore
 from amazonia.session_registry import open_interactive
 from amazonia.storage import Blocked, Store, checksum
@@ -50,6 +51,25 @@ def test_source_receipt_proves_patchset_and_environment_digest_does_not(tmp_path
         egin_runtime.verified_transport_binary(store)
 
 
+def test_candidate_route_is_default_off_and_requires_exact_linux_gemma_selection(tmp_path, monkeypatch):
+    store = Store(tmp_path / "state")
+    binary = tmp_path / "egin"
+    binary.write_bytes(b"reviewed artifact bytes")
+    _receipt(store, binary, patched=True)
+    selection = byok_selection("chat-completions", "http://127.0.0.1:8000/v1", "google/gemma-r42")
+    monkeypatch.delenv("AMAZONIA_EGIN_BIN", raising=False)
+    monkeypatch.delenv("AMAZONIA_EGIN_SHA256", raising=False)
+    monkeypatch.delenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", raising=False)
+    monkeypatch.setattr(egin_runtime.sys, "platform", "linux")
+    assert not egin_runtime.protected_candidate_route_enabled(store, selection)
+    monkeypatch.setenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", selection)
+    assert egin_runtime.protected_candidate_route_enabled(store, selection)
+    assert not egin_runtime.protected_candidate_route_enabled(
+        store, selection.removesuffix("google/gemma-r42") + "google/qwen-r42")
+    monkeypatch.setattr(egin_runtime.sys, "platform", "win32")
+    assert not egin_runtime.protected_candidate_route_enabled(store, selection)
+
+
 def test_authenticated_candidate_handoff_is_one_shot_ephemeral_and_default_disabled():
     calls = []
 
@@ -59,9 +79,14 @@ def test_authenticated_candidate_handoff_is_one_shot_ephemeral_and_default_disab
 
     def accept(session, call_id, arguments):
         calls.append((session, call_id, dict(arguments)))
-        return {"status": "saved", "line": "Saved note."}
+        return {"accepted": True, "operation": "save", "project": "repo-1", "name": "palette",
+                "revision": "0123456789abcdef", "line": "Memory: saved palette (preference, repo-1): Figure palette"}
 
-    caps = Capabilities([ping], candidate_handoff=accept)
+    def propose(action: str, parameters: dict) -> dict:
+        """Reserved candidate actions never call the ordinary proposal callback."""
+        pytest.fail("raw candidate reached propose")
+
+    caps = Capabilities([ping, propose], candidate_handoff=accept)
     with bridge(caps) as (url, token):
         request = urllib.request.Request(
             url.removesuffix("/mcp") + "/candidate",
@@ -72,9 +97,13 @@ def test_authenticated_candidate_handoff_is_one_shot_ephemeral_and_default_disab
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=3) as response:
-            assert json.load(response) == {"status": "saved", "line": "Saved note."}
+            projection = json.load(response)
+            assert projection["line"].startswith("Memory: saved")
+            assert projection["accepted"] is True
+        assert caps.invoke("propose", {"action": "memory_candidate", "parameters": {
+            "text": "raw private candidate"}}) == MEMORY_CANDIDATE_DECLINE
         with urllib.request.urlopen(request, timeout=3) as response:
-            assert json.load(response) == {"status": "saved", "line": "Saved note."}
+            assert json.load(response) == projection
     assert calls == [("live", "call-1", {"action": "memory_candidate", "parameters": {"text": "private"}})]
 
 
@@ -98,18 +127,21 @@ def test_candidate_handoff_requires_bridge_auth_and_default_stays_disabled():
 
 def test_candidate_handoff_rejects_duplicate_nested_keys_without_callback():
     calls = []
+    rejected = []
 
     def ping() -> str:
         """Return a fixed test response."""
         return "ok"
 
-    caps = Capabilities([ping], candidate_handoff=lambda *args: calls.append(args) or {"status": "saved"})
+    caps = Capabilities([ping], candidate_handoff=lambda *args: calls.append(args) or {},
+                        candidate_rejected=lambda: rejected.append(True))
     result = caps.handoff_candidate({
         "session": "live", "call_id": "duplicate",
         "raw_arguments": '{"action":"memory_candidate","parameters":{"text":"safe","text":"hostile"}}',
     })
     assert result == MEMORY_CANDIDATE_DECLINE
     assert calls == []
+    assert rejected == [True]
 
 
 @pytest.mark.parametrize("messages,events", [

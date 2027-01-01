@@ -117,7 +117,16 @@ class AcpServer(RenderMixin, ApprovalsMixin):
         if method == "session/cancel":
             sess = self.sessions.get(params.get("sessionId"))
             if sess is not None:
-                sess.cancel.set()
+                context = getattr(sess.agent, "_live_candidate_context", None)
+                lock = getattr(context, "owner_lock", None)
+                if lock is None:
+                    sess.cancel.set()
+                else:
+                    with lock:
+                        sess.cancel.set()
+                        if getattr(sess.agent, "_live_candidate_context", None) is context:
+                            sess.agent._live_candidate_context = None
+                            sess.agent._candidate_owner = None
             return
         if method == "session/prompt":  # long: its own thread keeps the reader free
             thread = threading.Thread(target=self._dispatch, args=(method, params, rid), daemon=True)
@@ -259,10 +268,14 @@ class AcpServer(RenderMixin, ApprovalsMixin):
         from .autonomy import default_limits
         from .chat_engine import TurnOutcome
         if bus.grammar.state != "sliced":
+            from .candidate_guard import clear_live_context
+            clear_live_context(sess.agent)
             self.message(sess, f"AMAZONIA: {exc}. " + self._commands(default_limits(self.home.store, sess.id)))
             return None
         limits = default_limits(self.home.store, sess.id)
         if limits is None:
+            from .candidate_guard import clear_live_context
+            clear_live_context(sess.agent)
             self.message(sess, f"AMAZONIA: {exc}. " + self._commands(None))
             bus.emit("turn_finished", text="", stop="budget", warnings=[])
             return None

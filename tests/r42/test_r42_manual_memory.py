@@ -285,7 +285,8 @@ def test_authenticated_live_candidate_handoff_is_ephemeral_and_scrubbed(tmp_path
 
     def candidate_handoff(session, call_id, arguments):
         received.append((session, call_id, json.loads(json.dumps(arguments))))
-        return {"status": "saved", "line": "Saved note."}
+        return {"accepted": True, "operation": "save", "project": "repo-1", "name": "palette",
+                "revision": "0123456789abcdef", "line": "Memory: saved palette (preference, repo-1): Figure palette"}
 
     def init_with_candidate(self, functions, **kwargs):
         kwargs["candidate_handoff"] = candidate_handoff
@@ -302,7 +303,7 @@ def test_authenticated_live_candidate_handoff_is_ephemeral_and_scrubbed(tmp_path
         spooled.extend((response.stdout, response.stderr))
         return response
 
-    monkeypatch.setattr(runtime, "run", capture)
+    session.runner = capture
     displayed = []
     reply = session.turn("Use a synthetic preference for this test.", timeout=60, max_steps=4,
                          progress=Observer(EventBus("native-live-handoff", displayed.append)))
@@ -310,7 +311,7 @@ def test_authenticated_live_candidate_handoff_is_ephemeral_and_scrubbed(tmp_path
     persisted = json.dumps(checkpoint, ensure_ascii=False)
     assert reply["text"] == "Candidate saved."
     assert len(received) == 1
-    assert received[0][0] == "native-live-handoff"
+    assert received[0][0] == checkpoint["id"]
     assert received[0][1]
     assert received[0][2]["parameters"]["why"] == "Supported by " + quote
     assert received[0][2]["parameters"]["extra"] == credential
@@ -319,8 +320,80 @@ def test_authenticated_live_candidate_handoff_is_ephemeral_and_scrubbed(tmp_path
                  json.dumps(home.store.items("egin_step_log")),
                  json.dumps(mock_provider.requests[1]["messages"])):
         assert quote not in data and credential not in data
-    assert "Saved note." in persisted
+    assert "Memory: saved palette" in persisted
     assert not list(home.store.items("proposals"))
+
+
+def test_native_protected_route_writes_one_grounded_note_and_refuses_replay_without_retention(
+        tmp_path, monkeypatch, mock_provider):
+    from amazonia import egin_runtime as runtime
+    from amazonia.chat_engine import ChatEngine
+    from amazonia.process import run
+    from amazonia.providers import byok_selection
+    from amazonia.notes import read_all
+
+    binary, sha = _staged_binary(tmp_path)
+    selection = byok_selection("chat-completions", mock_provider.url + "/v1", "google/gemma-r42")
+    settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
+    settings["provider"] = "gateway"
+    settings["model"] = "google/gemma-r42"
+    settings["base_url"] = mock_provider.url + "/v1"
+    monkeypatch.setattr(runtime, "model_settings", lambda model: (settings, credentials))
+    monkeypatch.setenv("AMAZONIA_EGIN_CANDIDATE_ROUTE", selection)
+
+    raw_input = "I prefer viridis palette for figures."
+    quote = "SYNTHETIC-R42-QUOTE-do-not-retain-this-fragment"
+    credential = "sk-r42SyntheticCredentialSentinel000000000000"
+    good = {"action": "memory_candidate", "parameters": {
+        "project": "repo-1", "name": "plot-palette", "type": "preference",
+        "description": "Viridis palette for figures", "text": "Use viridis palette for figures.",
+        "support": {"start": 0, "end": len(raw_input)},
+    }}
+    hostile = {"action": "memory_candidate", "parameters": {
+        **good["parameters"], "why": "quoted evidence " + quote, "extra": credential,
+    }}
+    mock_provider.replies.extend([[('amazonia__propose', json.dumps(good)),
+                                   ('amazonia__propose', json.dumps(hostile))], "Saved the preference."])
+    home = _home(tmp_path)
+    _register_transport(home.store, binary, sha)
+    home.store.put("projects", "repo-1", {"id": "repo-1", "path": str(tmp_path)})
+    home.store.put("session_focus", "native-live", {"project": "repo-1"})
+    actions = Actions(home)
+    session = runtime.EginSession(home.store, "native-live", selection, "",
+                                  create_tools(home, actions, "native-live"))
+    displayed, spooled = [], []
+    original_run = run
+
+    def capture(*args, **kwargs):
+        response = original_run(*args, **kwargs)
+        spooled.extend((response.stdout, response.stderr))
+        return response
+
+    session.runner = capture
+    engine = ChatEngine(home, session, actions, "native-live")
+    outcome = engine.run_turn(raw_input, Observer(EventBus("native-live", displayed.append)))
+    checkpoint = home.store.get("egin_sessions", "native-live")
+    saved = read_all(home.vault, "repo-1")
+    assert outcome.reply["text"] == "Saved the preference."
+    assert len(saved) == 1 and saved[0]["name"] == "plot-palette"
+    assert saved[0]["text"] == "Use viridis palette for figures."
+    assert home.store.get("user_turns", "native-live")["auto_runs"] == 1
+    assert not list(home.store.items("proposals"))
+    assert not list(home.store.items("tool_receipts"))
+    assert session._live_candidate_context is None
+    native_results = [json.loads(message["content"]) for message in checkpoint["messages"]
+                      if message.get("role") == "tool"]
+    assert sum(result.get("accepted") is True for result in native_results) == 1
+    assert sum(result.get("reason") == "candidate_refused" for result in native_results) == 1
+    for data in (json.dumps(checkpoint, ensure_ascii=False), "".join(spooled), json.dumps(displayed),
+                 json.dumps(home.store.items("egin_step_log"), ensure_ascii=False),
+                 json.dumps(mock_provider.requests, ensure_ascii=False)):
+        assert quote not in data and credential not in data
+    assert raw_input in json.dumps(checkpoint["messages"], ensure_ascii=False)
+    with pytest.raises(Blocked, match="Saved Egin history is not safe"):
+        session.turn("Keep going from the previous note.", timeout=60, max_steps=2)
+    assert len(mock_provider.requests) == 2
+    assert len(read_all(home.vault, "repo-1")) == 1
 
 
 def test_default_native_artifact_retains_invalid_candidate_arguments_before_refusal(tmp_path, monkeypatch,

@@ -52,4 +52,4 @@ jobs:
       - name: Exercise patched native live loopback handoff and replay controls
         env:
           AMAZONIA_REQUIRE_TRANSPORT_PROOF: "1"
-        run: python -m pytest -q -rs tests/r42/test_r42_manual_memory.py -k 'native_candidate_arguments or authenticated_live_candidate_handoff or native_candidate_placeholder_replay'
+        run: python -m pytest -q -rs tests/r42/test_r42_manual_memory.py -k 'native_candidate_arguments or authenticated_live_candidate_handoff or native_candidate_placeholder_replay or native_protected_route'

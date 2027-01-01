@@ -58,6 +58,8 @@ def _budget_spent(home, session, agent, actions, terminal, exc, *, bus=None):
         model = getattr(agent, "selection", None) or home.active_model
         continue_exhausted(home, session, agent, actions, terminal, limits, bus=bus)
         return
+    from .candidate_guard import clear_live_context
+    clear_live_context(agent)
     if open_slice:
         bus.emit("turn_finished", text="", stop="budget", warnings=[])
     if limits is not None:

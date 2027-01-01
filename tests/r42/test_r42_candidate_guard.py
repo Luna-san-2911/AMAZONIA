@@ -3,7 +3,8 @@ import threading
 
 import pytest
 
-from amazonia.candidate_guard import LiveCandidateContext, RECONCILE, commit_candidate
+from amazonia.candidate_guard import (LiveCandidateContext, RECONCILE, begin_live_context,
+                                      clear_live_context, commit_candidate)
 from amazonia.memory import Vault
 from amazonia.notes import read_all
 from amazonia.storage import Store
@@ -49,6 +50,21 @@ def test_guard_commits_through_notes_and_returns_only_bounded_receipt(tmp_path):
     assert read_all(home.vault, "repo-1")[0]["evidence"] == "turn:1"
     assert auto_runs_left(home.store, context.session) == AUTO_RUNS_PER_TURN - 1
     assert "For figures" not in repr(result)
+
+
+def test_live_authority_is_process_only_and_replacement_clears_the_previous_owner(tmp_path):
+    home, context, _candidate = _setup(tmp_path)
+    agent = SimpleNamespace(session="egin-candidate", cancelled=lambda: False)
+    first = begin_live_context(home, agent, context.session, context.ordinal,
+                               context.raw_input, context.active_project)
+    assert first.held()
+    second = begin_live_context(home, agent, context.session, context.ordinal,
+                                context.raw_input, context.active_project)
+    assert not first.held() and second.held()
+    clear_live_context(agent, first)
+    assert agent._live_candidate_context is second and second.held()
+    clear_live_context(agent, second)
+    assert agent._live_candidate_context is None and not second.held()
 
 
 @pytest.mark.parametrize("stale", [True, False])
