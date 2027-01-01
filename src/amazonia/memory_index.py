@@ -1,4 +1,4 @@
-"""Disposable full-text retrieval of one authorized Obsidian note scope."""
+"""Disposable full-text retrieval of one authorized Markdown note scope."""
 from __future__ import annotations
 
 import hashlib

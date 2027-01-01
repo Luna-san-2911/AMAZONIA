@@ -1,6 +1,6 @@
 ---
 name: scientific-research
-description: Evidence-grounded workflow planning, literature discovery and critique.
+description: Evidence-grounded workflow planning, literature discovery, genomics and statistics.
 ---
 Inspired by ScholarPeer. Identify the biological question, assumptions,
 organism/ploidy, data availability, statistical controls and desired conclusion.
@@ -18,13 +18,8 @@ Before reusing a method, check its applicability, pinned implementation, indepen
 
 Use the exact method record and its applicability criteria for reuse. If a new observation conflicts with the dossier, document the discrepancy with both sources and request the missing evidence. Keep the design, current approval, independent QC and the researcher’s eventual acceptance distinct in the report.
 
-For claim-level review, use review_science and retain the review_id with the
-report. Before reuse call read_context with scope dossiers, the same project
-and query review:<review_id>. Find recent IDs with reviews:<dossier_id>. Follow references/claims.md for the format.
-Current means the packet matches and excerpts occur in the cited material.
-Check that each excerpt actually supports the claim. Report uncertainty and
-conflicting sources. For stale or unavailable evidence inspect the dossier
-and obtain a new authorized review. For untraceable output discard the
-unsupported conclusions and inspect the reported error. Never infer QC.
-
+For claim-level review, retain the review ID and use `references/review.md` and `references/claims.md`. Check support and freshness, report uncertainty, and never infer QC.
 For a multi-source literature review with open-access links, snowballing and screening counts, follow the `literature-review` skill.
+
+For genomics methods, open `references/genomics.md`; for study design,
+analysis or statistical reporting, open `references/statistics.md`.

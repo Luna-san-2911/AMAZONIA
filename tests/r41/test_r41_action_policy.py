@@ -36,8 +36,7 @@ RELEASED_CONDITIONS = {
 }
 RELEASED_GATES = {
     "register_project": "asks_to_register", "register_remote_project": "asks_to_register",
-    "register_input": "asks_to_register", "prepare_learning_update": "asks_to_learn",
-    "learn_instinct": "asks_to_learn", "remember": "asks_to_keep",
+    "register_input": "asks_to_register", "remember": "asks_to_keep",
 }
 RELEASED_CAP_EXEMPT = {"inspect_local"}
 RELEASED_PLAN_EVIDENCE = {"register_project", "code_task", "investigate_code"}

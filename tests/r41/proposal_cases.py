@@ -1,14 +1,11 @@
 """Offline inputs shared by the signed proposal replay and its reference capture."""
 
-from types import SimpleNamespace
-
 from amazonia.models import Resources
 from amazonia.scientific_qc import Criterion, QCPlan
 from r38.test_r38_preflight_readonly import PARAMETERS, World
 
 
 def proposal_cases(home, tmp_path, monkeypatch):
-    monkeypatch.setattr("amazonia.learning.time", SimpleNamespace(time=lambda: 1_700_000_000.0))
     world = World(home, tmp_path, monkeypatch, None)
     (tmp_path / ".git").mkdir()
     world.store.put("hosts", "host-1", {"host": world.register_host(True)["host"]})
@@ -46,22 +43,14 @@ def proposal_cases(home, tmp_path, monkeypatch):
         "inspect_local": {"project": "repo-1", "path": "fixture.png"},
         "investigate_code": investigation,
         "investigate_dossier": dossier,
-        "learn_instinct": world.instinct_request("read-first"),
-        "prepare_learning_update": world.learning()[0],
         "remember": {"project": "repo-1", "text": "Remember the established inputs."},
         "submit_campaign": {"contract": campaign["contract"]},
         "submit_scientific_qc": {"host": "host-1", "id": "c-1", "plan": qc},
         "visual_review": visual,
     }
-    evaluation = world.evaluate_learning_update(True)
-    cases["evaluate_learning_update"] = {
-        key: evaluation[key] for key in ("update", "cases", "model", "timeout")
-    }
     for name, factory in PARAMETERS.items():
         if name not in cases:
             cases[name] = factory(world, True)
-    for name in ("start_evolution", "schedule_evolution"):
-        cases[name]["model"] = "ollama-local:fixture"
 
     variants = [
         ("code_task", "method-and-default-tests", {**code, "write": True, "method": "review",
@@ -74,8 +63,6 @@ def proposal_cases(home, tmp_path, monkeypatch):
         ("investigate_dossier", "abstracts", {**dossier, "include_abstracts": True, "parallel": 1}),
         ("visual_review", "pdf-page", {**visual, "path": "fixture.pdf", "page": 2}),
         ("inspect_local", "offset", {"project": "repo-1", "path": "fixture.png", "offset": 1}),
-        ("start_evolution", "default-model", {k: v for k, v in cases["start_evolution"].items() if k != "model"}),
-        ("schedule_evolution", "default-model", {k: v for k, v in cases["schedule_evolution"].items() if k != "model"}),
         ("submit_campaign", "with-qc", {**cases["submit_campaign"], "qc_plan": qc}),
         ("test_worktree", "default-timeout", {"key": "w-known", "argv": ["pytest"]}),
         ("search_literature", "default-limit", {"query": "variant calling"}),

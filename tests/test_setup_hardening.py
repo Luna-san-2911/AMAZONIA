@@ -24,7 +24,7 @@ def test_missing_existing_credential_recovers_without_changing_model(tmp_path, m
     monkeypatch.setattr("getpass.getpass", lambda prompt: "new-secret")
     saved = []
     monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name,
                             lambda state, interactive=True: "skipped")
     assert account_setup.all_accounts(tmp_path) == 0
@@ -44,7 +44,7 @@ def test_optional_steps_continue_after_failure(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", Terminal())
     monkeypatch.setattr("amazonia.onboarding.setup", lambda state: None)
     monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
-    monkeypatch.setattr(account_setup, "obsidian",
+    monkeypatch.setattr(account_setup, "notes_folder",
                         lambda *a, **k: (_ for _ in ()).throw(Blocked("vault is unavailable")))
     calls = []
     monkeypatch.setattr(account_setup, "github",
@@ -163,22 +163,20 @@ def test_optional_accounts_survive_provider_configuration_error(tmp_path, monkey
                         lambda state: (_ for _ in ()).throw(Blocked("provider unavailable")))
     monkeypatch.setattr(account_setup, "_yes", lambda question, **kw: False)
     calls = []
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name,
                             lambda state, interactive, name=name: calls.append(name) or "skipped")
     assert account_setup.all_accounts(tmp_path) == 0
-    assert calls == ["obsidian", "github", "entire"]
+    assert calls == ["notes_folder", "github", "entire"]
     assert "provider unavailable" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("evolution_status", ["installed", "optional; not installed", "incomplete"])
-def test_setup_offline_verification_does_not_send_model_requests(tmp_path, monkeypatch, evolution_status):
+def test_setup_offline_verification_does_not_send_model_requests(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
     monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
-        "Egin": "installed", "ShinkaEvolve": evolution_status,
-        "Obsidian vault": str(vault), "Offline tests": "available"})
+        "Egin": "installed", "Notes folder": str(vault), "Offline tests": "available"})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(onboarding, "load_home", lambda *args: "ollama-local:llama3.2")
     monkeypatch.setattr(onboarding, "importlib",
@@ -196,8 +194,7 @@ def test_setup_connectivity_probe_is_read_only_and_never_billable(tmp_path, monk
     vault.mkdir()
     monkeypatch.setattr(onboarding, "installation_identity", lambda: ("0.1.0", "test"))
     monkeypatch.setattr("amazonia.installation.component_status", lambda state: {
-        "Egin": "installed", "ShinkaEvolve": "installed",
-        "Obsidian vault": str(vault), "Offline tests": "available"})
+        "Egin": "installed", "Notes folder": str(vault), "Offline tests": "available"})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: vault)
     monkeypatch.setattr(onboarding, "load_home",
                         lambda *args: "ollama-cloud:glm-5.3-flash")

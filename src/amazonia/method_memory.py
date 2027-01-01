@@ -1,6 +1,6 @@
 """Scoped, versioned scientific methods with explicit review dates.
 
-Method knowledge stays in the Home Store/Obsidian vault, never Entire or a
+Method knowledge stays in the Home Store/notes folder, never Entire or a
 code repository. A passed code test is technical evidence only, not scientific
 validation. All writes are made through the existing approved action gateway.
 """

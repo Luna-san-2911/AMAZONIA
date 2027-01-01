@@ -122,8 +122,8 @@ def _chat_owned(home, *, model, session, egin_session, terminal):
                 bus = EventBus(session, TerminalSink(progress))
                 outcome = engine.run_turn(user, bus, steering_id=steering_id,
                                           budget_continues=lambda: _will_continue(home, session, agent))
-            reply, memory_receipt, learning_receipt = outcome.reply, outcome.memory_receipt, outcome.learning_receipt
-            _acknowledge_behavior(home, session, learning_receipt)
+            reply, memory_receipt, notes_receipt = outcome.reply, outcome.memory_receipt, outcome.notes_receipt
+            _acknowledge_behavior(home, session, notes_receipt)
             _display_turn(home, session, reply, memory_receipt, actions, terminal)
         except TurnBudgetExhausted as exc:
             _budget_spent(home, session, agent, actions, terminal, exc, bus=bus)

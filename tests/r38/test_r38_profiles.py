@@ -24,7 +24,7 @@ from amazonia.egin_bridge import Capabilities
 from amazonia.model_profiles import short_turn_note
 from amazonia.process import Result
 from amazonia.providers import NAVIGATOR_URL, byok_selection
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, digest
 from amazonia.task_runtime import REPORTING_GUIDANCE, finish_turn, observe_tool, task_state
 from .native_state import verified_native_binary
@@ -38,10 +38,10 @@ from specs_digest import HOME_SPECS_SHA256
 # _upgrade_home_prompt hashes a system message (prompt + "\n"). Frozen so migration can verify old checkpoints.
 R37_PROMPT = (Path(__file__).parent / "fixtures" / "home_prompt_r37.md").read_text(encoding="utf-8").strip()
 R37_INSTRUCTIONS_DIGEST = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
-# The new Home prompts, pinned per family so any further change is deliberate.
+# Pin the current Home prompt for each family.
 HOME_PROMPT_DIGESTS = {
-    "generic": "4631eacfefc77329c7e206aea16e34e87d438b43d2cc80639cab10afe3335816",
-    "nemotron": "a9e20a117c64d469c3a50b13e314415214c4905ac42fd647133b4ff6afdeff45",
+    "generic": "00b426d1532f4870846672455070fe1ae6f5a6e418535b3d87ce2cee2d0bd428",
+    "nemotron": "681dddad56aa858906f249c955ac89e9a80a4f18dd488ab08c4696b539f6f538",
 }
 NOTICE = "Note: the last execution in this turn failed; the reply may overstate success."
 

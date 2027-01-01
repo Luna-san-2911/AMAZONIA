@@ -8,8 +8,6 @@ Credentials and login happen later in the vendor's own CLI.
 from __future__ import annotations
 
 import hashlib
-import json
-import os
 import platform
 import re
 import shutil
@@ -24,7 +22,6 @@ from pathlib import Path, PurePosixPath
 
 from .storage import Blocked, Store, contained
 
-OB_VERSION = "0.0.14"
 MAX_DOWNLOAD = 120_000_000
 MAX_BINARY = 100_000_000
 
@@ -75,9 +72,7 @@ def _client_path(state, kind):
         contained(store.root, last)
         if not last.is_file():
             return None
-        if kind == "ob" and (len(argv) != 2 or not Path(argv[0]).is_file()):
-            return None
-        if kind != "ob" and len(argv) != 1:
+        if len(argv) != 1:
             return None
     except (OSError, Blocked):
         return None
@@ -86,7 +81,7 @@ def _client_path(state, kind):
 
 def client_command(state, kind):
     """Resolve managed installations first, then a preexisting system binary."""
-    if kind not in ("gh", "entire", "ob"):
+    if kind not in ("gh", "entire"):
         raise ValueError("Unsupported account CLI")
     recorded = _client_path(state, kind)
     if recorded:
@@ -244,53 +239,8 @@ def _install_release(state, kind, *, repair=False):
     return [str(target)]
 
 
-def _install_obsidian(state, *, repair=False):
-    store = Store(state)
-    from .node_runtime import obsidian_node
-    node, npm = obsidian_node(store)
-    if not npm.is_file():
-        raise Blocked("Optional Obsidian npm runtime missing; retry setup")
-    folder = store.root / "runtime" / "clients" / ("obsidian-headless-" + OB_VERSION)
-    package = folder / "node_modules" / "obsidian-headless"
-    cli = package / "cli.js"
-    healthy = cli.is_file() and _verified_program([str(node), str(cli), "--help"])
-    if cli.is_file() and not healthy and not repair:
-        raise Blocked("Existing Obsidian Headless failed verification; approve repair in setup")
-    if not healthy:
-        # npm may have left a partial folder after a terminated installation.
-        # Remove only this version-scoped, managed package directory.
-        if folder.is_symlink() or package.is_symlink():
-            raise Blocked("Refusing to repair symlinked Obsidian installation")
-        if folder.exists():
-            import shutil as _shutil
-            _shutil.rmtree(folder)
-        folder.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ)
-        env["PATH"] = str(node.parent) + os.pathsep + env.get("PATH", "")
-        try:
-            subprocess.run([str(node), str(npm), "install", "--prefix", str(folder),
-                            "--no-audit", "--no-fund", "--save-exact",
-                            "obsidian-headless@" + OB_VERSION],
-                           check=True, timeout=900, env=env)
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise Blocked("Obsidian Headless npm installation failed; local vault is unchanged") from exc
-    try:
-        metadata = json.loads((package / "package.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise Blocked("Obsidian Headless package metadata missing") from exc
-    if metadata.get("name") != "obsidian-headless" or metadata.get("version") != OB_VERSION:
-        raise Blocked("Installed Obsidian Headless version mismatch")
-    argv = [str(node), str(cli)]
-    if not cli.is_file() or not _verified_program([*argv, "--help"]):
-        raise Blocked("Obsidian Headless did not pass its CLI smoke test")
-    store.put("runtime", "client_ob", {"argv": argv, "version": OB_VERSION})
-    return argv
-
-
 def install_client(state, kind, *, repair=False):
     """Call only after a user has expressly approved this CLI installation."""
-    if kind == "ob":
-        return _install_obsidian(state, repair=repair)
     if kind in RELEASES:
         return _install_release(state, kind, repair=repair)
     raise ValueError("Unsupported account installer")

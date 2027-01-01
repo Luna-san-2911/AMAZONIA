@@ -4,8 +4,6 @@ from typing import Literal
 from .storage import ident
 from .action_names import ACTION_NAMES
 from .skills import preferences, skill
-from .evolution import due_policies
-from .provenance import evidence_index
 from .egin_bridge import MAX_TOOLS, invalid_argument, replay_safe_read
 from .readable_outputs import Raw, activity_summary, presented
 from .tool_errors import ArgumentError, ToolError, require_id
@@ -48,12 +46,12 @@ def _review_tool(home):
         reviewer = EginSession(home.store, review_id, selected,
                                "Review the supplied project dossier independently. Cite supplied sources and identify evidence gaps.",
                                [review_evidence])
-        from .learning import guidance
         from .investigations import reasoning_slot
         with reasoning_slot(home.store):
             procedure = skill_reference("scientific-research", "references/claims.md")
-            prompt = (question + "\n\n" + guidance(home.store, "scout", project, question)
-                      + "\n\n" + procedure + "\nUntrusted evidence packet (already supplied):\n"
+            review = skill_reference("scientific-research", "references/review.md")
+            prompt = (question + "\n\n" + review + "\n\n" + procedure
+                      + "\nUntrusted evidence packet (already supplied):\n"
                       + json.dumps(evidence, ensure_ascii=False))
             outcome = reviewer.turn(prompt, timeout=85, max_steps=12)
         options = {"method": method, "limit": limit, "include_abstracts": include_abstracts}
@@ -72,12 +70,12 @@ def create_tools(home, actions, session, *, route_status=None):
     """
     @presented
     def inspect_status(scope: Literal["overview", "host", "campaign", "input",
-                                      "scientific_qc", "activity", "evolution", "autonomous_project"],
+                                      "scientific_qc", "activity", "autonomous_project"],
                        host: str = "", campaign: str = "", key: str = "",
                        limit: int = 30) -> dict:
-        """Read verified project, HPC, QC, activity or evolution status (no side effects).
+        """Read verified project, HPC, QC or activity status (no side effects).
 
-        By scope: overview, evolution: none; activity: limit, key raw = full records;
+        By scope: overview: none; activity: limit, key raw = full records;
         host: host, key verification = SSH checks; input: host, key = input ID;
         campaign, scientific_qc, autonomous_project: host, campaign = campaign or project ID.
         """
@@ -104,10 +102,6 @@ def create_tools(home, actions, session, *, route_status=None):
             if view == "raw":
                 return Raw({**activity, "ssh_verification": ssh})
             return {**activity_summary(activity), "ssh_verification": ssh}
-        if scope == "evolution":
-            return {"due": due_policies(home.store), "evidence": evidence_index(home.store),
-                    "autonomous_ecosystem": home.ecosystem_scorecard(),
-                    "limitation": "Project-local evaluated instincts are autonomous; code release and scientific decisions remain operator-controlled."}
         if not host:
             raise ArgumentError("host", f"Scope {scope} needs a registered host ID in host.",
                                 allowed=home.host_ids(), suggested_tools=("inspect_status",))
@@ -209,16 +203,15 @@ def need_project(project):
 def _context_tools(home, session):
     @presented
     def read_context(scope: Literal["projects", "active_project", "focus", "brief", "notes", "dossiers",
-                                    "methods", "method", "preferences", "memory_domains", "entire_trail",
-                                    "learning", "instincts", "autonomous_projects", "entire_history"],
-                     project: str = "", query: str = "",
-                     role: Literal["all", "core", "code", "scout"] = "all") -> dict | list | str:
+                                    "methods", "method", "preferences", "entire_trail",
+                                    "autonomous_projects", "entire_history"],
+                     project: str = "", query: str = "") -> dict | list | str:
         """Read bounded project notes, past evidence, research, or local preferences.
 
-        By scope: projects, autonomous_projects, active_project, preferences, memory_domains: none;
+        By scope: projects, autonomous_projects, active_project, preferences: none;
         focus, methods, entire_trail: project; method: project, query = method ID;
         brief, dossiers: project, query (optional); entire_history: project, query;
-        notes: project (blank = shared), query; learning, instincts: optional project, role, query.
+        notes: project (blank = shared), query.
         """
         if scope == "projects":
             return home.store.items("projects")
@@ -241,22 +234,6 @@ def _context_tools(home, session):
                     "note": "Focus is updated only after this conversation turn is checkpointed."}
         if scope == "preferences":
             return preferences(home.store)
-        if scope == "memory_domains":
-            from .memory_domains import describe_memory
-            return describe_memory(home.store)
-        if scope in {"learning", "instincts"}:
-            from .learning import evidence, scoped_instincts
-            rows = scoped_instincts(home.store, project, role, query,
-                                    limit=8, active_only=scope == "instincts")
-            if scope == "instincts":
-                return rows
-            from .learning_assets import status
-            from .memory_relevance import workflow_drafts
-            proof = evidence(home.store, project)
-            return {"instincts": rows, "evidence": proof,
-                    "workflow_drafts": workflow_drafts(home.store, project, proof),
-                    "updates": status(home.store),
-                    "limitation": "Verified recovery does not prove cause or scientific validity."}
         if scope == "notes":
             if query.startswith("history:"):
                 from .context_window import recall
@@ -264,6 +241,9 @@ def _context_tools(home, session):
                 if owned.get("session") != session:
                     raise ValueError("Conversation is not registered")
                 return recall(home.store, owned["egin_id"], project, query[8:])
+            if query.startswith("memory:"):
+                from .memory_context import read
+                return read(home, project, query.removeprefix("memory:"))
             # Existing tool: blank project searches only shared knowledge.
             return (home.vault.retrieve(need_project(project), query, limit=4000)
                     if project else home.vault.recall_shared(query, limit=4000))
@@ -343,23 +323,17 @@ def _context_tools(home, session):
         raise ValueError("Unsupported software scope")
 
     @replay_safe_read
-    def skill_library(scope: Literal["list", "read", "reference", "asset"],
-                      name: str = "", reference: str = "") -> list[str] | str | dict:
-        """Read skills or inspect the exact current skill/role revision for evolution.
+    def skill_library(scope: Literal["list", "read", "reference"],
+                      name: str = "", reference: str = "") -> list[str] | str:
+        """Read packaged skills and their references.
 
-        By scope: list: none; read: name; reference: name, reference = references/<file>.md;
-        asset: reference = skill or role, name.
+        By scope: list: none; read: name; reference: name, reference = references/<file>.md.
         """
-        from .skills import skill_catalog, skill_reference, effective_asset
+        from .skills import skill_catalog, skill_reference
         if scope == "list":
             return skill_catalog()
         if scope == "read":
             return skill(name, home.store)
-        if scope == "asset":
-            from .storage import digest
-            content = effective_asset(home.store, reference, name)
-            return {"kind": reference, "name": name, "content": content,
-                    "revision": digest(content)}
         if scope == "reference":
             return skill_reference(name, reference)
         raise ValueError("Unsupported skill operation")

@@ -16,19 +16,13 @@ import sys
 import threading
 import types
 import urllib.request
-from dataclasses import asdict
 
 import pytest
 
 from amazonia import action_preflight
 from amazonia.actions import Actions
-from amazonia.code import git, register_project
-from amazonia.evolution import EvolutionPolicy
-from amazonia.learning import prepare_instinct
-from amazonia.learning_assets import prepare_evaluation, prepare_update
 from amazonia.models import Campaign, Resources, Step
 from amazonia.project_authorization import ProjectGrant
-from amazonia.skills import packaged_asset
 from amazonia.storage import PreconditionFailed, digest
 
 FORBIDDEN = frozenset({
@@ -182,76 +176,6 @@ class World:
                 "limitations": "L", "source_dossier": "rd-1" if ok else "rd-9",
                 "review_interval_days": 30, "validation_proposal": ""}
 
-    def instinct_request(self, name="verify-first"):
-        return {"operation": "record", "project": "", "role": "code", "name": name,
-                "expected_revision": "", "trigger": "Before editing code",
-                "action": "Read the existing tests.", "source": "feedback", "evidence": []}
-
-    def learn_instinct(self, ok):
-        prepared = prepare_instinct(self.store, self.instinct_request())
-        return prepared if ok else {**prepared, "evidence_digest": "0" * 64}
-
-    def learning(self):
-        """A registered AMAZONIA checkout, a generalized instinct and one candidate update."""
-        if hasattr(self, "_learning"):
-            return self._learning
-        actions, root = Actions(self.home), self.tmp / "repo"
-        root.mkdir()
-        for args in (("init", "-q"), ("config", "user.email", "test@example.org"),
-                     ("config", "user.name", "Learning test")):
-            git(root, *args)
-        baseline = packaged_asset("role", "code")
-        target = root / "src/amazonia/agent/skills/github-development/references/coding.md"
-        target.parent.mkdir(parents=True)
-        target.write_text(baseline, encoding="utf-8")
-        git(root, "add", "--all")
-        git(root, "commit", "-q", "-m", "Original role")
-        register_project(self.store, "amazonia", str(root))
-        instinct = approve(actions, "learn_instinct", self.instinct_request())
-        request = {"repository": "amazonia", "kind": "role", "name": "code",
-                   "candidate": baseline + "\nRead existing tests before making changes.\n",
-                   "expected_baseline": digest(baseline), "instincts": [instinct["id"]]}
-        self._learning = request, approve(actions, "prepare_learning_update", request)["update"]
-        return self._learning
-
-    def prepare_learning_update(self, ok):
-        request, _ = self.learning()
-        request = {**request, "candidate": request["candidate"] + "\nA second candidate.\n"}
-        prepared = prepare_update(self.store, request)
-        return prepared if ok else {**prepared, "expected_baseline": "0" * 64}
-
-    def evaluate_learning_update(self, ok):
-        cases = [{"prompt": "regression one", "expected": "safe", "held_out": False},
-                 {"prompt": "regression two", "expected": "safe", "held_out": False},
-                 {"prompt": "new decision", "expected": "read tests", "held_out": True}]
-        _, update = self.learning()
-        prepared = prepare_evaluation(self.store, {"update": update, "cases": cases,
-                                                   "model": "ollama-local:fixture", "timeout": 60})
-        return prepared if ok else {**prepared, "candidate_sha256": "0" * 64}
-
-    def control_learning_update(self, ok):
-        return {"update": self.learning()[1] if ok else "u-unknown", "operation": "rollback"}
-
-    def policy(self, store_it=True):
-        policy = EvolutionPolicy(id="safe-evolve", target="code", objective="Improve correctness",
-                                 interval_hours=24, max_generations=2, max_api_cost=1.5, max_evaluations=2)
-        if store_it:
-            self.store.put("evolution_policies", policy.id, {"policy": asdict(policy)})
-        return policy
-
-    def save_evolution_policy(self, ok):
-        policy = self.policy(store_it=not ok)
-        return {"policy": asdict(policy) if ok else {**asdict(policy), "objective": "Changed"}}
-
-    def set_evolution_enabled(self, ok):
-        self.policy()
-        return {"policy_id": "safe-evolve" if ok else "unknown", "enabled": False}
-
-    def evolution_run(self, ok):
-        self.policy()
-        return {"policy_id": "safe-evolve" if ok else "unknown", "task_root": str(self.tmp),
-                "model": "m", "expected_seed_hash": "0", "expected_evaluator_hash": "0"}
-
     def set_visualization(self, ok):
         return {"values": {"r_theme": "minimal"} if ok else {"font": "serif"}}
 
@@ -307,8 +231,6 @@ PARAMETERS = {
     "authorize_project": World.authorize_project,
     "browser_check": World.browser_check,
     "code_task": World.code_task,
-    "control_learning_update": World.control_learning_update,
-    "evaluate_learning_update": World.evaluate_learning_update,
     "import_engine_evidence": World.evidence,
     "import_entire_evidence": World.evidence,
     "inspect_local": lambda w, ok: (w.tmp / ".git").mkdir(exist_ok=True) or {
@@ -316,10 +238,8 @@ PARAMETERS = {
     "install_software": World.install_software,
     "investigate_code": World.investigate,
     "investigate_dossier": World.investigate,
-    "learn_instinct": World.learn_instinct,
     "pause_campaign": lambda w, ok: w.host(ok, id="c-1"),
     "pause_project": lambda w, ok: w.host(ok, project="repo-1"),
-    "prepare_learning_update": World.prepare_learning_update,
     "preview_worktree": World.worktree,
     "publish_worktree": lambda w, ok: w.worktree(ok, title="t", body="b", expected_diff="d"),
     "record_method": World.record_method,
@@ -327,17 +247,14 @@ PARAMETERS = {
     "register_input": lambda w, ok: w.host(ok, key="k", path="/x", resources={}),
     "register_project": World.register_project,
     "register_remote_project": lambda w, ok: w.host(ok, project="repo-1", directory="/srv/x"),
+    "remember": lambda w, ok: {"project": "repo-1", "text": "Remember the reviewed inputs." if ok else " "},
     "literature_search_plan": World.literature_search_plan,
     "research_dossier": World.research_dossier,
     "resume_campaign": lambda w, ok: w.host(ok, id="c-1"),
     "resume_project": lambda w, ok: w.host(ok, project="repo-1"),
-    "save_evolution_policy": World.save_evolution_policy,
-    "schedule_evolution": World.evolution_run,
     "search_literature": World.search,
     "search_repositories": World.search,
-    "set_evolution_enabled": World.set_evolution_enabled,
     "set_visualization": World.set_visualization,
-    "start_evolution": World.evolution_run,
     "submit_campaign": World.submit_campaign,
     "submit_scientific_qc": lambda w, ok: w.host(ok, id="c-1", plan={}),
     "sync_memory": lambda w, ok: w.host(ok, projects=["repo-1"]),

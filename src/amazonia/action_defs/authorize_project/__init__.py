@@ -6,15 +6,15 @@ from ...action_defs.definition import ActionDef, Params, ANY_TURN
 from ...action_defs.shared_preflight import refuse
 from ...effects import require
 from ...storage import PreconditionFailed
+from ...tool_errors import ArgumentError
 
 
 CONTRACT = {
     "grant": "ProjectGrant fields: id, host, objective, workspace, model, pinned biological "
     "method/scope/revision, controller/step resource ceilings, executable + Git project "
     "allowlists, registered input artifacts, project CPU/GPU and reasoning budgets, max five "
-    "workers, optional frozen independent QC evaluator/cases, explicit automatic learning "
-    "and Entire capture booleans; one terminal y/N authorizes all campaigns within this "
-    "immutable scope"
+    "workers, optional frozen independent QC evaluator and criteria, and an Entire capture "
+    "boolean; one terminal y/N authorizes all campaigns within this immutable scope"
 }
 
 
@@ -37,12 +37,13 @@ def summary(p, record):
              f"Scoped Git projects: {', '.join(g['code_projects']) or 'none'}",
              f"Registered scientific inputs: {', '.join(g['input_artifacts']) or 'none'}",
              f"Independent QC: {g['qc_validator'] or 'NOT configured; scientific acceptance will be blocked'}",
-             f"Local learning: {g['auto_learning']}; Entire session capture: {g['entire_capture']}",
+             ("Local learning: requested, no longer available" if g["auto_learning"] else None),
+             f"Entire session capture: {g['entire_capture']}",
              "One trusted terminal y/N authorizes bounded tasks and automatic recovery.",
              "Methodological changes, scope expansion and scientific acceptance require your opinion.",
              "No automatic GitHub PR, push, merge or cross-project publication.",
              f"IMMUTABLE PROJECT FINGERPRINT: {p['fingerprint']}"]
-    return rows
+    return [row for row in rows if row is not None]
 
 
 def preflight(home, store, p):
@@ -64,7 +65,13 @@ def dispatch(home, store, action, p):
 def prepare(home, store, parameters, session):
     from ...project_authorization import ACTIVE, ProjectGrant
 
-    grant = ProjectGrant.load(parameters["grant"])
+    raw = parameters["grant"]
+    if isinstance(raw, dict):
+        if raw.get("auto_learning") is True:
+            raise ArgumentError("auto_learning", "auto_learning is no longer available for new project grants")
+        if raw.get("evaluation_cases"):
+            raise ArgumentError("evaluation_cases", "evaluation_cases are no longer available for new project grants")
+    grant = ProjectGrant.load(raw)
     home.host(grant.host)
     local = store.get("autonomous_home_projects", grant.id)
     if local and local["fingerprint"] != grant.fingerprint:

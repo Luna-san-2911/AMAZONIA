@@ -228,8 +228,10 @@ class AcpServer(RenderMixin, ApprovalsMixin):
                 outcome = self._continue(sess, bus, exc, started)
             if outcome is None:
                 stop = "max_turn_requests"
-            else:
-                _settle(self.home, sess.id, outcome, sys.stderr)
+            elif not sess.cancel.is_set():
+                _settle(self.home, sess.id, outcome, sys.stderr, display_notes=False)
+                for note_line in getattr(self.home, "note_lines", {}).pop(sess.id, []):
+                    self.message(sess, note_line)
                 stop = self._approvals(sess, bus, outcome.proposals)
         except TurnBudgetExhausted as exc:
             self.message(sess, f"AMAZONIA: {exc}")
@@ -286,7 +288,9 @@ class AcpServer(RenderMixin, ApprovalsMixin):
                              + " " + self._commands(limits))
             bus.emit("turn_finished", text="", stop="blocked" if reason == "blocked" else "budget", warnings=[])
             return None
-        outcome = TurnOutcome(reply)
+        from .note_session import resumed_receipt
+        outcome = TurnOutcome(reply, getattr(sess.agent, "_memory_receipt", None),
+                              resumed_receipt(self.home.store, getattr(sess.agent, "session", None)))
         outcome.proposals = sess.engine.new_proposals(started)
         bus.emit("turn_finished", text=reply.get("text", ""), stop=outcome.stop, warnings=turn_warnings(reply))
         return outcome

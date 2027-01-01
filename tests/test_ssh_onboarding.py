@@ -563,7 +563,7 @@ def test_optional_knowledge_note_failure_never_aborts_verified_remote_installati
     captured = capsys.readouterr().out
     assert "Infrastructure note could not be saved" in captured
     assert "Remote installation: bootstrap_submitted" in captured
-    assert "in your private Obsidian vault" not in captured
+    assert "in your private notes folder" not in captured
 
 
 

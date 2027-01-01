@@ -24,12 +24,20 @@ class ApprovalsMixin:
 
     def _pick_up(self, sess, bus):
         """Stream the follow-up of terminal approvals of this chat; return the proposals they made."""
+        from .note_session import saved_line
         proposals = []
         for outcome in sess.engine.pick_up(bus, surface="acp"):
             sess.picked.add(outcome.id)
             self.message(sess, f"Picked up approval {outcome.id} from the terminal.")
+            try:
+                if outcome.status == "executed" and (line := saved_line(sess.actions.receipt(outcome.id, sess.id))):
+                    self.message(sess, line)
+            except (Blocked, KeyError, TypeError, ValueError):
+                pass
             if outcome.error:
                 self.message(sess, f"AMAZONIA: {outcome.error}")
+            for note_line in getattr(self.home, "note_lines", {}).pop(sess.id, []):
+                self.message(sess, note_line)
             proposals.extend(outcome.proposals)
         return proposals
 

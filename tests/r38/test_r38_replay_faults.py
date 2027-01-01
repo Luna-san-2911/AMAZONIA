@@ -112,10 +112,9 @@ from specs_digest import HOME_SPECS_SHA256
 PREVIOUS_HOME_INSTRUCTIONS_SHA256 = "e0a6212c017a39d68e86a31e7453d16942a9db26a7438772679405226a21ae77"
 # The prompt includes the reporting rules and family profile;
 # this is the generic family's Home prompt ("ollama-local:fixture").
-HOME_INSTRUCTIONS_SHA256 = "4631eacfefc77329c7e206aea16e34e87d438b43d2cc80639cab10afe3335816"
-BINDING = ("The Egin binding digest covers the tool specs and instructions, so changing them strands "
-           "every saved checkpoint (R38 plan rule 2). Only phase 3 may change them, and only with "
-           "the migration of settled R37 checkpoints (P3.5) updated to match.")
+HOME_INSTRUCTIONS_SHA256 = "00b426d1532f4870846672455070fe1ae6f5a6e418535b3d87ce2cee2d0bd428"
+BINDING = ("The Egin binding covers the tool specs and instructions. A Home definition change needs "
+           "frozen inputs and a migration row that reproduces the previous binding exactly.")
 
 
 def test_home_binding_inputs_are_pinned(home):

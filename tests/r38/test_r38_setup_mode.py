@@ -25,15 +25,15 @@ from amazonia.home import Home
 from amazonia.hub import queue_steering
 from amazonia.onboarding import config_path
 from amazonia.session_registry import open_interactive
-from amazonia.skill_assets import AGENT
+from amazonia.skills import AGENT
 from amazonia.storage import Blocked, Store, write_json
 
 LOCAL = "ollama-local:fixture"
 PAID = "ollama-cloud:glm-5.3-flash"
-STEPS = ["[1/9] AI provider", "[2/9] Obsidian", "[3/9] GitHub", "[4/9] Entire",
+STEPS = ["[1/9] AI provider", "[2/9] Notes folder", "[3/9] GitHub", "[4/9] Entire",
          "[5/9] Offline test sandbox", "[6/9] Autonomy", "[7/9] HPC Remote (SSH)",
          "[8/9] Context", "[9/9] Runtime verification", "Setup summary"]
-ROWS = ["AI provider", "Obsidian", "GitHub", "Entire", "Sandbox", "Autonomy", "SSH Remote",
+ROWS = ["AI provider", "Notes folder", "GitHub", "Entire", "Sandbox", "Autonomy", "SSH Remote",
         "Context", "Verification"]
 
 
@@ -74,7 +74,7 @@ def guided(tmp_path, monkeypatch, offline):
     """A configured local model; account steps and runtime verification are fakes."""
     monkeypatch.setattr(sys, "stdin", Terminal())
     write_json(config_path(tmp_path), {"model": LOCAL})
-    for name in ("obsidian", "github", "entire"):
+    for name in ("notes_folder", "github", "entire"):
         monkeypatch.setattr(account_setup, name, lambda state, interactive, n=name: "skipped")
     verified = []
 

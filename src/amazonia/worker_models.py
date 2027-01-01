@@ -16,17 +16,6 @@ def child_model(selection):
     return provider, name, ({key_name: secret} if key_name else {})
 
 
-def shinka_model(selection):
-    if selection.startswith("byok:"):
-        raise Blocked("Generic BYOK is for Egin; ShinkaEvolve requires a separately certified provider")
-    provider, name, secrets = child_model(selection)
-    if provider == "ollama-cloud":
-        return "local/" + name + "@" + CLOUD_URL + "/v1?api_key_env=OLLAMA_API_KEY", secrets
-    if provider == "ollama-local":
-        return "local/" + name + "@" + LOCAL_URL + "/v1", {}
-    return name, secrets
-
-
 def approved_default(state, selection=None):
     from .onboarding import load_home
     if selection:

@@ -54,7 +54,7 @@ def _save_profile(store: Store, profile: SSHProfile) -> None:
 def _record_connection(home: Home, profile: SSHProfile, *, status: str,
                        remote_root: str = "", revision: str = "",
                        job_id: str = "") -> None:
-    """Keep metadata in local technical memory and a private Obsidian note.
+    """Keep metadata in local technical memory and a private Markdown note.
 
     Never persist the private key bytes, local key path, passphrase,
     credentials or raw host terminal output in the vault.
@@ -89,7 +89,7 @@ def _record_connection(home: Home, profile: SSHProfile, *, status: str,
         # authentication or installation. Preserve the conflicting note and
         # continue setup; never overwrite or delete user-edited research data.
         print("WARNING  Infrastructure note could not be saved. "
-              "SSH setup continues; review the local Obsidian vault separately.")
+              "SSH setup continues; review the local notes folder separately.")
 
 
 def _profile_from_terminal(store: Store) -> SSHProfile:

@@ -6,7 +6,6 @@ from amazonia.storage import Store, Blocked, ident, contained, write_json, read_
 from amazonia.models import Campaign, Step, Resources
 from amazonia.memory import Vault, acknowledge
 from amazonia.skills import preferences, set_preferences, skill, available_skills
-from amazonia.evolution import EvolutionPolicy, save_policy, due_policies
 
 
 def test_path_and_crash_safe_storage(tmp_path):
@@ -63,22 +62,8 @@ def test_skills_and_accessible_preferences(tmp_path):
     store = Store(tmp_path / "state")
     assert preferences(store)["palette_policy"] == "colorblind-friendly"
     assert "Okabe" in skill("visualization")
-    assert {"hpc", "genomics", "statistics", "software-onboarding",
-            "environment-management", "workspace-management",
-            "github-development"} <= set(available_skills())
+    assert {"hpc", "scientific-research", "software",
+            "workspace-management", "github-development"} <= set(available_skills())
     assert set_preferences(store, {"r_theme": "theme_user_custom.R"})["r_theme"] == "theme_user_custom.R"
     with pytest.raises(ValueError):
         set_preferences(store, {"unrelated_setting": "off"})
-
-
-def test_evolution_policy_is_opt_in(tmp_path):
-    store = Store(tmp_path / "state")
-    p = EvolutionPolicy(id="code-quality", target="code", objective="Improve tests",
-                        interval_hours=168, max_generations=3,
-                        max_api_cost=2.0, max_evaluations=5)
-    save_policy(store, p)
-    assert due_policies(store)
-    with pytest.raises(ValueError):
-        EvolutionPolicy(id="bad", target="code", objective="test",
-                        interval_hours=0, max_generations=1,
-                        max_api_cost=1.0, max_evaluations=1)

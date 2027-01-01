@@ -1,4 +1,4 @@
-"""Context pressure, advisory learning and concurrent candidate verification."""
+"""Context pressure, scoped retrieval and concurrent candidate verification."""
 import json
 import os
 from pathlib import Path
@@ -14,8 +14,6 @@ from amazonia.git_worktrees import git
 from amazonia.home import Home
 from amazonia.investigation_plan import cancel
 from amazonia.investigation_review import summarize
-from amazonia.learning import guidance, scoped_instincts
-from amazonia.memory_relevance import workflow_drafts
 from amazonia.presentation import describe
 from amazonia.process import Result
 from amazonia.storage import Blocked, Store, canonical, digest
@@ -94,7 +92,7 @@ def test_native_context_keeps_corrections_across_windows(tmp_path, monkeypatch, 
     assert "Original objective" not in str(mock_provider.requests[-1]["messages"])
 
 
-def test_hybrid_memory_and_contradictory_advice(tmp_path):
+def test_hybrid_memory_retrieval_stays_scoped(tmp_path):
     home = Home(tmp_path / "state", tmp_path / "vault")
     store = home.store
     store.put("projects", "p", {"id": "p"})
@@ -107,36 +105,6 @@ def test_hybrid_memory_and_contradictory_advice(tmp_path):
     refs = home.vault.related_sources("p", "performance")
     assert len(json.loads(refs)) == 1 and "throughput" not in refs and "old.md" not in refs
     assert not home.vault.related_sources("other", "latency")
-    actions = Actions(home)
-    for name, advice in [("one", "Choose option A"), ("two", "Choose option B")]:
-        proposal = actions.propose("learn_instinct", {
-            "name": name, "role": "code", "source": "feedback", "project": "p", "trigger": "portable paths",
-            "action": advice, "expected_revision": "", "operation": "record", "evidence": []}, "s")
-        actions.execute(proposal["id"], "s", proposal["fingerprint"])
-    rows = scoped_instincts(store, "p", "code", "rank:windows")
-    assert len(rows) == 2 and all(r["conflict"] for r in rows)
-    assert "Choose option" not in guidance(store, "code", "p", "portable paths")
-    retire = actions.propose("learn_instinct", {"project": "p", "name": rows[0]["name"], "role": "code",
-                             "operation": "retire", "expected_revision": rows[0]["revision"]}, "s")
-    actions.execute(retire["id"], "s", retire["fingerprint"])
-    assert rows[1]["action"] in guidance(store, "code", "p", "portable paths")
-
-
-def test_workflow_draft_requires_distinct_verified_inputs(tmp_path):
-    store = Store(tmp_path)
-    refs = []
-    for name, sha in (("a", "first"), ("b", "first"), ("c", "second")):
-        result = {"preflight": {"worktree_sha256": sha, "passed": True}}
-        store.put("proposals", name, {"status": "completed", "action": "code_task", "result": result,
-                  "parameters": {"project": "one", "preflight_tests": [["test", "private-value"]]},
-                  "verification": {"status": "verified", "result_sha256": digest(result)}})
-        refs.append({"id": "proposal:" + name, "type": "verified_outcome"})
-    assert workflow_drafts(store, "one", refs[:2]) == [] and workflow_drafts(store, "two", refs) == []
-    draft, = workflow_drafts(store, "one", refs)
-    assert "private-value" not in str(draft) and not store.items("instincts")
-    assert draft["evidence"] == ["proposal:b", "proposal:c"]
-    store.put("instincts", "previous", {**draft, "active": False})
-    assert workflow_drafts(store, "one", refs) == []
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from amazonia.remote import Host, Remote, absolute_posix
 from amazonia.storage import Store, Blocked, digest, checksum
 from amazonia.code import register_project, prepare_worktree, preview_worktree
 from amazonia.scout import search_literature, search_repositories
-from amazonia.provenance import import_evidence, evidence_index
+from amazonia.provenance import import_evidence
 from amazonia.actions import Actions
 from amazonia.models import Resources
 
@@ -113,7 +113,7 @@ def test_provenance_requires_local_bounded_json(tmp_path):
     assert a["status"] == "imported_unverified"
     b = import_evidence(store, path, source="entire")
     assert b["status"] == "already_imported"
-    assert not evidence_index(store)[0]["verified"]
+    assert store.items("evidence")[0]["verified"] is False
     with pytest.raises(ValueError):
         import_evidence(store, path, source="unexpected")
 
@@ -127,18 +127,6 @@ def test_ssh_alias_and_pinned_revision_are_required():
     with pytest.raises(ValueError):
         absolute_posix("/../etc")
 
-
-def test_evolution_refuses_unisolated_experiments(tmp_path):
-    from amazonia.evolution import EvolutionPolicy, run_shinka
-    p = EvolutionPolicy(id="target", target="code", objective="Improve correctness",
-                        interval_hours=24, max_generations=1, max_api_cost=1.0,
-                        max_evaluations=1)
-    (tmp_path / "initial.py").write_text("print('seed')")
-    (tmp_path / "evaluate.py").write_text("print('evaluate')")
-    with pytest.raises(Blocked):
-        run_shinka(p, tmp_path, model="test",
-                   expected_evaluator_hash=checksum(tmp_path / "evaluate.py"),
-                   expected_seed_hash=checksum(tmp_path / "initial.py"))
 
 
 def test_home_rejects_unregistered_and_cross_host_dependencies(runtime, campaign_factory, tmp_path):

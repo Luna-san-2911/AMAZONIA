@@ -20,7 +20,7 @@ The CLI, chat, setup and SSH-onboarding modules fall outside the closure on thei
 EXCLUDED is empty, on purpose. Install and bootstrap modules inside the closure are
 reached from capability code: `onboarding` from `actions.propose` and preflight (model
 lookup), `bootstrap_package`, `egin_install` and `egin_prebuilt` from Remote deployment
-(`remote_egin`, `remote_transport`), `installation` from `evolution`. Add an entry only for
+(`remote_egin`, `remote_transport`). Add an entry only for
 a module that never runs under a capability, with the reason as its value.
 
 Not caught: a raise of a prebuilt exception (`err = ValueError(); raise err`), a re-raise
@@ -45,7 +45,7 @@ ALLOWED = Path(__file__).with_name("fixtures") / "bare_raises.json"
 ENTRY_POINTS = ("core_tools", "actions", "action_dispatch", "action_preflight")
 EXCLUDED: dict[str, str] = {}
 BARE = {"ValueError", "Blocked"}
-TOTAL_CEILING = 1149
+TOTAL_CEILING = 1066
 
 
 def _file(module, package=None):

@@ -41,6 +41,8 @@ def test_installed_pr33_upgrade(tmp_path, mock_provider):
     fixture = Path(__file__).parent / "fixtures/pr33_state.py"
     run("-Im", "pip", "install", str(old) + "[agents]")
     assert "AMAZONIA Home" in run("-Ic", "from amazonia.chat import SYSTEM; print(SYSTEM)")
+    # The generator uses the legacy client installer from the old wheel.
+    # Run it before replacing that wheel, with imports isolated from the checkout.
     run("-I", fixture, tmp_path, old)
     mock_provider.replies.extend([
         ("amazonia__read_context", {"scope": "focus", "project": "cedar"}),
@@ -77,8 +79,11 @@ with open_interactive(home.store, "unresolved", "ollama-local:fixture") as key:
                   "instincts", "memory_receipts", "entire_review_permissions", "session_focus")
     preserved = {name: state.items(name) for name in categories}
     assert all(preserved.values())
-    obsidian_client = state.get("runtime", "client_ob")
-    assert obsidian_client
+    obsidian_client = state.path("runtime", "client_ob")
+    client_bytes = obsidian_client.read_bytes()
+    assert state.get("runtime", "client_ob")["argv"]
+    evolution_python = state.get("runtime", "installation")["evolution_python"]
+    assert evolution_python == str(python)
     vault = tmp_path / "vault"
     notes = {p: p.read_bytes() for p in vault.rglob("*.md")}
     assert notes
@@ -100,9 +105,9 @@ raise SystemExit(main())
     run("-Ic", installer, "install", "--state", state.root)
     assert state.get("runtime", "installation") == install_receipt
     assert state.get("runtime", "installation_check")["status"] == "verified"
-    assert install_receipt["evolution_python"] == str(python)
+    assert install_receipt["evolution_python"] == evolution_python
     assert state.get("runtime", "egin") == runtime.get("runtime", "egin")
-    assert state.get("runtime", "client_ob") == obsidian_client
+    assert obsidian_client.read_bytes() == client_bytes
 
     mock_provider.replies.append("Same checkpoint after wheel upgrade")
     assert "Same checkpoint after wheel upgrade" in chat("Continue\nexit\n")
@@ -121,11 +126,19 @@ raise SystemExit(main())
     assert state.get("egin_sessions", blocked)["inflight"]
     assert len(mock_provider.requests) == 3
     assert {name: state.items(name) for name in categories} == preserved
-    assert {p: p.read_bytes() for p in vault.rglob("*.md")} == notes
-    assert "Reuse reviewed fixture checksums." in run("-Ic", """
-from pathlib import Path
-import sys
-from amazonia.skills import effective_asset
-from amazonia.storage import Store
-print(effective_asset(Store(Path(sys.argv[1])), "role", "code"))
-""", state.root)
+    after_notes = {p: p.read_bytes() for p in vault.rglob("*.md")}
+    assert {path: after_notes[path] for path in notes} == notes
+    memory = vault / "_AMAZONIA" / "Memory"
+    assert after_notes.keys() - notes.keys() == {memory / "fixture.md", memory / "MEMORY.md"}
+    imported = after_notes[memory / "fixture.md"].decode()
+    assert "When Check a fixture: Use fixture checksums." in imported
+    assert 'evidence: ""' in imported
+    assert "- fixture (correction): Imported fixture" in after_notes[memory / "MEMORY.md"].decode()
+    mock_provider.replies.append("Import stays settled")
+    assert "Import stays settled" in chat("Continue again\nexit\n")
+    assert {p: p.read_bytes() for p in vault.rglob("*.md")} == after_notes
+    packaged = run("-Ic", """
+from amazonia.skills import skill_reference
+print(skill_reference("github-development", "references/coding.md"))
+""")
+    assert "Use one AMAZONIA identity" in packaged and "Reuse reviewed fixture checksums." not in packaged

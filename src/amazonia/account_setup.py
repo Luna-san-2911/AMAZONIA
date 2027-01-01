@@ -1,8 +1,7 @@
 """Interactive account onboarding. Never ingest account passwords or tokens.
 
 All external authentication is delegated to the provider's own trusted CLI.
-In particular, Entire export and Obsidian Sync change external state,
-so neither is enabled automatically by signing in.
+Entire export changes external state, so it is never enabled automatically by signing in.
 """
 from __future__ import annotations
 
@@ -51,7 +50,6 @@ def _command(state, binary):
 
 def _healthy_client(command, name):
     return _run([*command, "--version"] if name == "gh" else
-                [*command, "--help"] if name == "ob" else
                 [*command, "version"], quiet=True)
 
 
@@ -63,8 +61,7 @@ def _ensure_client(state, name, *, interactive=True):
         print("Existing " + name + " executable failed its health check; offering repair.")
     if not interactive:
         return None
-    description = {"ob": "Obsidian Headless", "gh": "GitHub CLI",
-                   "entire": "Entire CLI"}[name]
+    description = {"gh": "GitHub CLI", "entire": "Entire CLI"}[name]
     print(description + " is not installed.")
     if not _yes("Install " + description + " for your user account?"):
         print(description + ": installation skipped. Local configuration is unchanged.")
@@ -116,38 +113,20 @@ def github(state, *, interactive=True):
     return "pending: authentication"
 
 
-def obsidian(state, *, interactive=True):
+def notes_folder(state, *, interactive=True):
     if interactive:
         _interactive()
     from .installation import setup_vault, vault_path
     current = vault_path(state)
-    print("Current Obsidian vault directory: " + str(current))
-    if interactive and _yes("Change this vault directory?"):
+    print("Current notes folder: " + str(current))
+    if interactive and _yes("Change this notes folder?"):
         setup_vault(state, show_current=False)
     path = vault_path(state)
     if not path.is_dir():
-        print("Obsidian: local vault missing. Run amazonia install or setup vault.")
-        return "pending: local vault"
-    print("Obsidian: local Markdown vault ready at " + str(path))
-    if not interactive or not _yes("Connect an Obsidian account for optional Sync?"):
-        print("Obsidian: local-only mode (no account required).")
-        return "local-only"
-    ob = _ensure_client(state, "ob", interactive=interactive)
-    if not ob:
-        print("Obsidian: Headless CLI unavailable. Local notes remain operational.")
-        return "pending: ob not installed"
-    print("Obsidian Headless will request account credentials directly.")
-    if not _run([*ob, "login"], timeout=600):
-        print("Obsidian: login not confirmed; local notes remain available.")
-        return "pending: authentication"
-    if not _run([*ob, "sync-list-remote"], quiet=True):
-        print("Obsidian: account login completed; Sync access not verified.")
-        return "pending: sync access"
-    print("Obsidian: account access verified. No vault synchronization was enabled.")
-    print("To enable Sync, back up the vault first; avoid running desktop Sync")
-    print("and Headless Sync on the same folder/device.")
-    return "connected: sync not enabled"
-
+        print("Notes folder: local folder missing. Run amazonia install or setup notes.")
+        return "pending: notes folder"
+    print("Notes folder: ready at " + str(path))
+    return "ready"
 
 def entire(state, *, interactive=True):
     if interactive:
@@ -174,17 +153,16 @@ def summary(state):
     vault = vault_path(state)
     installed = {
         "AI model": "not configured",
-        "Obsidian local vault": "ready" if vault.is_dir() else "not initialized",
+        "Notes folder": "ready" if vault.is_dir() else "not initialized",
         "GitHub CLI": "connected" if _command(state, "gh") and _run(
             [*_command(state, "gh"), "auth", "status"], quiet=True) else "not verified",
-        "Obsidian Headless": "available" if _command(state, "ob") else "not installed",
         "Entire CLI": "available" if _command(state, "entire") else "not installed",
     }
     from .onboarding import load_home
     installed["AI model"] = load_home(state) or "not configured"
     for name, status in installed.items():
         print(f"  {name}: {status}")
-    print("Entire account authorization, Obsidian Sync and live provider inference")
+    print("Entire account authorization and live provider inference")
     print("are not certified by installation checks alone.")
     return installed
 
@@ -194,7 +172,7 @@ def all_accounts(state):
     _interactive()
     from .onboarding import setup as setup_model, load_home
     print("\nAMAZONIA — Guided Setup")
-    print("AI provider · Obsidian · GitHub · Entire · Sandbox · Autonomy · SSH · Context")
+    print("AI provider · Notes folder · GitHub · Entire · Sandbox · Autonomy · SSH · Context")
     print("Optional steps ask before changing anything; press Enter to skip one.")
     print("The context and verification steps only check.\n")
     steps = {}
@@ -226,11 +204,11 @@ def all_accounts(state):
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
         steps["AI provider"] = "pending: " + str(exc)
         print("AI provider setup incomplete; continuing with optional accounts.")
-    print("\n[2/9] Obsidian")
+    print("\n[2/9] Notes folder")
     try:
-        steps["Obsidian"] = obsidian(state, interactive=True)
+        steps["Notes folder"] = notes_folder(state, interactive=True)
     except (Blocked, OSError, subprocess.SubprocessError, ValueError) as exc:
-        steps["Obsidian"] = "pending: " + str(exc)
+        steps["Notes folder"] = "pending: notes folder: " + str(exc)
     print("\n[3/9] GitHub")
     try:
         steps["GitHub"] = github(state, interactive=True)

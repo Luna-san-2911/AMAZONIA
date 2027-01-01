@@ -23,7 +23,7 @@ def brief(store: Store, project: str, *, limit: int = BRIEF_CHARS) -> str:
         lines.append("Event: " + event["kind"] + "/" + event["outcome"] + " " +
                      event["scope"] + " [" + label + ", " + event["source"] + "]")
     # A tiny method index helps Core reuse approved work without loading
-    # complete literature or private Obsidian notes into every conversation.
+    # complete literature or private Markdown notes into every conversation.
     from .method_memory import list_methods
     methods = list_methods(store, project)[:4]
     if methods:

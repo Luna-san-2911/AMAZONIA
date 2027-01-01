@@ -544,44 +544,6 @@
     },
     "session": "replay"
   },
-  "save_evolution_policy/standard": {
-    "action": "save_evolution_policy",
-    "parameters": {
-      "policy": {
-        "enabled": true,
-        "id": "safe-evolve",
-        "interval_hours": 24,
-        "max_api_cost": 1.5,
-        "max_evaluations": 2,
-        "max_generations": 2,
-        "objective": "Improve correctness",
-        "target": "code"
-      }
-    },
-    "session": "replay"
-  },
-  "schedule_evolution/default-model": {
-    "action": "schedule_evolution",
-    "parameters": {
-      "expected_evaluator_hash": "0",
-      "expected_seed_hash": "0",
-      "model": "ollama-local:fixture",
-      "policy_id": "safe-evolve",
-      "task_root": "<checkout>"
-    },
-    "session": "replay"
-  },
-  "schedule_evolution/standard": {
-    "action": "schedule_evolution",
-    "parameters": {
-      "expected_evaluator_hash": "0",
-      "expected_seed_hash": "0",
-      "model": "ollama-local:fixture",
-      "policy_id": "safe-evolve",
-      "task_root": "<checkout>"
-    },
-    "session": "replay"
-  },
   "search_literature/default-limit": {
     "action": "search_literature",
     "parameters": {
@@ -612,42 +574,12 @@
     },
     "session": "replay"
   },
-  "set_evolution_enabled/standard": {
-    "action": "set_evolution_enabled",
-    "parameters": {
-      "enabled": false,
-      "policy_id": "safe-evolve"
-    },
-    "session": "replay"
-  },
   "set_visualization/standard": {
     "action": "set_visualization",
     "parameters": {
       "values": {
         "r_theme": "minimal"
       }
-    },
-    "session": "replay"
-  },
-  "start_evolution/default-model": {
-    "action": "start_evolution",
-    "parameters": {
-      "expected_evaluator_hash": "0",
-      "expected_seed_hash": "0",
-      "model": "ollama-local:fixture",
-      "policy_id": "safe-evolve",
-      "task_root": "<checkout>"
-    },
-    "session": "replay"
-  },
-  "start_evolution/standard": {
-    "action": "start_evolution",
-    "parameters": {
-      "expected_evaluator_hash": "0",
-      "expected_seed_hash": "0",
-      "model": "ollama-local:fixture",
-      "policy_id": "safe-evolve",
-      "task_root": "<checkout>"
     },
     "session": "replay"
   },

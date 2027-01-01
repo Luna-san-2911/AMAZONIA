@@ -153,7 +153,10 @@ def test_specs_digest_check_fails_when_a_capability_docstring_changes(tmp_path, 
     fixture = tmp_path / "home_specs_digest.json"
     fixture.write_text(json.dumps({"home_specs_sha256": specs_digest.HOME_SPECS_SHA256}), encoding="utf-8")
     assert updater.main(["--check"], fixture=fixture) == 0
-    from amazonia import core_tools
+    from amazonia import core_tools, home_migration
+    # The recorded definition has no frozen copy yet, whatever the table holds today.
+    monkeypatch.setattr(home_migration, "DEFINITIONS", tuple(
+        row for row in home_migration.DEFINITIONS if row.specs[1] != specs_digest.HOME_SPECS_SHA256))
     real = core_tools.create_tools
 
     def changed(*args, **kwargs):
@@ -184,4 +187,4 @@ def test_gate_runner_stops_at_the_first_failure_and_names_the_fix(tmp_path):
 def test_gate_list_names_every_ci_gate():
     names = [name for name, _, _ in gates.GATES]
     assert names == ["compileall", "architecture", "ruff", "history", "digest-literals", "actions-docs",
-                     "shims", "freeze-definition", "specs-digest"]
+                     "skills", "shims", "freeze-definition", "specs-digest"]

@@ -54,8 +54,20 @@ def live(store, rows):
     return [row for row in rows if state(store, row, limit=limit) is None]
 
 
+def require_known(rec):
+    """Refuse a proposal whose action this version no longer has; nothing runs and reject stays allowed."""
+    from .action_registry import registry
+    name = rec.get("action")
+    if registry().actions.get(name) is None:
+        raise ToolError("OPERATION_BLOCKED",
+                        f"Proposal {rec.get('id')} uses the action {name}, which this version of AMAZONIA "
+                        "no longer has. Nothing was run. Reject it.",
+                        retryable=False, action=name, next=f"reject {rec.get('id')}")
+
+
 def require_fresh(store, rec):
     """Refuse approval of an expired pending proposal; reject stays allowed."""
+    require_known(rec)
     found = state(store, rec)
     if found:
         raise ToolError("OPERATION_BLOCKED",

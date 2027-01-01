@@ -51,7 +51,9 @@ def test_diagnostic_failure_does_not_invalidate_completed_user_action(tmp_path, 
     monkeypatch.setattr(tele, "append_event",
                         lambda *a, **k: (_ for _ in ()).throw(Blocked("event ledger corrupt")))
     result = actions.execute(proposal["id"], "scientist", proposal["fingerprint"])
-    assert result["note"]
+    assert result["line"]
+    from amazonia.notes import read_all
+    assert any(row["text"] == "Verified note" for row in read_all(home.vault, "coffee"))
     assert actions.get(proposal["id"], "scientist")["status"] == "completed"
     warning = home.store.items("telemetry_warnings")
     assert len(warning) == 1

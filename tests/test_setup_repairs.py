@@ -176,13 +176,3 @@ def test_managed_client_is_resolved_by_absolute_path_without_changing_path(tmp_p
     executable.write_bytes(b"fake executable")
     Store(state).put("runtime", "client_gh", {"argv": [str(executable)]})
     assert clients.client_command(state, "gh") == [str(executable)]
-
-
-def test_missing_node_blocks_optional_obsidian_install(tmp_path, monkeypatch):
-    monkeypatch.setattr("amazonia.node_runtime._existing_node", lambda: None)
-    def unavailable(*args, **kwargs):
-        raise Blocked("optional runtime unavailable")
-    monkeypatch.setattr("amazonia.node_runtime._portable_node", unavailable)
-    with pytest.raises(Blocked, match="optional runtime unavailable"):
-        clients.install_client(tmp_path, "ob")
-

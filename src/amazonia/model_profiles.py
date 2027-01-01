@@ -8,7 +8,7 @@ binding-breaking and needs a migration entry for settled checkpoints.
 from __future__ import annotations
 
 from .providers import parse_model
-from .skill_assets import AGENT
+from .skills import AGENT
 from .storage import Blocked
 from .task_runtime import REPORTING_GUIDANCE
 

@@ -150,9 +150,6 @@ def test_provider_worker_config_does_not_persist_api_key(tmp_path, monkeypatch):
     assert config["model"] == "glm-5.3-flash"
     assert "private-secret" not in json.dumps(config)
     assert credentials == {"AMAZONIA_EGIN_MODEL_KEY": "private-secret"}
-    model, credentials = worker_models.shinka_model("ollama-cloud:glm-5.3-flash")
-    assert model == "local/glm-5.3-flash@https://ollama.com/v1?api_key_env=OLLAMA_API_KEY"
-    assert credentials == {"OLLAMA_API_KEY": "private-secret"}
 
 def test_active_model_is_frozen_in_approved_worker_proposal(tmp_path, monkeypatch):
     from amazonia.actions import Actions

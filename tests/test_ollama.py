@@ -103,8 +103,7 @@ def test_ollama_setup_verification_local_is_offline(tmp_path, monkeypatch, capsy
         returncode = 0
     monkeypatch.setattr("amazonia.onboarding.subprocess.run", lambda *args, **kw: Result())
     monkeypatch.setattr("amazonia.installation.component_status",
-                        lambda state: {"Egin": "installed", "ShinkaEvolve": "installed",
-                                       "Obsidian vault": str(tmp_path)})
+                        lambda state: {"Egin": "installed", "Notes folder": str(tmp_path)})
     monkeypatch.setattr("amazonia.installation.vault_path", lambda state: tmp_path)
     assert verify_runtime(tmp_path, probe_provider=False) == 0
     assert "no API key required" in capsys.readouterr().out

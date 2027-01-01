@@ -33,14 +33,3 @@ def remote_project(home, store, parameters, session):
     home.host(ident(parameters["host"]))
     ident(parameters["project"])
     return parameters
-
-
-def policy_registered(message):
-    """A prepare step that requires the evolution policy to exist; `message` is the refusal."""
-
-    def prepare(home, store, parameters, session):
-        if not store.get("evolution_policies", ident(parameters["policy_id"])):
-            raise PreconditionFailed(message)
-        return with_selected_model(home, store, parameters)
-
-    return prepare

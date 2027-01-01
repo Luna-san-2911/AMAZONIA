@@ -24,7 +24,7 @@ import json
 import time
 from dataclasses import dataclass
 
-from .skill_assets import AGENT
+from .skills import AGENT
 from .storage import Blocked, digest
 
 # sha256(prompt + "\n") of each previous Home prompt, as the system message carries it.
@@ -43,6 +43,9 @@ R39_HOME_PROMPT_SHA256 = (
 )
 SPECS_49B2FC4C = ("home_specs_49b2fc4c.json",
                   "49b2fc4ce6217fcbe939ec267e7cc6bbb9033f8d414c1fca336533668d0981c9")
+# These specs pair with the same prompts as SPECS_49B2FC4C.
+SPECS_0403ADD1 = ("home_specs_0403add1.json",
+                  "0403add18ed35e0d07e0ffd3b5f760eb6937af24f94a84ea5d30c858ec2f8014")
 MARKER = "\n\n# Environment\n"
 
 
@@ -55,6 +58,7 @@ class Definition:
 
 
 DEFINITIONS = (
+    Definition("R41", R39_HOME_PROMPT_SHA256, SPECS_0403ADD1, frozenset({"done", "running"})),
     Definition("R39", R39_HOME_PROMPT_SHA256, SPECS_49B2FC4C, frozenset({"done", "running"})),
     Definition("R37", R37_HOME_PROMPT_SHA256, SPECS_FC5AB395, frozenset({"done", "running"})),
     Definition("R36", R36_HOME_PROMPT_SHA256, SPECS_FC5AB395, frozenset({"done", "running"})),

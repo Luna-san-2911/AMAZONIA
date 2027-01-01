@@ -48,13 +48,6 @@ def records() -> dict:
         "investigate_code/malformed": (_proposal("investigate_code", {"acceptance": "tests pass"}), {}),
         "investigate_code/no_acceptance": (
             _proposal("investigate_code", {"tasks": []}), {"status": "completed"}),
-        "evaluate_learning_update/verified": (
-            _proposal("evaluate_learning_update", {}),
-            {"regressions": 0, "held_out_gains": ["task-1"], "passed": True}),
-        "evaluate_learning_update/unverified": (
-            _proposal("evaluate_learning_update", {}),
-            {"regressions": 1, "held_out_gains": ["task-1"], "passed": True}),
-        "evaluate_learning_update/malformed": (_proposal("evaluate_learning_update", {}), {}),
         "code_task/verified": (
             _proposal("code_task", code_params), {"preflight": code_pre}),
         "code_task/bug_repair": (

@@ -121,7 +121,7 @@ def populate(home, remote):
 
 
 def default_outputs(core_call):
-    calls = [("inspect_status", {"scope": scope}) for scope in ("overview", "activity", "evolution")]
+    calls = [("inspect_status", {"scope": scope}) for scope in ("overview", "activity")]
     calls += [("inspect_status", {"scope": "host", "host": "host-1"}),
               ("inspect_status", {"scope": "host", "host": "host-1", "key": "verification"}),
               ("inspect_status", {"scope": "input", "host": "host-1", "key": "in-1"})]
@@ -141,7 +141,7 @@ def test_no_default_output_contains_epoch_numbers(home, remote, core_call, clock
         assert EPOCH.findall(text) == [], (name, arguments, text)
     # Every scope that carried a time now shows it as ISO plus age.
     for name, arguments, _, payload in default_outputs(core_call):
-        if arguments.get("scope") not in {"evolution", "recent"}:
+        if arguments.get("scope") not in {"recent"}:
             text = json.dumps(payload)
             assert ISO.search(text) and " ago" in text, (name, arguments, text)
 

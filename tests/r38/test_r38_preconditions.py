@@ -88,12 +88,7 @@ CASES = [
     # Local registration and evidence.
     ("register_project", lambda t: {"project": "repo-2", "directory": str(t / "missing")}, "does not exist"),
     ("import_entire_evidence", lambda t: {"path": str(t / "missing.json")}, "does not exist"),
-    # Evolution, learning and memory.
-    ("start_evolution", lambda t: {"policy_id": "pol-1", "task_root": str(t), "model": "m",
-                                   "expected_seed_hash": "0", "expected_evaluator_hash": "0"},
-     "Unknown evolution policy"),
-    ("set_evolution_enabled", lambda t: {"policy_id": "pol-1", "enabled": True}, "Unknown evolution policy"),
-    ("control_learning_update", lambda t: {"update": "u-1", "operation": "activate"}, "learning update"),
+    # Learning and memory.
     ("record_method", lambda t: {"project": "repo-1", "method": "m-1", "title": "T", "scope": "S",
                                  "procedure": "P", "limitations": "L", "source_dossier": "rd-1",
                                  "review_interval_days": 30, "validation_proposal": ""},

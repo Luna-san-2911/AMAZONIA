@@ -1,6 +1,6 @@
 """Evidence-linked project index and tiny, on-demand conversation briefs.
 
-The Store is authoritative. Obsidian holds rebuildable, human-readable views.
+The Store is authoritative. The vault holds rebuildable, human-readable views.
 No LLM is called for indexing, extraction or retrieval. Raw prompts, logs,
 genotypes, credentials and error messages are never copied into this index.
 """
@@ -24,6 +24,33 @@ LESSON_LIMIT = 8
 # All event strings originate in AMAZONIA, never arbitrary tool output.
 KINDS = MEMORY_KINDS | {"remote_observation"}
 OUTCOMES = MEMORY_OUTCOMES
+
+
+def verified_evidence(store: Store, project: str) -> list[dict]:
+    """Copy only independently verified project evidence."""
+    if not project:
+        return []
+    project = ident(project)
+    record = store.get("project_memory", project, {})
+    rows = []
+    for event in record.get("recent", []):
+        if (event.get("independently_verified") is not True
+                or event.get("outcome") not in {"verified", "accepted"}):
+            continue
+        fields = {key: event[key] for key in (
+            "source", "kind", "scope", "outcome", "independently_verified", "evidence")}
+        receipt = store.get("project_memory_receipts",
+                            "e-" + digest([project, event["source"]])[:40], {})
+        if receipt.get("digest") == digest(fields):
+            rows.append({"id": event["source"], "type": "verified_outcome",
+                         "kind": event["kind"], "scope": event["scope"],
+                         "verification": event["evidence"]})
+    for lesson in record.get("lessons", []):
+        rows.append({"id": "recovery:" + digest(lesson)[:32],
+                     "type": "verified_recovery", "kind": lesson["kind"],
+                     "scope": lesson["scope"], "references": lesson["evidence"],
+                     "limitation": "Recovery does not establish root cause"})
+    return rows[-24:]
 
 
 def _memory(action: str):
@@ -238,7 +265,7 @@ def observe(vault, project: str, source: str, kind: str, scope: str, outcome: st
         try:
             _write_reusable_recoveries(vault)
         except (Blocked, OSError, ValueError) as exc:
-            # A secondary Obsidian index must not replay a completed action.
+            # A secondary vault index must not replay a completed action.
             vault.store.put("project_memory_warnings",
                             "knowledge-" + digest(project)[:32],
                             {"status": "shared_index_needs_reconciliation",

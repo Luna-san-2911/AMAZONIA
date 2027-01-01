@@ -56,10 +56,14 @@ def main():
             started = monotonic()
             try:
                 answer = session.turn(case["prompt"], timeout=args.timeout, max_steps=4)["text"]
-                matched = case["expect"].casefold() in answer.casefold()
+                required = case["expect"]
+                required = [required] if isinstance(required, str) else required
+                rejected = case.get("reject", [])
+                matched = (all(item.casefold() in answer.casefold() for item in required)
+                           and all(item.casefold() not in answer.casefold() for item in rejected))
                 passed += matched
                 grade = "PASS" if matched else "FAIL"
-                detail = "" if matched else f"  |  Expected {case['expect']!r}, got {answer[:240]!r}"
+                detail = "" if matched else f"  |  Expected all {required!r} and none of {rejected!r}, got {answer[:240]!r}"
             except Blocked as exc:
                 grade, detail = "ERROR", f"  |  {exc}"
             print(f"{grade:5}  {name}  [{monotonic() - started:.1f}s]{detail}", flush=True)

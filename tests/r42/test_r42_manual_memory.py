@@ -1,0 +1,205 @@
+"""Manual memory approval compatibility and bounded scoped reads."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from amazonia.actions import Actions
+from amazonia.core_tools import create_tools
+from amazonia.events import EventBus, Observer
+from amazonia.home import Home
+from amazonia.notes import apply
+from amazonia.scoped_files import BackendUnavailable, ScopedDirectory
+from amazonia.storage import Blocked, digest
+from amazonia.tool_errors import ToolError
+from amazonia.user_turn import record_user_turn
+
+
+def _home(tmp_path):
+    return Home(tmp_path / "state", tmp_path / "vault")
+
+
+def _unavailable(*args, **kwargs):
+    raise BackendUnavailable("Memory storage is unavailable")
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["fresh", "signed-legacy"])
+def test_remember_uses_exact_unavailable_fallback_and_keeps_approval(legacy, tmp_path, monkeypatch):
+    from amazonia import notes
+    from amazonia.presentation import describe
+
+    home = _home(tmp_path)
+    actions = Actions(home)
+    signed = json.loads((Path(__file__).parents[1] / "r41" / "fixtures" / "signed_proposals.json")
+                        .read_text(encoding="utf-8"))["remember/standard"]
+    parameters = signed["parameters"]
+    monkeypatch.setattr(notes, "ScopedDirectory", _unavailable)
+    if legacy:
+        proposal = {**signed, "id": "p-signed-legacy", "fingerprint": digest(signed),
+                    "status": "pending", "created_at": time.time()}
+        home.store.put("proposals", proposal["id"], proposal)
+    else:
+        record_user_turn(home.store, "replay", "Please remember the established inputs.")
+        proposal = actions.propose("remember", parameters, "replay")
+    captured = json.loads((Path(__file__).parents[1] / "r41" / "fixtures" / "action_summaries.json")
+                          .read_text(encoding="utf-8"))["remember/standard"]["full"]
+    expected_display = captured.replace("p-example", proposal["id"]).replace(
+        "f" * 20, proposal["fingerprint"][:20])
+    assert describe(proposal) == expected_display
+    assert proposal["parameters"] == parameters
+    assert proposal["fingerprint"] == digest(signed)
+    result = actions.execute(proposal["id"], "replay", proposal["fingerprint"])
+    assert result["id"].startswith("user-")
+    stored = home.store.get("proposals", proposal["id"])
+    assert stored["status"] == "completed" and stored["parameters"] == parameters
+    assert stored["fingerprint"] == proposal["fingerprint"]
+    assert "Remember the established inputs." in home.vault.retrieve("repo-1")
+
+
+@pytest.mark.parametrize("details", [{}, {"availability": "unsafe"}])
+def test_remember_scope_refusal_never_uses_legacy_fallback(details, tmp_path, monkeypatch):
+    from amazonia import notes
+
+    home = _home(tmp_path)
+    actions = Actions(home)
+    monkeypatch.setattr(notes, "check", lambda *a, **k: None)
+    p = actions.propose("remember", {"project": "repo-1", "text": "Safe note"}, "s")
+    monkeypatch.setattr(notes, "apply", lambda *a, **k: (_ for _ in ()).throw(
+        ToolError("OPERATION_BLOCKED", "Scoped memory refused", **details)))
+    monkeypatch.setattr(home, "remember", lambda *a: pytest.fail("legacy fallback ran"))
+    with pytest.raises(ToolError, match="Scoped memory refused"):
+        actions.execute(p["id"], "s", p["fingerprint"])
+
+
+def test_remember_uncertain_write_never_uses_legacy_fallback(tmp_path, monkeypatch):
+    from amazonia import notes
+
+    home = _home(tmp_path)
+    actions = Actions(home)
+    monkeypatch.setattr(notes, "check", lambda *a, **k: None)
+    p = actions.propose("remember", {"project": "repo-1", "text": "Safe note"}, "s")
+    monkeypatch.setattr(notes, "apply", lambda *a, **k: (_ for _ in ()).throw(
+        ToolError("OPERATION_BLOCKED", "Memory write needs reconciliation")))
+    monkeypatch.setattr(home, "remember", lambda *a: pytest.fail("legacy fallback ran"))
+    with pytest.raises(ToolError, match="needs reconciliation"):
+        actions.execute(p["id"], "s", p["fingerprint"])
+
+
+@pytest.fixture
+def scoped_backend(tmp_path):
+    try:
+        scope = ScopedDirectory(tmp_path, ())
+    except BackendUnavailable as exc:
+        pytest.skip(str(exc))
+    else:
+        scope.close()
+
+
+def test_scoped_memory_reads_index_exact_revision_rank_and_links(tmp_path, scoped_backend):
+    home = _home(tmp_path)
+    saved = apply(home.vault, {"project": "repo-1", "name": "palette", "type": "preference",
+                               "description": "Figure palette",
+                               "text": "Use viridis for figures. [[legend]] [[palette]]"})
+    legend = apply(home.vault, {"project": "repo-1", "name": "legend", "type": "project",
+                                "description": "Figure legend", "text": "Label each group."})
+    figures = apply(home.vault, {"project": "repo-1", "name": "figures", "type": "project",
+                                 "description": "Figure notes", "text": "See [[palette|colors]]."})
+    apply(home.vault, {"project": "other", "name": "palette", "type": "preference",
+                       "description": "Other palette", "text": "Use cividis for figures. [[palette]]"})
+    read_context = next(fn for fn in create_tools(home, Actions(home), "read-session")
+                        if fn.__name__ == "read_context")
+    index = read_context("notes", "repo-1", "memory:index")
+    assert f"palette@{saved['revision']} (preference)" in index["index"]
+    assert index["unreadable"] == [] and index["unreadable_omitted"] == 0
+    exact = read_context("notes", "repo-1", f"memory:palette@{saved['revision']}")
+    assert exact["text"] == "Use viridis for figures. [[legend]] [[palette]]"
+    assert exact["revision"] == saved["revision"]
+    ranked = read_context("notes", "repo-1", "memory:rank:viridis")
+    assert "Use viridis" in ranked and "Use cividis" not in ranked
+    with pytest.raises(ToolError):
+        read_context("notes", "repo-1", f"memory:palette@{'0' * 64}")
+    assert read_context("notes", "repo-1", "memory:links:" + saved["path"]).splitlines() == [
+        "Source: " + saved["path"], "Outgoing links", legend["path"], "Backlinks", figures["path"],
+    ]
+    with pytest.raises(ToolError):
+        read_context("notes", "repo-1", "memory:links:Projects/other/_AMAZONIA/Memory/palette.md")
+
+    shared = apply(home.vault, {"project": "", "name": "shared-style", "type": "preference",
+                                "description": "Shared style", "text": "Use a restrained palette."})
+    shared_read = read_context("notes", "", "memory:rank:restrained")
+    assert "shared-style@" + shared["revision"] in shared_read
+
+
+def test_legacy_queries_and_related_sources_exclude_managed_memory(tmp_path, scoped_backend):
+    home = _home(tmp_path)
+    legacy = home.remember("repo-1", "historical memory [[field-notes]]")
+    legacy_path = Path(legacy["note"]).as_posix()
+    (home.vault.root / "Projects/repo-1/Observations/field-notes.md").write_text("field protocol")
+    project_note = apply(home.vault, {"project": "repo-1", "text": "PRIVATEPROJECT"})
+    shared_note = apply(home.vault, {"project": "", "text": "PRIVATESHARED"})
+    read_context = next(fn for fn in create_tools(home, Actions(home), "read-session")
+                        if fn.__name__ == "read_context")
+
+    for query in ("memory", "catalog", "search:0:historical", "rank:historical", "path:" + legacy_path):
+        assert legacy_path in read_context("notes", "repo-1", query)
+    assert "field-notes.md" in read_context("notes", "repo-1", "links:" + legacy_path)
+    for project, marker, note in (("repo-1", "PRIVATEPROJECT", project_note), ("", "PRIVATESHARED", shared_note)):
+        for query in ("catalog", "search:0:" + marker, "rank:" + marker):
+            assert marker not in read_context("notes", project, query)
+        with pytest.raises(Blocked):
+            read_context("notes", project, "path:" + note["path"])
+        assert home.vault.related_sources(project, marker) == ""
+        assert marker in read_context("notes", project, f"memory:{note['name']}@{note['revision']}")["text"]
+    legacy_links = read_context("notes", "repo-1", "links:" + project_note["path"])
+    assert "outside the current active link index" in legacy_links
+
+
+def test_native_invalid_candidate_arguments_are_checkpointed_before_refusal(tmp_path, monkeypatch,
+                                                                            mock_provider):
+    import os
+    from amazonia import egin_runtime as runtime
+    from amazonia.storage import Store
+
+    source = os.environ.get("AMAZONIA_EGIN_TEST_STATE")
+    if not source:
+        pytest.skip("Set AMAZONIA_EGIN_TEST_STATE to the installed Egin state directory")
+    binary, sha = runtime.verified_binary(Store(Path(source)))
+    monkeypatch.setenv("AMAZONIA_EGIN_BIN", str(binary))
+    monkeypatch.setenv("AMAZONIA_EGIN_SHA256", sha)
+    settings, credentials = runtime.model_settings("ollama-local:r42-fixture")
+    settings["base_url"] = mock_provider.url + "/v1"
+    monkeypatch.setattr(runtime, "model_settings", lambda selection: (settings, credentials))
+
+    quote = "SYNTHETIC-R42-QUOTE-do-not-retain-this-fragment"
+    credential = "sk-r42SyntheticCredentialSentinel000000000000"
+    arguments = {"action": "memory_candidate", "parameters": {
+        "project": "repo-1", "name": "palette", "type": "preference",
+        "description": "The lab prefers viridis.", "text": "The lab prefers viridis.",
+        "why": "Supported by " + quote, "support": {"start": 0, "end": 8},
+        "unexpected": credential,
+    }}
+    mock_provider.replies.extend([("amazonia__propose", arguments), "Candidate refused."])
+    home = _home(tmp_path)
+    session = runtime.EginSession(home.store, "native-candidate", "ollama-local:r42-fixture", "",
+                                  create_tools(home, Actions(home), "native-candidate"))
+    displayed = []
+    reply = session.turn("Use a synthetic preference for this test.", timeout=60, max_steps=4,
+                         progress=Observer(EventBus("native-candidate", displayed.append)))
+    checkpoint = home.store.get("egin_sessions", "native-candidate")
+    retained = json.dumps(checkpoint["messages"], ensure_ascii=False)
+    native_events = json.dumps(checkpoint["events"], ensure_ascii=False)
+    assert reply["text"] == "Candidate refused."
+    assert quote in retained and credential in retained
+    assert quote in native_events and credential in native_events
+    outbound = json.dumps(mock_provider.requests[1]["messages"], ensure_ascii=False)
+    assert quote in outbound and credential in outbound
+    started = next(event for event in displayed if event["type"] == "tool_started" and event["name"] == "propose")
+    assert quote in json.dumps(started["arguments"]) and credential in json.dumps(started["arguments"])
+    assert not list(home.store.items("proposals"))
+    assert not (home.vault.root / "Projects" / "repo-1" / "_AMAZONIA" / "Memory").exists()
+    traces = json.dumps(home.store.items("egin_step_log"), ensure_ascii=False)
+    assert quote not in traces and credential not in traces

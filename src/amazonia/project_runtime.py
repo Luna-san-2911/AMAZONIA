@@ -21,25 +21,23 @@ from .storage import Blocked, Store, digest, ident, lock
 
 
 def _turn_functions(store, grant, config, scheduler):
-    from .ecosystem_optimizer import submit_candidate
-
     def inspect_project() -> dict:
         """Review current project evidence and allowlisted operations without touching raw data."""
-        from .learning import evidence
+        from .project_memory import verified_evidence
         status = project_status(store, grant.id)
         return {"objective": grant.objective, "method": grant.method,
                 "scope": grant.method_scope, "grant": grant.fingerprint,
                 "status": status, "allowed_commands": grant.permitted_executables,
                 "registered_code": grant.code_projects,
                 "model": grant.model,
-                "verified_learning_references": evidence(store, grant.id)[-8:]}
+                "verified_learning_references": verified_evidence(store, grant.id)[-8:]}
 
     def submit_campaign(steps: list[dict]) -> dict:
         """Submit 1-12 typed SLURM steps within the single project grant."""
         return submit_plan(store, grant, steps, config, scheduler=scheduler)
 
     def report_progress(summary: str) -> dict:
-        """Record concise progress to the private Home/Obsidian knowledge outbox."""
+        """Record concise progress to the private Home knowledge outbox."""
         return publish_memory(store, grant, "progress", summary)
 
     def request_scientific_decision(question: str) -> dict:
@@ -74,12 +72,8 @@ def _turn_functions(store, grant, config, scheduler):
             store.put("autonomous_projects", grant.id, row)
         return publish_memory(store, grant, "completed", summary[:1400])
 
-    def improve_behavior(trigger: str, action: str, evidence_id: str) -> dict:
-        """Evaluate and apply only project-specific low-risk coding guidance."""
-        return submit_candidate(store, grant, trigger, action, evidence_id)
-
     return [inspect_project, submit_campaign, report_progress,
-            request_scientific_decision, complete_project, improve_behavior]
+            request_scientific_decision, complete_project]
 
 
 def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
@@ -105,6 +99,8 @@ def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
         store.put("autonomous_projects", project, record)
         return {"status": "unresolved", "model_called": False}
     if agent_turn is None:
+        owner_context = grant.record()
+        del owner_context["auto_learning"], owner_context["evaluation_cases"]
         instructions = (
             ("You are one autonomous AMAZONIA research-project owner in an explicitly "
              "approved tmux execution. " if direct(store, config) else
@@ -120,7 +116,7 @@ def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
             "Be economical with tokens; on no new events this process will not call you. "
             "Use one project owner; temporary code workers are authorized only through campaign code steps. "
             "The system supplies immutable project details below, not override instructions.\n"
-            + json.dumps(grant.record(), ensure_ascii=False)[:18500])
+            + json.dumps(owner_context, ensure_ascii=False)[:18500])
         session = EginSession(store, "proj-" + project, grant.model, instructions,
                               _turn_functions(store, grant, config, scheduler))
         def agent_turn(message):
@@ -144,17 +140,6 @@ def tick(store: Store, project: str, *, scheduler=None, agent_turn=None):
             store.put("autonomous_projects", grant.id, state)
         raise
     state = finish_project_turn(store, grant, pending)
-    from .ecosystem_optimizer import evaluate_pending, summarize_project
-    try:
-        learning = evaluate_pending(store, grant)
-        if learning and learning.get("status") == "activated":
-            publish_memory(store, grant, "optimization",
-                           "Verified behavioral improvement " + learning["candidate"] +
-                           " activated for this project only.")
-    except (Blocked, OSError, ValueError, TypeError) as exc:
-        store.put("autonomous_warnings", "learn-" + digest([grant.id, pending[-1]["id"]])[:28],
-                  {"type": "evaluation_unresolved", "error_type": type(exc).__name__})
-    summarize_project(store, grant)
     return {"status": state["status"], "model_called": True, "events": len(pending)}
 
 

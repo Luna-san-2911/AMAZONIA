@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .chat_display import _banner, render
-from .chat_resume import _check_ssh, command as _resume
+from .chat_resume import _ask, _check_ssh, _interactive, command as _resume
 from .verification import verification_status
 
 # `/continue N [HOURS]` limits for this chat process only: typed at the terminal, never stored.
@@ -22,9 +22,10 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
     Returns the reply (also displayed) or None with the reason and the terminal command printed.
     """
     from . import auto_continue
-    from .chat_display import _display_turn
+    from .chat_display import _acknowledge_behavior, _display_turn
     from .continuation_view import STEPS_PER_SLICE
     from .events import EventBus, MultiSink, TerminalSink, turn_warnings
+    from .note_session import resumed_receipt
     steps = steps_per_slice or STEPS_PER_SLICE
     model = getattr(agent, "selection", None) or getattr(home, "active_model", None)
     with terminal.activity("Continuing the turn") as progress:
@@ -53,7 +54,8 @@ def continue_exhausted(home, session, agent, actions, terminal, limits, *, steps
             return None
     if reply is not None:
         bus.emit("turn_finished", text=reply.get("text", ""), stop="end_turn", warnings=turn_warnings(reply))
-        _display_turn(home, session, reply, None, actions, terminal)
+        _display_turn(home, session, reply, getattr(agent, "_memory_receipt", None), actions, terminal)
+        _acknowledge_behavior(home, session, resumed_receipt(home.store, getattr(agent, "session", None)))
         return reply
     note = auto_continue.stop_text(reason, home.store, model, limits, steps)
     terminal.line(f"Continuation stopped ({reason}). {note}".strip(), style="yellow")
@@ -104,6 +106,7 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("/ssh-disconnect <alias>       Disconnect from a host")
         terminal.line("/verification                 Show the saved SSH verification record")
         terminal.line("/work [proposal-id]           Show saved work or an exact action receipt")
+        terminal.line("/memory [show|forget|undo]     List or show notes; forget and undo need terminal confirmation")
         terminal.line("/hub-inbox                    Review a queued Hub message")
         terminal.line("pending                       Show pending proposals")
         terminal.line("details <id>                  Show exact proposal parameters")
@@ -111,6 +114,8 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         terminal.line("yes                           Review the only pending proposal")
         terminal.line("exit                          Close chat")
         return True
+    if user == "/memory" or user.startswith("/memory "):
+        return _memory_command(user, home, session, terminal)
     if user == "/continue" or user.startswith("/continue "):
         _continue_command(user, home, session, agent, actions, terminal)
         return True
@@ -177,3 +182,76 @@ def _command(user, home, session, egin_session, terminal, actions, agent):
         print("SSH session closed. Submitted jobs continue remotely.")
         return True
     return False
+
+
+def _memory_command(user, home, session, terminal):
+    """Handle operator-typed note inventory and revision-checked local edits."""
+    from . import notes
+    from .note_archive import read_archived
+    from .storage import Blocked
+    parts = user.split()
+    focus = home.store.get("session_focus", session, {}).get("project", "")
+    try:
+        if len(parts) == 1:
+            for project, label in (("", "Shared"), (focus, "Project")):
+                if label == "Project" and not project:
+                    continue
+                rows = notes.read_all(home.vault, project)
+                terminal.line(f"{label} notes in {notes.folder(project)} (edit the files with any editor):")
+                if not rows:
+                    terminal.line("  (none)", style="dim")
+                for row in rows:
+                    terminal.line(f"  {row['name']} ({row['type']}): {row['description']}")
+                if rows.unreadable:
+                    terminal.line("  unreadable: " + ", ".join(rows.unreadable), style="yellow")
+            return True
+        if len(parts) != 3 or parts[1] not in {"show", "forget", "undo"}:
+            terminal.line("Use /memory, /memory show <name>, /memory forget <name>, or /memory undo <name>.",
+                          style="yellow")
+            return True
+        command, target = parts[1], parts[2]
+        explicit = "/" in target
+        if explicit:
+            scope, name = target.split("/", 1)
+            if scope == "shared":
+                projects = [""]
+            elif scope == "project" and focus:
+                projects = [focus]
+            else:
+                terminal.line("Use shared/<name> or project/<name> with a focused project.", style="yellow")
+                return True
+        else:
+            name, projects = target, [""] + ([focus] if focus else [])
+        matches = [(project, row) for project in projects for row in notes.read_all(home.vault, project)
+                   if row["name"] == name]
+        if command == "undo":
+            live_projects = {project for project, _row in matches}
+            matches.extend((project, archived) for project in projects if project not in live_projects
+                           if (archived := read_archived(home.vault, project, name)) is not None)
+        if len(matches) > 1:
+            terminal.line(f"Name is present in both folders; use project/{name} or shared/{name}.", style="yellow")
+            return True
+        if not matches:
+            terminal.line(f"No readable note named {name}.", style="yellow")
+            return True
+        project, row = matches[0]
+        if command == "show":
+            terminal.line(f"{row['name']} ({row['type']}, {'shared' if not project else project})")
+            terminal.line(row["description"])
+            terminal.line(row["text"])
+            terminal.line(f"Revision: {row['revision']}  Path: {notes.folder(project) / (name + '.md')}", style="dim")
+            return True
+        if not _interactive():
+            terminal.line("Refused: note changes require the trusted terminal.", style="yellow")
+            return True
+        scope_label = f"project/{name} ({project})" if project else f"shared/{name}"
+        answer = _ask(f"{command.title()} note {scope_label} at revision {row['revision']}? [y/N] ")
+        if answer != "y":
+            terminal.line("Cancelled.", style="dim")
+            return True
+        result = notes.apply(home.vault, {"project": project, "operation": command,
+                                          "name": name, "revision": row["revision"]})
+        terminal.line(result["line"], style="dim")
+    except (Blocked, OSError, ValueError, KeyError) as exc:
+        terminal.line(f"AMAZONIA: {exc}", style="yellow")
+    return True

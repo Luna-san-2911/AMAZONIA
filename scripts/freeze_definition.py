@@ -23,10 +23,10 @@ FIX = "python scripts/freeze_definition.py"
 def snapshot(root):
     specs = home_specs(root)
     from amazonia.model_profiles import FAMILIES, home_prompt
-    from amazonia.skill_assets import AGENT
     from amazonia.storage import digest
 
-    base = AGENT.joinpath("instructions.md").read_text(encoding="utf-8").strip()
+    agent = root / "src" / "amazonia" / "agent"
+    base = agent.joinpath("instructions.md").read_text(encoding="utf-8").strip()
     selections = ["", *(f"ollama-local:{pattern}" for pattern, _ in FAMILIES)]
     prompts = {selection: hashlib.sha256((home_prompt(base, selection) + "\n").encode()).hexdigest()
                for selection in selections}

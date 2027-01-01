@@ -19,7 +19,6 @@ agents = [
 ]
 test = ["pytest>=8,<10", "cryptography>=43,<47", "rich>=14.1,<16"]
 artifacts = ["pillow>=12,<14", "pypdfium2>=4.30,<6"]
-evolution = ["shinka-evolve==0.0.8", "cryptography>=43,<47"]
 
 [project.scripts]
 amazonia = "amazonia.cli:main"
@@ -30,8 +29,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 amazonia = ["patches/*.patch", "hub_ui/*.html", "hub_ui/*.css", "hub_ui/*.js", "agent/*.toml", "agent/*.md", "agent/profiles/*.md", "agent/previous/*.json", "agent/connections/*.toml", "agent/evals/*.toml",
-            "agent/skills/*/SKILL.md", "agent/skills/*/references/*", "agent/skills/*/scripts/*",
-            "agent/skills/obsidian_upstream/LICENSE"]
+            "agent/skills/*/SKILL.md", "agent/skills/*/references/*", "agent/skills/*/scripts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

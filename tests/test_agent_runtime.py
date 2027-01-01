@@ -36,6 +36,7 @@ def test_packaged_skill_metadata_and_progressive_reads(tmp_path):
         assert body.strip() and body.strip() not in description
         assert "unlocks:" not in front
     assert library("read", "hpc") == skill("hpc")
+    assert library("read", "software") == skill("software")
     assert library("reference", "github-development", "references/coding.md")
     assert AGENT.joinpath("evals", "approval.toml").is_file()
     assert not AGENT.joinpath("subagents").is_dir()
@@ -49,4 +50,12 @@ def test_packaged_eval_cases_are_local_answer_checks():
              for path in AGENT.joinpath("evals").iterdir() if path.name.endswith(".toml")]
     assert len(cases) >= 9
     assert len({case["prompt"] for case in cases}) == len(cases)
-    assert all(set(case) == {"prompt", "expect"} and case["expect"].strip() for case in cases)
+    for case in cases:
+        assert {"prompt", "expect"} <= case.keys() <= {"prompt", "expect", "reject"}
+        expected = case["expect"]
+        required = [expected] if isinstance(expected, str) else expected
+        assert isinstance(required, list) and required
+        assert all(isinstance(item, str) and item.strip() for item in required)
+        rejected = case.get("reject", [])
+        assert isinstance(rejected, list)
+        assert all(isinstance(item, str) and item.strip() for item in rejected)

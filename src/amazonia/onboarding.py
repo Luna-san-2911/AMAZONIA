@@ -327,11 +327,10 @@ def verify_runtime(state, *, probe_provider=True) -> int:
     statuses = component_status(state)
     status = statuses.get("Egin", "missing")
     outcome("Egin", status == "installed", status)
-    print("INFO  Optional ShinkaEvolve: " + statuses.get("ShinkaEvolve", "not checked"))
     vault = vault_path(state)
-    outcome("Obsidian local vault", vault.is_dir(), str(vault))
+    outcome("Notes folder", vault.is_dir(), str(vault))
     print("INFO  Isolated offline tests: " + statuses.get("Offline tests", "not checked"))
-    print("INFO  Egin traces remain local; Obsidian Sync is opt-in.")
+    print("INFO  Egin traces and notes remain local.")
 
     if provider and credentials_ready and probe_provider:
         from .live_check import verify_model
