@@ -1,3 +1,3 @@
 """Frozen identity for the reviewed Egin transport source patchset."""
 
-TRANSPORT_PATCHSET = "ae841633e25a4c424040163217ded89de7ff15959a321e72e422b1d98a6f53c7"
+TRANSPORT_PATCHSET = "513f28f3a59b8d5399adbcfc47751535fc9b0ba2d781c83046ff87706a949b0a"

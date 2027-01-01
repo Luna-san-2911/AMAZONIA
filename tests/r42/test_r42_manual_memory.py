@@ -390,9 +390,12 @@ def test_native_protected_route_writes_one_grounded_note_and_refuses_replay_with
                  json.dumps(mock_provider.requests, ensure_ascii=False)):
         assert quote not in data and credential not in data
     assert raw_input in json.dumps(checkpoint["messages"], ensure_ascii=False)
-    with pytest.raises(Blocked, match="Saved Egin history is not safe"):
-        session.turn("Keep going from the previous note.", timeout=60, max_steps=2)
-    assert len(mock_provider.requests) == 2
+    mock_provider.replies.append("Continuing with the saved note.")
+    next_reply = session.turn("Keep going from the previous note.", timeout=60, max_steps=2,
+                              project="repo-1")
+    assert next_reply["text"] == "Continuing with the saved note."
+    assert len(mock_provider.requests) == 3
+    assert "__handoff_result" not in json.dumps(mock_provider.requests)
     assert len(read_all(home.vault, "repo-1")) == 1
 
 

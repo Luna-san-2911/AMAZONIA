@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 
+from .candidate_transport import _safe_result as bounded_candidate_result
 from .storage import Blocked, digest
 
 REFUSAL = "Saved Egin history is not safe for this transport; preserve it and start a fresh session."
@@ -79,8 +80,7 @@ def _safe_result(message):
     content = message.get("content")
     if not isinstance(content, str):
         return False
-    value = _json_object(content)
-    return value == DECLINE or content == DECLINE_TEXT
+    return _safe_output(content)
 
 
 def _message_candidates(messages):
@@ -194,7 +194,7 @@ def _event_candidates(events):
 def _safe_output(raw):
     if not isinstance(raw, str):
         return False
-    return _json_object(raw) == DECLINE or raw == DECLINE_TEXT
+    return raw == DECLINE_TEXT or bounded_candidate_result(_json_object(raw), DECLINE) is not None
 
 
 def _contains_candidate(value, safe_ids=frozenset()):
