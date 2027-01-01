@@ -69,7 +69,10 @@ def test_candidate_transport_patch_projects_before_storage_and_replay(tmp_path, 
     assert 'serde_json::from_str::<ProposalArguments>(s).ok()' in run
     assert 'let mut sanitized = false;' in run
     assert 'app.http.post(url).bearer_auth(token)' in run
-    assert 'format!("{}/candidate"' in run
+    assert 'raw.strip_suffix("/mcp")?' in run
+    assert 'base.strip_prefix("http://127.0.0.1:")?' in run
+    assert 'Some(format!("{base}/candidate"))' in run
+    assert 'candidate_bridge_url(&u)' in run
     assert '"__handoff_result"' in run
     assert 'if sanitized { if let Some(fields) = message.as_object_mut() {' in run
     assert 'let Some(action) = quarantined_proposal(call)' in run
